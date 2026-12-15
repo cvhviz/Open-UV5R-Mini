@@ -389,6 +389,7 @@ static bool     s_peek_held;             /* ... and it opened */
 static bool     s_dw_runs;               /* dual watch is on and really watching both sides now */
 static Vfo_t    s_vfo_keep[2];           /* each side's VFO while it shows channels: VFO/MR back puts it back (Sean) */
 static bool     s_vfo_kept[2];
+static int16_t  s_ch_last[2] = { -1, -1 };   /* the channel each side was on before VFO mode (1.0.20: always 1) */
 static void side_save(void);
 
 static char *put_num(char *p, unsigned n)          /* decimal, no padding; returns the end */
@@ -417,6 +418,7 @@ static void     app_close(AppsResult_t r);
 static const AppDef_t *s_news;           /* who has a message not seen yet: the top bar's envelope */
 static void     tscan_start(void);
 static void side_switch(void);
+static void sides_exchange(void);
 static void dw_end(void);
 
 static char *fmt_step(char *b, uint16_t s)        /* 10 Hz units -> "12.5K", "6.25K", "100K" */
@@ -1982,15 +1984,14 @@ static void menu_change(int i, int dir)
 			gUpdAuto = (uint8_t)((gUpdAuto + (dir < 0 ? 2u : 1u)) % 3u);
 		return;
 	case M_MEM: {
-		static int16_t ch_last[2] = { -1, -1 };   /* the channel each side was on before VFO mode (1.0.20: always 1) */
 		if (!s_mr) {
 			s_vfo_keep[s_active] = gVfo;
 			s_vfo_kept[s_active] = true;
 		} else
-			ch_last[s_active] = (int16_t)s_ch;
+			s_ch_last[s_active] = (int16_t)s_ch;
 		s_mr = s_xf_ok && !s_mr;
 		if (s_mr) {
-			int c = s_ch >= 0 ? s_ch : ch_last[s_active];
+			int c = s_ch >= 0 ? s_ch : s_ch_last[s_active];
 			channel_show(CHANNEL_Next(c < 0 ? -1 : c - 1, +1));
 		}
 		else if (s_vfo_kept[s_active]) {     /* where the VFO was, not the channel's frequency */
@@ -2007,12 +2008,19 @@ static void menu_change(int i, int dir)
 		break;
 	}
 	case M_AB:
-		side_switch();
+		/* one side shown: A is always the side shown; A/B brings the other side's channel onto it (sides_exchange).
+		 * B shown (a radio saved that way, or a PTT-B transmission): A again, which holds the other channel */
+		if (s_one && !gStock.raw[SET_DUAL_WATCH] && s_active == 0u)
+			sides_exchange();
+		else
+			side_switch();
 		return;
 	case M_DW: {
 		unsigned m = (watch_mode() + 3u + (unsigned)(dir ? dir : 1)) % 3u;
 		gStock.raw[SET_DUAL_WATCH] = m == 2u;
 		s_one = m == 0u;
+		if (s_one && s_active)               /* the side shown becomes A, as PTT-A sends on it */
+			sides_exchange();
 		mode_save();
 		s_redraw = true;
 		break;
@@ -4341,6 +4349,34 @@ static void side_switch(void)
 	dw_end();
 	side_save();
 	side_load(s_active ^ 1u);
+}
+
+/* WATCH MODE SINGLE VFO shows side A only, so that PTT-A always sends on what is shown and PTT-B on the other side,
+ * named on the bottom line (2026-12-15: with B shown, PTT-A sent on the hidden A). A/B there exchanges what the two
+ * sides hold: the channel or VFO with its squelch, the zone, the mode, the kept VFO and the channel VFO/MR goes back
+ * to. The keys' BUTTON MAP stays with the keys. Ends with A tuned and shown. */
+static void sides_exchange(void)
+{
+	Side_t t;
+	Vfo_t kv;
+	bool kk;
+	uint16_t m;
+	uint8_t z;
+	int16_t c;
+
+	dw_end();
+	side_save();
+	t = s_side[0]; s_side[0] = s_side[1]; s_side[1] = t;
+	z = s_zone[0]; s_zone[0] = s_zone[1]; s_zone[1] = z;
+	m = s_mode[0]; s_mode[0] = s_mode[1]; s_mode[1] = m;
+	m = s_vfo_mode[0]; s_vfo_mode[0] = s_vfo_mode[1]; s_vfo_mode[1] = m;
+	kv = s_vfo_keep[0]; s_vfo_keep[0] = s_vfo_keep[1]; s_vfo_keep[1] = kv;
+	kk = s_vfo_kept[0]; s_vfo_kept[0] = s_vfo_kept[1]; s_vfo_kept[1] = kk;
+	c = s_ch_last[0]; s_ch_last[0] = s_ch_last[1]; s_ch_last[1] = c;
+	side_load(0);
+#if SETTINGS_ENABLE_SAVE
+	save_soon();
+#endif
 }
 
 /* Tune the other side for a moment. Only the radio settings are swapped in; the screen keeps the active side
