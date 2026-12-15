@@ -45,6 +45,8 @@ void UI_StatusRefresh(void);
 void UI_StatusHide(void);
 
 void UI_DrawFKey(uint8_t what);
+void UI_DrawFKeyAt(uint8_t x, uint8_t what);   /* the same at x (the main screen packs it to the right) */
 void UI_DrawBattery(const UiStatus_t *s);
+void UI_StatusMainBar(bool on, uint16_t bg);   /* the main screen: F and the battery on its own bar color */
 
 #endif

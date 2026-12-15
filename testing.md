@@ -142,7 +142,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] Another station stops sending: no rush of noise at the end (strong and weak signal, simplex and through a repeater); weak or moving signals are not chopped up
 - [ ] Frequency trim (`0xF216`, needs an SDR or a counter): on a radio with `F216 = 9`, the carrier on a known channel moves about +70 Hz at 145 MHz and +210 Hz at 435 MHz compared with the build before; TEXT and AES TEXT still receive on that channel
 - [ ] Squelch at 185 MHz (180-199 MHz) opens at the `0xF0C9` threshold less `0xF0F0`, whatever the level, on a radio whose `0xF0F9` differs from `0xF0F0`; below 130 MHz it is the same as before
-- [ ] A receive-only channel: a TX crossed out in red on the big line, left of its name or frequency; PTT still says RX ONLY CHANNEL
+- [ ] A receive-only channel: a red TX tag in place of H/L (one side: the TX row's name in red, no frequency), the name or frequency at its usual place; PTT still says RX ONLY CHANNEL
 - [ ] Squelch tag at the right of each side's tags (SQ3), none in the top bar; with two different tones it is only the digit; the DW tag sits by the F
 - [ ] Scan: skip a channel while scanning
 - [ ] Scan from / scan to in the menu
@@ -188,6 +188,12 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] Squelch 1 opens on a weak station the monitor hears (162.400 read -118 dBm), stays open while it is there and closes when it goes; 2 to 9 open on progressively stronger signals (2026-12-05: no level but 0 opened on it)
 - [ ] TIMER: start it, EXIT, open TIMER again: it shows the time still running and keeps counting (the app takes the clocks back)
 - [ ] DTMF: hold PTT and press a digit, * or #: the tone goes out while the key is down (1.0.20 sent none)
+- [ ] Signal colors: the one-side bar and the both-sides bar are green below S9, yellow from S9, red from S9+20, with hard cuts; sending is all red, the noise floor gray
+- [ ] Receiving a steady station: the signal value (the dBm and S reading on the bottom line and in the header) holds still, changing only when the level really moves (averaged over 0.6 s, then a 1 dB dead band), while the bars follow the signal at once; a new or ended signal shows at once; the idle noise floor is as steady
+- [ ] One side: the signal bar is the whole row; receiving, the bottom line has the time at the left and the signal at the right in its strength color, "RX 0:42  S9+10 -79DBM" (both sides: "A 0:42 ..."), from the start; idle, the other side's line has the noise floor at its right where it fits; MONITOR held reads "MONITOR  S2 -121DBM"; on a channel with a receive tone that matches, the time and signal show instead of TONE OK; a tone that does not match still shows NO TONE MATCH
+- [ ] MONITOR held on an empty channel: the bar and the S reading show the noise level (one side and both); a weak signal under the squelch shows its level; let go, the meter is empty again
+- [ ] Both sides: a side receiving shows a thin bar across its panel under the name, and its S reading at the right of its header in the same color; sending shows a red bar and "TX"; an idle side shows no bar
+- [ ] DTMF heard: a code of 3 or more digits (a second radio's PTT-ID) shows at the right of the bottom line in yellow, with the RX time still at the left; a single digit (one key tapped on the second radio) is not shown
 - [ ] An app that transmits (SPECTRUM or a game keys through its own leave, TONECALL): left with EXIT while it is keyed, the
   transmission ends with it, the red LED goes out and receive comes back
 - [ ] TX TIMEOUT 0 (unlimited): a PTT held for two minutes is not cut, and the next PTT works
@@ -682,6 +688,8 @@ only through the cable monitor and screenshots on one NRF radio (2026-12-11), no
 ## Timed temporary skip
 
 - [ ] SCAN → SKIP TIME: SESSION, 5 MIN, 10 MIN, 15 MIN; selection survives power-off
+- [ ] The scan icon in the top bar is two arrows in a circle: lavender while scanning, green while stopped on a signal
+- [ ] While scanning: UP goes on up, DOWN turns it down; stopped on a signal, UP or DOWN goes on from it that way, and the signal stops the scan again next time round (not skipped); 0 still skips it. In VFO and in channels
 - [ ] While scanning holds on a signal, keypad 0 skips it; keypad 1 restores every skip
 - [ ] SYSTEM → BUTTON MAP → = PRESS / = DOUBLE → TEMP SKIP: each gesture skips once without stopping scan
 - [ ] Each timed channel returns after its own duration, including across stop/restart and sleep
@@ -689,3 +697,48 @@ only through the cable monitor and screenshots on one NRF radio (2026-12-11), no
 - [ ] Locked keys, transmitting, menu use and an actively sweeping scanner do not skip a random channel
 - [ ] A full shared pool reports SKIP LIST FULL and keeps the existing exclusions
 - [ ] Scan speed with timed skips is unchanged in an on-radio comparison
+
+## Tones while transmitting (issue 96)
+
+The sound heard locally now comes from the MCU's DAC, as the key beeps do, and the tone mode no longer restarts the
+transmitter. Try with a second radio listening. Emulator: `node tests/tone_emu.mjs`; not yet tried on a radio.
+
+- [ ] ROGER ON: at PTT release the second radio hears 1000 Hz then 850 Hz (100 ms each), and this radio plays the same beep, with no pop alone
+- [ ] ROGER ON with TAIL ELIM ON: the roger is heard first, then the squelch tail; a CTCSS receiver does not hear a squelch burst
+- [ ] PTT ID BOTH (menu, on a channel whose own PTT-ID is OFF): the up code after PTT and the down code at release; the second radio decodes both
+- [ ] SIDETONE ID: the PTT-ID codes are heard on this radio, with no click between codes; SIDETONE OFF: silent here, still sent
+- [ ] SIDETONE KEYS: a digit held while transmitting is heard here and decoded on the second radio; = held sends 1750 Hz
+- [ ] PTT pressed again during the roger or the down code: the new transmission starts cleanly
+- [ ] With the FM radio playing (it has the DAC), the tones still go out; heard locally through the radio chip as before
+
+## BACKLIGHT times
+
+- [ ] MENU -> BACKLIGHT offers ALWAYS, 5S to 20S as before, then 30S, 1M, 2M and 5M; each keeps the screen lit that long after the last key or signal
+- [ ] A longer time is kept over power-off; CHIRP shows it as Always On and leaves it as it is unless it is changed there; the web CPS shows it by name
+
+## Both sides (dual view)
+
+- [ ] A/B and a PTT of the hidden side switch the screen without it going blank first (one side and two); nothing of the other side is left anywhere
+- [ ] The selected side's panel has a faint blue background, a blue A/B badge and white text; A/B moves it and leaves nothing behind; readable in sunlight
+- [ ] The main screen's top bar is blue (clearly a color, not near black, also at an angle) with the radio's name first at the left (MENU -> SYSTEM -> RADIO NAME) and F, DW and the icons together at the right; with many of them on the name is cut at a whole word, never the icons; F blinking with a message and Bluetooth does not make the name flicker; app screens keep their own bar
+- [ ] The scan icon is lavender while scanning and green while the scan has stopped on a signal
+- [ ] Squelch 0 (always open) shows its SQ tag in yellow on the selected side
+- [ ] One side too: the number tag in the header ("005", "VFO"), the zone after it; a receive-only channel has the red TX tag as on two sides
+- [ ] The channel number in its own tag ("005", "VFO"), then the frequency (name shown large), the name (frequency shown large) or the zone; broadcast FM shows the station name without a tag
+- [ ] While a signal is heard, the bottom line shows its side, the time and the strength ("A 0:42 S9+10 -79") for the whole reception; notices and DTMF still take its place
+- [ ] ID on a side that will send a PTT-ID; with a long tone the tags squeeze (squelch as its digit)
+- [ ] SKIP on a channel out of the scan list, where the tag row has room
+- [ ] Every name is large: up to 10 characters as it is, longer ones without their spaces from the left ("FAMILYCH 1"), then cut; stepping through channels leaves nothing at either end
+
+## WATCH MODE SINGLE VFO, the full-screen view
+
+- [ ] A named channel: CH-nnn by the badge, the name large (three times up to 7 letters, twice up to 10, two lines beyond)
+- [ ] VFO: "146.52" large and "000" small after it, a receive-only frequency too (its TX row's name in red and empty, no icon on the big line)
+- [ ] RX and TX rows with their tones, STEP, and OFS with a repeater shift; a split tone shows the two tones in their rows
+- [ ] The signal bar (under the name; no small meter in the header) and S-units / dBm follow a signal; TX HIGH or TX LOW while sending
+- [ ] Nothing heard: the noise floor in gray ("-121 DBM"), steady rather than jumping; it rises with nearby interference
+- [ ] SKIP on a channel taken out of the scan list (SCAN ADD off), gone within a second of turning it back on
+- [ ] ID when a PTT-ID will be sent (menu PTT ID or the channel's), not on a receive-only channel
+- [ ] No "SAVED" after key presses (settings still kept after a restart); a failed save still shows SAVE FAIL
+- [ ] The bottom line shows the other side in gray ("B CH-003 PMR3"); the TX timer, DTMF and notices still take its place
+- [ ] Frequency entry, A/B and a name in an installed font look right; nothing is left behind when the view changes

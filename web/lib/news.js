@@ -2,6 +2,15 @@
 // the radio, at most 60 characters (the radio shows 21 a row). Newest first. at: UTC, when it was written; it counts as
 // new for a radio whose build is older than that and a version that is newer. The apps' own are in appinfo.js (news).
 export const SYSTEM_NEWS = [
+  { at: '2026-12-15T21:00:00Z', text: 'One side: the signal bar across the whole row, the value on the bottom line, apart from the time and in its strength color. Signal values hold steady' },
+  { at: '2026-12-15T20:00:00Z', text: 'Scanning: UP and DOWN go on that way, also from a signal the scan stopped on, without skipping it. A new scan icon: two arrows in a circle' },
+  { at: '2026-12-15T19:00:00Z', text: 'Signal bars in green, yellow from S9 and red from S9+20. Both sides: a full-width bar under the name, and the S reading in the header. MONITOR shows the level under the squelch' },
+  { at: '2026-12-15T18:00:00Z', text: 'DTMF heard shows from the third digit, at the right of the bottom line beside the RX time' },
+  { at: '2026-12-15T16:00:00Z', text: 'Roger, sidetone and PTT ID tones fixed' },
+  { at: '2026-12-15T16:00:00Z', text: 'BACKLIGHT: 30S, 1M, 2M and 5M too' },
+  { at: '2026-12-15T16:00:00Z', text: 'SINGLE VFO: bigger text, tones, S-meter, other side' },
+  { at: '2026-12-15T16:00:00Z', text: 'Top bar in color with the radio name. Both sides: selected side tinted, channel number in a tag, signal on the bottom line, ID and SKIP tags' },
+  { at: '2026-12-15T16:00:00Z', text: 'Receive only: a red TX tag instead of the crossed-out TX' },
   { at: '2026-12-14T12:00:00Z', text: 'ABOUT shows the NRFB stock base' },
   { at: '2026-12-13T08:30:00Z', text: 'AM (airband) audio fixed' },
   { at: '2026-12-13T07:30:00Z', text: 'Brighter gray for the side not in use' },

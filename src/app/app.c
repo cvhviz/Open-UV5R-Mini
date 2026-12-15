@@ -181,26 +181,40 @@ static bool     s_eot;         /* the down code is being sent after PTT was let 
 /* PTT-ID: the up (bit 0) or down (bit 1) code if the channel (in VFO mode setting 0x0B) and the ANI block both ask
  * for it (stock 0x01E507B0 / 0x01E508C2: channel byte 13 bit, then the ANI byte 6 bit). Stock does something else when the channel asks and
  * the ANI byte doesn't (a group call path, not followed here). */
+/* Which codes a transmission on this side sends: bit 0 the up code, bit 1 the down code. Stock (sub_01E3F9D0) takes a
+ * channel's own PTT-ID in channel mode and the menu's only in VFO mode, so the menu setting did nothing on a channel
+ * whose PTT-ID was left OFF (every channel of a CPS-written list). Here the menu's applies everywhere, and a channel
+ * can add to it. A code needs the ANI block's bit too, and the code itself. */
+static uint8_t ptt_id_bits(const Vfo_t *vf, bool mr)
+{
+	uint8_t mode = (uint8_t)(((mr ? vf->ptt_id : 0u) | gStock.raw[SET_PTT_ID]) & gStock.ani[6] & 3u);
+
+	if (gStock.up_code[0] > 15u)
+		mode &= (uint8_t)~1u;
+	if (gStock.down_code[0] > 15u)
+		mode &= (uint8_t)~2u;
+	return mode;
+}
+
 static bool ptt_id_start(uint8_t bit)
 {
 	const uint8_t *codes = bit == 1 ? gStock.up_code : gStock.down_code;
 
-	uint8_t mode = s_mr ? gVfo.ptt_id : gStock.raw[SET_PTT_ID];   /* stock sub_01E3F9D0 */
-
-	if (!(mode & bit) || !(gStock.ani[6] & bit))
+	if (!(ptt_id_bits(&gVfo, s_mr) & bit))
 		return false;
 	return DTMFSEQ_Start(codes, bit == 1 ? DTMFSEQ_WaitMs(gStock.raw[0x0C]) : 0, DTMFSEQ_TimeMs(gStock.ani[7]),
 	                     DTMFSEQ_TimeMs(gStock.ani[8]));
 }
 
-/* transmit end, the stock order: roger, tail tone, then 400 ms more (sub_01E4DCC2) */
+/* transmit end, the stock order: roger, tail tone, then 400 ms more (sub_01E4DCC2). The roger plays on radio.c's
+ * tick and starts the tail tone itself when it ends; the transmission lasts the roger's time longer. */
 static void tx_release(void)
 {
-	if (gStock.raw[SET_ROGER])
-		RADIO_Roger();
-	if (gStock.raw[SET_STE])
+	bool roger = gStock.raw[SET_ROGER] && RADIO_Roger(gStock.raw[SET_STE] != 0);
+
+	if (!roger && gStock.raw[SET_STE])
 		RADIO_TxTail();
-	s_tail_ms = RADIO_TX_TAIL_MS;
+	s_tail_ms = (uint16_t)(RADIO_TX_TAIL_MS + (roger ? 2u * RADIO_ROGER_NOTE_MS : 0u));
 }
 
 static void ptt_id_tick(void)
@@ -427,8 +441,42 @@ static char *fmt_step(char *b, uint16_t s)        /* 10 Hz units -> "12.5K", "6.
 	return b;
 }
 
-/* DTMF heard: shown above the key help for the stock hang time (setting 0x39: min(n, 7) + 3 s), up to 16 characters
- * as the stock buffer. */
+/* The signal at the right of the bottom line, after what is there ("RX 0:42", "MONITOR"), in the color of its
+ * strength as the bars (green, yellow from S9, red from S9+20), with "DBM" where it fits: "RX 0:42  S9+20 -64DBM".
+ * Apart and in its own color, so the time and the level are not read as one (2026-12-15). */
+static void bottom_signal(UiMain_t *v, int dbm)
+{
+	char t[16], *e = UI_FormatSignal(t, dbm), *p;
+	unsigned len = 0, w = (unsigned)(e - t), at;
+
+	while (v->bottom[len])
+		len++;
+	if (len + 2u + w + 3u <= 21u) {
+		*e++ = 'D'; *e++ = 'B'; *e++ = 'M';
+		*e = 0;
+		w += 3u;
+	}
+	if (len + 2u + w > 21u)
+		return;
+	at = 21u - w;
+	p = v->bottom + len;
+	while ((unsigned)(p - v->bottom) < at)
+		*p++ = ' ';
+	for (e = t; *e; )
+		*p++ = *e++;
+	*p = 0;
+	v->bottom_split = (uint8_t)at;
+	v->bottom_color2 = dbm >= -73 ? COLOR_TX : dbm >= -93 ? COLOR_WARN : COLOR_RX;
+}
+
+/* DTMF heard: shown on the bottom line for the stock hang time (setting 0x39: min(n, 7) + 3 s), up to 16 characters
+ * as the stock buffer. Only from the third digit with less than DTMF_GAP_MS between them: one or two digits alone are
+ * mostly voice or noise the decoder took for a tone pair (seen on a radio, 2026-12-15); a PTT-ID or a code is longer
+ * and fast. */
+#define DTMF_MIN     3u
+#define DTMF_GAP_MS  2000u
+static bool dtmf_shown(void) { return s_dtmf_len >= DTMF_MIN; }
+
 static void dtmf_tick(void)
 {
 	char c = RADIO_DtmfPoll();
@@ -442,8 +490,8 @@ static void dtmf_tick(void)
 		s_dtmf_ms = 0;
 		if (s_dtmf_len >= 5)
 			call_app(s_dtmf + s_dtmf_len - 5);
-	} else if (s_dtmf_len && (s_dtmf_ms += APP_TICK_MS) >= (hang + 3u) * 1000u) {
-		s_dtmf_len = 0;
+	} else if (s_dtmf_len && (s_dtmf_ms += APP_TICK_MS) >= (dtmf_shown() ? (hang + 3u) * 1000u : DTMF_GAP_MS)) {
+		s_dtmf_len = 0;                  /* the hang time is over, or a stray digit or two: forgotten */
 		s_dtmf[0] = 0;
 	}
 }
@@ -549,12 +597,43 @@ static UiMain_t s_view;
 static int8_t   s_meter_kept = -1;       /* the active side's meter while dual watch looks at the other side */
 
 /* RSSI to 0..7 bars: about -125 dBm and up, 9 dB a bar. Only while there is a signal (the chip's squelch result,
- * RADIO_Carrier): on a radio (2026-11-24) the noise floor alone lit 2-3 bars, which read as a signal. */
+ * RADIO_Carrier): on a radio (2026-11-24) the noise floor alone lit 2-3 bars, which read as a signal. With MONITOR on,
+ * always: it is held to hear what is under the squelch, so the meter shows that too (2026-12-15). */
+/* A level shown as a number (main_view): averaged over LEVEL_AVG_MS, then held until the average has moved a whole
+ * dB from it, so a steady signal reads steady. With +-3 dB of jitter around a steady level (simulated, 10 ms loop):
+ * 2 changes in 20 s, against 88 with a quarter-second average alone; a 20 dB rise is within 1 dB of the end after
+ * about 2 s, most of it sooner. In 1/1024 dB, rounded to the nearest, so it settles on the level at any loop time.
+ * q = 0: start again from the next reading. */
+#define LEVEL_AVG_MS  600
+typedef struct { int32_t q; int16_t shown; } Level_t;
+
+static int16_t level_shown(Level_t *l, int dbm)
+{
+	int32_t d;
+
+	if (!l->q) {
+		l->q = dbm * 1024;
+		return l->shown = (int16_t)dbm;
+	}
+	int32_t n = (dbm * 1024 - l->q) * (int32_t)APP_TICK_MS, w = (int32_t)APP_TICK_MS + LEVEL_AVG_MS;
+	l->q += (n + (n < 0 ? -w / 2 : w / 2)) / w;
+	d = l->q - l->shown * 1024;
+	if (d >= 1024 || d <= -1024)
+		l->shown = (int16_t)((l->q + (l->q < 0 ? -512 : 512)) / 1024);
+	return l->shown;
+}
+
+
+static bool meter_live(void)
+{
+	return RADIO_Carrier() || (RADIO_MonitorOn() && RADIO_State() == RADIO_RX_OPEN);
+}
+
 static int8_t meter_bars(void)
 {
 	int dbm = (int)RADIO_Rssi() / 2 - 160, n = (dbm + 125) / 9;
 
-	if (!RADIO_Carrier())
+	if (!meter_live())
 		return 0;
 	return (int8_t)(n < 0 ? 0 : n > UI_METER_BARS ? UI_METER_BARS : n);
 }
@@ -598,7 +677,8 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	uint8_t dm = gStock.raw[n ? SET_DISP_B : SET_DISP_A];   /* stock display mode: 0 name, 1 frequency, 2 number */
 
 	u->freq = vf->freq;
-	u->label[0] = u->big[0] = 0;
+	u->label[0] = u->big[0] = u->sub[0] = 0;
+	u->num = mr && ch >= 0 ? (uint16_t)(ch + 1) : 0u;
 	if (mr && ch >= 0) {
 		char *p = u->label;
 		const char *d = UI_FormatDec(b, (uint32_t)ch + 1, 3);
@@ -607,6 +687,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 			*p++ = *d++;
 		*p++ = ' ';
 		copy_text(p, name, (unsigned)(sizeof u->label - (unsigned)(p - u->label)));
+		copy_text(u->sub, name, sizeof u->sub);   /* both sides' header: the number has its own tag */
 		if (dm == 2)
 			copy_text(u->big, u->label, 7);
 		else if (dm == 0 && name[0]) {
@@ -634,6 +715,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 					*q++ = (char)('0' + frac / p10 % 10u);
 			}
 			*q = 0;
+			copy_text(u->sub, u->label + 4, sizeof u->sub);   /* the frequency, after "005 " */
 			copy_text(u->big, name, sizeof u->big);
 		}
 		if (zone_of(n)) {                /* in a zone: the number and the zone's name, "005 REPEATER" */
@@ -645,6 +727,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 			*q++ = ' ';
 			ZONES_Name(zone_of(n) - 1u, z);
 			copy_text(q, z, (unsigned)(sizeof u->label - (unsigned)(q - u->label)));
+			copy_text(u->sub, z, sizeof u->sub);
 		}
 	}
 	u->am = vf->mod == MOD_USB ? 2 : vf->mod == MOD_AM || (vf->mod == MOD_AUTO && vf->freq >= 10800000u && vf->freq < 13600000u);
@@ -654,8 +737,11 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 		const char *m = mode_name(s_mode[n]);
 		copy_text(u->mode, m && !u->wfm ? m : "", sizeof u->mode);
 	}
-	if (u->wfm && !(mr && ch >= 0))      /* the station's RDS name, once heard, where "VFO" would be */
+	if (u->wfm && !(mr && ch >= 0)) {    /* the station's RDS name, once heard, where "VFO" would be */
 		copy_text(u->label, n == s_active && BCAST_Name() ? BCAST_Name() : "BROADCAST", sizeof u->label);
+		copy_text(u->sub, u->label, sizeof u->sub);
+		u->num = UI_NUM_NONE;
+	}
 	u->high_power = vf->power == POWER_HIGH;
 	u->rx_only = vf->rx_only;
 	u->squelch = vf->squelch;
@@ -678,6 +764,20 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	u->state = UI_STATE_IDLE;
 	u->meter = -1;
 	since_text(u, vf->freq, mr ? ch : -1);
+	/* the one-side view: the channel number by the badge (the frequency has its own row there), both frequencies,
+	 * both tones and the step */
+	copy_text(u->head, u->sub, sizeof u->head);   /* after the number tag, as on two sides */
+	if (mr && ch >= 0 && dm == 0 && name[0] && !zone_of(n))
+		u->head[0] = 0;                  /* the name is large and the frequency has its own row */
+	u->tx_freq = vf->tx_freq ? vf->tx_freq : vf->freq;
+	u->rx_tone[0] = u->tx_tone[0] = 0;
+	if (rk != TONE_NONE)
+		TONE_Format(u->rx_tone, vf->rx_tone);
+	if (tk != TONE_NONE)
+		TONE_Format(u->tx_tone, vf->tx_tone);
+	u->step = (uint16_t)(RADIO_StepAt(vf->step) / (vf->mod == MOD_USB ? 25u : 1u));   /* as RADIO_Step tunes */
+	u->dbm = u->dbm_now = u->noise = 0;
+	u->scan_skip = u->ptt_id = false;
 }
 
 /* ---- TIMER going on in the background (Sean, 2026-11-29): the app hands over every change (apps.h), and this shows the
@@ -827,14 +927,58 @@ static void main_view(UiMain_t *v)
 		UiSide_t *u = &v->side[tuned];
 		u->state = st == RADIO_TX ? UI_STATE_TX : st == RADIO_RX_OPEN ? UI_STATE_RX : UI_STATE_IDLE;
 		u->meter = st == RADIO_TX ? UI_METER_BARS : meter_bars();
+		/* the level as read for the bars, and steadied for the numbers (level_shown), so the value on the bottom
+		 * line and in the header does not jump while the bars follow at once (2026-12-15); from the first reading
+		 * on, again when the signal ends or the side changes */
+		static Level_t sig;
+		static uint8_t sig_side;
+		if (st != RADIO_TX && meter_live()) {
+			int dbm = (int)RADIO_Rssi() / 2 - 160;
+			dbm = dbm < -159 ? -159 : dbm > -1 ? -1 : dbm;
+			u->dbm_now = (int16_t)dbm;
+			if (sig_side != tuned)
+				sig.q = 0;
+			sig_side = (uint8_t)tuned;
+			u->dbm = level_shown(&sig, dbm);
+		} else
+			sig.q = 0;
 		if (BCAST_On()) {                /* broadcast FM playing: its own level */
 			u->state = UI_STATE_RX;
 			u->meter = BCAST_Bars(UI_METER_BARS);
 		}
 		if (!s_peek)
 			s_meter_kept = u->meter;
+		/* the noise floor while nothing is heard (the one-side view), steadied as the signal is */
+		static Level_t noise;
+		if (st == RADIO_RX && !u->wfm && RADIO_Rssi()) {
+			int n = (int)RADIO_Rssi() / 2 - 160;
+			u->noise = level_shown(&noise, n < -159 ? -159 : n > -1 ? -1 : n);
+		} else if (st != RADIO_RX)
+			noise.q = 0;
 	} else
 		v->side[s_active].meter = s_meter_kept;   /* a 100 ms look at the other side: keep the meter still */
+	/* the SKIP and ID tags of both sides. A channel's scan flag is in the external flash: read again only when the
+	 * side's channel changes or a second has passed (SCAN ADD, a CPS write) */
+	for (unsigned i = 0; i < 2u; i++) {
+		static int16_t  skip_ch[2] = { -1, -1 };
+		static bool     skip[2];
+		static uint32_t skip_at[2];
+		UiSide_t *u = &v->side[i];
+		const Side_t *sd = &s_side[i];
+		bool live = i == s_active && !s_peek;   /* the active side's live settings are in gVfo, s_mr, s_ch */
+		bool mr = live ? s_mr : sd->mr;
+		int ch = live ? s_ch : sd->ch;
+		Channel_t c;
+		if (mr && ch >= 0) {
+			if (skip_ch[i] != ch || gAppsUptimeMs - skip_at[i] >= 1000u) {
+				skip[i] = CHANNEL_Load((uint16_t)ch, &c) && !c.scan;
+				skip_ch[i] = (int16_t)ch;
+				skip_at[i] = gAppsUptimeMs;
+			}
+			u->scan_skip = skip[i];
+		}
+		u->ptt_id = !u->rx_only && !u->wfm && ptt_id_bits(live ? &gVfo : &sd->vfo, mr) != 0;
+	}
 
 	v->entry[0] = 0;
 	if (s_entry_len) {
@@ -855,6 +999,7 @@ static void main_view(UiMain_t *v)
 	}
 
 	v->dual_watch = s_dw_runs;           /* gone while it is paused (Sean, 2026-11-28) */
+	copy_text(v->name, gRadioName, sizeof v->name);   /* in the top bar */
 	v->single = s_one && !gStock.raw[SET_DUAL_WATCH];
 	v->scan = SCAN_Active() || SCAN_Holding();
 	v->scan_hold = SCAN_Holding();
@@ -871,6 +1016,7 @@ static void main_view(UiMain_t *v)
 
 	/* bottom line, most important first */
 	v->bottom_color = COLOR_DIM;
+	v->bottom_split = 0;
 	if (TOT_BottomLine(v->bottom, sizeof v->bottom, &v->bottom_color)) {
 	} else if (s_note_ms && s_note) {
 		copy_text(v->bottom, s_note, sizeof v->bottom);
@@ -879,10 +1025,15 @@ static void main_view(UiMain_t *v)
 		copy_text(v->bottom, "1750 HZ", sizeof v->bottom);
 		v->bottom_color = COLOR_WARN;
 	} else if (RADIO_MonitorOn() && RADIO_State() != RADIO_TX) {
+		/* with the level under the squelch at the right: "MONITOR  S2 -121DBM" (the bar has no number) */
 		copy_text(v->bottom, "MONITOR", sizeof v->bottom);
 		v->bottom_color = COLOR_RX;
-	} else if (gVfo.rx_tone && !s_tscan && RADIO_State() != RADIO_TX && RADIO_Carrier()) {
-		/* a signal on a channel with a receive tone: say whether its tone matches (open) or not (stays muted) */
+		if (v->side[tuned].dbm)
+			bottom_signal(v, v->side[tuned].dbm);
+	} else if (gVfo.rx_tone && !s_tscan && RADIO_State() != RADIO_TX && RADIO_Carrier()
+	           && !(RADIO_ToneHeard() && RADIO_State() == RADIO_RX_OPEN && v->side[tuned].dbm)) {
+		/* a signal on a channel with a receive tone: say whether its tone matches (open) or not (stays muted). Open
+		 * with a reading: the time and the signal below instead, the sound says the tone matched (2026-12-15) */
 		bool ok = RADIO_ToneHeard();
 		copy_text(v->bottom, ok ? "TONE OK" : "NO TONE MATCH", sizeof v->bottom);
 		v->bottom_color = ok ? COLOR_ACCENT : COLOR_WARN;
@@ -902,12 +1053,20 @@ static void main_view(UiMain_t *v)
 		*p++ = 'S';
 		*p = 0;
 		v->bottom_color = COLOR_TX;
-	} else if ((RADIO_State() == RADIO_TX || RADIO_State() == RADIO_RX_OPEN) && s_trx_ms >= 1000u && !s_dtmf_len && !cw_shown()) {
-		/* how long this transmission or reception has gone on: "TX 0:42" */
+	} else if ((RADIO_State() == RADIO_TX || RADIO_State() == RADIO_RX_OPEN) && !cw_shown()
+	           && (s_trx_ms >= 1000u || (RADIO_State() == RADIO_RX_OPEN && v->side[tuned].dbm))) {
+		/* how long this transmission or reception has gone on: "TX 0:42". Receiving: the time and the signal, from
+		 * the start; the side on two ("A 0:42 S9+10 -79"), "RX" on one ("RX 0:42 S9+10 -79"). The bars have no
+		 * number (2026-12-15: the one-side bar is the whole row now) */
 		uint32_t t = s_trx_ms / 1000u;
+		bool sig = RADIO_State() == RADIO_RX_OPEN && v->side[tuned].dbm;
 		char *p = v->bottom;
-		*p++ = RADIO_State() == RADIO_TX ? 'T' : 'R';
-		*p++ = 'X';
+		if (sig && !v->single)
+			*p++ = tuned ? 'B' : 'A';
+		else {
+			*p++ = RADIO_State() == RADIO_TX ? 'T' : 'R';
+			*p++ = 'X';
+		}
 		*p++ = ' ';
 		p = put_num(p, (unsigned)(t / 60u));
 		*p++ = ':';
@@ -915,7 +1074,30 @@ static void main_view(UiMain_t *v)
 		*p++ = (char)('0' + t % 10u);
 		*p = 0;
 		v->bottom_color = RADIO_State() == RADIO_TX ? COLOR_TX : COLOR_RX;
-	} else if (s_dtmf_len) {
+		if (sig && !dtmf_shown())
+			bottom_signal(v, v->side[tuned].dbm);
+		if (dtmf_shown() && RADIO_State() == RADIO_RX_OPEN) {   /* sending: the microphone meter is there */
+			/* DTMF heard at the right, in yellow, so that the time stays: "RX 0:42   DTMF 123*#"; the newest digits
+			 * when they don't all fit, "DTMF " only when there is room */
+			unsigned room = 21u - (unsigned)(p - v->bottom) - 1u, n = s_dtmf_len, at;
+			const char *d = s_dtmf;
+			if (n > room) {
+				d += n - room;
+				n = room;
+			}
+			at = 21u - n - (n + 5u <= room ? 5u : 0u);
+			while ((unsigned)(p - v->bottom) < at)
+				*p++ = ' ';
+			v->bottom_split = (uint8_t)at;
+			if (n + 5u <= room) {
+				*p++ = 'D'; *p++ = 'T'; *p++ = 'M'; *p++ = 'F'; *p++ = ' ';
+			}
+			while (n--)
+				*p++ = *d++;
+			*p = 0;
+			v->bottom_color2 = COLOR_WARN;
+		}
+	} else if (dtmf_shown()) {
 		char *p = v->bottom;
 		*p++ = 'D'; *p++ = 'T'; *p++ = 'M'; *p++ = 'F'; *p++ = ' ';
 		copy_text(p, s_dtmf, 17);
@@ -931,6 +1113,47 @@ static void main_view(UiMain_t *v)
 		/* VOX keys the radio on any sound (a key beep, a breath): always in sight while on (Sean, 2026-11-27) */
 		copy_text(v->bottom, "VOX ON", sizeof v->bottom);
 		v->bottom_color = COLOR_WARN;
+	} else if (v->single) {
+		/* one side shown: the other one in gray, so A/B is not a jump in the dark ("B CH-012 RPT 70CM", "B 446.00625") */
+		char *p = v->bottom;
+		*p++ = other ? 'B' : 'A';
+		*p++ = ' ';
+		if (o->mr && o->ch >= 0) {
+			const char *d = UI_FormatDec(b, (uint32_t)o->ch + 1, 3);
+			*p++ = 'C'; *p++ = 'H'; *p++ = '-';
+			while (*d)
+				*p++ = *d++;
+			*p++ = ' ';
+			copy_text(p, o->name[0] ? o->name : UI_FormatFreq(b, o->vfo.freq), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
+		} else
+			copy_text(p, UI_FormatFreq(b, o->vfo.freq), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
+		v->bottom_color = COLOR_DIM;
+		/* and the noise floor of the side shown at the right, where it fits ("B CH-003 PMR3 -121DBM"): the bar
+		 * above has no number */
+		int nf = v->side[v->active].noise;
+		if (nf) {
+			unsigned len = 0, m = (unsigned)(nf < 0 ? -nf : nf), w;
+			char t[9], *q = t;
+			while (v->bottom[len])
+				len++;
+			*q++ = '-';
+			if (m >= 100u)
+				*q++ = (char)('0' + m / 100u % 10u);
+			*q++ = (char)('0' + m / 10u % 10u);
+			*q++ = (char)('0' + m % 10u);
+			w = (unsigned)(q - t);
+			if (len + 2u + w + 3u <= 21u) {
+				*q++ = 'D'; *q++ = 'B'; *q++ = 'M';
+				w += 3u;
+			}
+			*q = 0;
+			if (len + 2u + w <= 21u) {
+				p = v->bottom + len;
+				while ((unsigned)(p - v->bottom) < 21u - w)
+					*p++ = ' ';
+				copy_text(p, t, sizeof t);
+			}
+		}
 	} else
 		v->bottom[0] = 0;               /* only DTMF and notifications here (Sean, 2026-11-24): no hints */
 
@@ -985,7 +1208,10 @@ static const char *const L_ONOFF[] = { "OFF", "ON" };
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
 static const char *const L_WATCH[] = { "SINGLE VFO", "SINGLE WATCH", "DUAL WATCH" };
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
-static const char *const L_BACKLIGHT[] = { "ALWAYS", "5S", "10S", "15S", "20S" };
+/* stock's 0-4, then ours: 30 s to 5 min. CHIRP lists only stock's and shows a longer one as Always On (it writes the
+ * byte back only when it is changed there) */
+static const char *const L_BACKLIGHT[] = { "ALWAYS", "5S", "10S", "15S", "20S", "30S", "1M", "2M", "5M" };
+static const uint16_t BACKLIGHT_S[] = { 0, 5, 10, 15, 20, 30, 60, 120, 300 };   /* seconds, as L_BACKLIGHT */
 static const char *const L_PTTID[] = { "OFF", "BOT", "EOT", "BOTH" };
 static const char *const L_DISP[] = { "NAME", "FREQ", "NUMBER" };
 static const char *const L_SIDETONE[] = { "OFF", "KEYS", "ID", "BOTH" };
@@ -1033,7 +1259,7 @@ static uint8_t s_bt_on;                  /* the remote control's link, for paire
 #define NUMBER(label, value, n, factor, base, suffix, format) \
 	{ .name = label, .var = value, .unit = suffix, .mul = factor, .add = base, .count = n, .style = format }
 static const SetItem_t SET_ITEMS[] = {
-	CHOICES("BACKLIGHT",  RAW(SET_BACKLIGHT), 5, L_BACKLIGHT),
+	CHOICES("BACKLIGHT",  RAW(SET_BACKLIGHT), 9, L_BACKLIGHT),
 	CHOICES("BEEP",       RAW(SET_BEEP),      2, L_ONOFF),
 	NUMBER("TX TIMEOUT",  RAW(SET_TOT),     13,  15,   0, "S",  SET_NUMBER_OFF),
 	CHOICES("BUSY LOCK",  RAW(SET_BCL),       2, L_ONOFF),
@@ -2502,10 +2728,17 @@ static void key_main(KEY_Code_t k)
 		tscan_stop();
 		return;
 	}
-	if (SCAN_Active()) {                 /* any key ends the scan; UP/DOWN turn it round */
-		if (k == KEY_ACT_UP || k == KEY_ACT_DOWN)
-			scan_start(k == KEY_ACT_UP ? +1 : -1);
-		else if (k == KEY_0) {           /* same action as a mapped side button */
+	if (SCAN_Active()) {                 /* any key ends the scan; UP/DOWN go on that way */
+		if (k == KEY_ACT_UP || k == KEY_ACT_DOWN) {
+			/* UP/DOWN set the way and the scan goes on, also from a signal it stopped on: off it, without the skip
+			 * list (0 is the skip), so that it can stop there again next time round (2026-12-15). Before, a new start
+			 * stayed where it was and stopped on the same signal again */
+			SCAN_SetDir(k == KEY_ACT_UP ? +1 : -1);
+			if (SCAN_Holding()) {
+				SCAN_Skip();
+				scan_hop();
+			}
+		} else if (k == KEY_0) {         /* same action as a mapped side button */
 			temp_skip();
 		} else if (k == KEY_1) {
 			skip_clear();
@@ -3752,6 +3985,7 @@ static const char HELP_MAIN[] =
 	"#  F\n"
 	"*  W/N\n"
 	"WHILE SCANNING:\n"
+	"UP/DN  GO ON THAT WAY\n"
 	"0  SKIP\n"
 	"1  UNSKIP\n"
 	"AFTER F:\n"
@@ -4227,10 +4461,9 @@ static void save_now(void)
 		*p++ = b[0]; *p++ = b[1]; *p = 0;
 		note(m, COLOR_TX);
 		RADIO_Beep(300, 400);
-	} else {
-		note("SAVED", COLOR_ACCENT);
-		s_note_ms = 1000u;
 	}
+	/* a save that worked says nothing: one follows every key press (save_tick), and most change nothing, so "SAVED"
+	 * stood on the bottom line after every press. A failure still says so. */
 }
 
 static void save_tick(bool busy)
@@ -4267,6 +4500,7 @@ void APP_Init(void)
 	APPDATA_Init();             /* nor a stale record owner (app/appdata.c) */
 	SERIALGUARD_Reset();        /* no cable session at power-on (app/serialguard.c) */
 #if APP_FM_ENABLE
+	gRadioToneHook = FMRX_Tone2; /* sent tones heard locally on the DAC too (issue 96: the BK4819's monitor gave a pop) */
 	gRadioBeepHook = FMRX_Beep;  /* key beeps on the MCU's DAC, as stock; not the BK4819 (it blipped on the air) */
 #endif
 	BK4819_Init();
@@ -4371,9 +4605,9 @@ static void light_tick(void)
 {
 	uint8_t bl = gStock.raw[SET_BACKLIGHT];
 
-	if (!bl || bl > 4 || !s_light_on)
+	if (!bl || bl >= sizeof BACKLIGHT_S / sizeof BACKLIGHT_S[0] || !s_light_on)
 		return;
-	if ((s_light_ms += APP_TICK_MS) >= 5000u * bl) {
+	if ((s_light_ms += APP_TICK_MS) >= 1000u * BACKLIGHT_S[bl]) {
 		s_light_on = false;
 		ST7735S_SetBacklight(false);
 	}
@@ -5664,7 +5898,7 @@ void APP_Tick(void)
 				RADIO_TxTone((uint8_t)d, gStock.raw[SET_DTMF_MON] & 1u);
 			k = KEY_INVALID;
 		} else {
-			if (RADIO_TxToneOn())
+			if (tone_key != KEY_INVALID && RADIO_TxToneOn())   /* only the tone a key started: not the roger */
 				RADIO_TxToneOff();
 			if (KEY_Digit(k) >= 0 || k == KEY_STAR || k == KEY_HASH || k == KEY_EQUALS)
 				k = KEY_INVALID;           /* its let-go event: the tone was its job */

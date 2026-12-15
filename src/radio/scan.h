@@ -28,6 +28,7 @@ void         SCAN_Stop(void);
 bool         SCAN_Active(void);
 bool         SCAN_Holding(void);          /* stopped on a signal */
 int          SCAN_Dir(void);
+void         SCAN_SetDir(int dir);        /* the way on, the scan as it is (UP/DOWN while scanning) */
 void         SCAN_Skip(void);             /* not holding any more: the caller hops */
 void         SCAN_Found(void);            /* a fast scan's level hit: SCAN_CHECK_MS on it from now */
 /* Every tick, with the squelch state after the last hop: SCAN_HOP = move to the next frequency or channel now;

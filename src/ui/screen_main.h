@@ -1,11 +1,27 @@
 /* Open-UV5R-Mini: the main screen. Both sides, A and B, are shown at once, each in its own panel.
  *
- *   y 0-10    status bar: F, dual watch, scan, lamp, warning, battery (ui/status.h)
- *   y 13-60   side A: badge, channel label, receive/transmit icon and S-meter; the frequency; mode tags, squelch at the right
- *   y 64-111  side B: the same
- *   y 116-127 bottom line: DTMF heard and notifications (TX refused, saved, tone match); blank otherwise
+ *   y 0-10    status bar, in a color of its own: the radio's name first, then F, dual watch, scan, lamp, warning and
+ *             lock packed to the right, battery (ui/status.h)
+ *   y 13-60   side A: badge, the channel number in a tag ("005", "VFO") and the zone, frequency or name after it,
+ *             receive/transmit icon and S-meter;
+ *             the frequency or the name, large (a name of more than 10 characters cut to 10); mode tags with the tone, ID and SKIP, squelch at the right; at the left edge a green
+ *             (receiving) or red (sending) bar
+ *   y 64-111  side B: the same. The selected side's panel is on a faint tint of the accent color
+ *   y 116-127 bottom line: DTMF heard and notifications (TX refused, tone match); else the signal heard
+ *             ("A S9+10 -79 DBM"); blank otherwise
  *
- * With `single` set only the active side is shown, in the middle of the screen, with more room between its rows.
+ * With `single` set only the active side is shown, on the whole screen (WATCH MODE SINGLE VFO):
+ *
+ *   y 14      badge, the channel number in a tag as on two sides, the zone after it; the receive/transmit icon at the
+ *             right (no small meter)
+ *   y 24-55   the name or the frequency, three times the font where it fits (a frequency as "146.52" with "000"
+ *             small after it), else twice; a long name on two lines
+ *   y 58      the signal bar, wide, with S-units and dBm (TX and the power while transmitting); while nothing is
+ *             heard, the noise floor in gray
+ *   y 69      the mode tags, SKIP (not in the scan list) and ID (a PTT-ID is sent), squelch at the right (the
+ *             tones are in the rows below)
+ *   y 81-106  RX and TX frequency, each with its tone; the step and the repeater offset
+ *   y 116     the bottom line as on both sides; when it has nothing, the other side in gray ("B 446.00625")
  *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
@@ -21,6 +37,7 @@ enum { UI_STATE_IDLE = 0, UI_STATE_RX = 1, UI_STATE_TX = 2 };
 enum { UI_TONE_NONE = 0, UI_TONE_CTCSS = 1, UI_TONE_DCS = 2 };
 
 #define UI_METER_BARS 7
+#define UI_NUM_NONE   0xFFFFu   /* UiSide_t.num: no number tag (broadcast FM's station name) */
 #define UI_MIC_SEGS   12   /* segments of the microphone meter on the bottom line while transmitting */
 
 typedef struct {
@@ -28,12 +45,14 @@ typedef struct {
 	char     big[13];       /* shown instead of the frequency when set (channel name or number): large up to 9
 	                         * characters, longer on two smaller lines */
 	char     label[13];     /* small text by the badge: channel name or "CH-012"; "" shows "VFO" */
+	uint16_t num;           /* both sides' header: the channel number in a tag (1-999), 0 "VFO", UI_NUM_NONE no tag */
+	char     sub[13];       /* both sides' header, after the number: the zone, the frequency or the name */
 	char     tone[14];      /* tone text ("88.5", "D023N", "88.5/D023N"); "" when none */
 	uint8_t  tone_kind;     /* UI_TONE_* */
 	int8_t   shift;         /* repeater shift: -1, 0, +1 */
 	uint8_t  am;                         /* 0 FM, 1 AM, 2 USB */
 	bool     narrow, high_power;
-	bool     rx_only;       /* a channel (or VFO) with no transmit: a crossed-out "TX" icon left of the big line */
+	bool     rx_only;       /* a channel (or VFO) with no transmit: a red TX tag, and on one side the TX row's name in red */
 	uint8_t  squelch;       /* this side's own, 0..9: the "SQ3" tag */
 	bool     wfm;           /* broadcast FM on the MCU's FM receiver: one "WFM" tag instead of FM/AM and W/N */
 	char     mode[9];       /* an app's mode (MODULATION): its name instead of FM/AM; "" = none */
@@ -41,6 +60,18 @@ typedef struct {
 	char     since[5];      /* how long ago something was heard there: "42S", "5M", "2H"; "" = not since power-on */
 	bool     since_new;     /* less than a minute */
 	int8_t   meter;         /* 0..UI_METER_BARS bars lit; -1 = this side isn't tuned now, no meter */
+	bool     scan_skip;     /* a channel left out of the scan list: a SKIP tag (both views, where it fits) */
+	bool     ptt_id;        /* a PTT-ID will be sent on this side: an ID tag (both views, where it fits) */
+	/* for the one-side view only */
+	char     head[13];      /* the text after the number tag there: the zone, the name (frequency shown large), the RDS
+	                         * name; "" with the name large (the frequency has its own row) */
+	uint32_t tx_freq;       /* transmit frequency, 10 Hz units (the receive one when there is no shift) */
+	char     rx_tone[7];    /* "100.0", "D023N"; "" = none */
+	char     tx_tone[7];
+	uint16_t step;          /* tuning step, 10 Hz units; 0 = not shown */
+	int16_t  dbm;           /* signal heard, dBm, smoothed (the numbers); 0 = none */
+	int16_t  dbm_now;       /* the same as read now (the bars); 0 = none */
+	int16_t  noise;         /* the noise floor while nothing is heard, dBm; 0 = not known */
 } UiSide_t;
 
 typedef struct {
@@ -48,6 +79,7 @@ typedef struct {
 	uint8_t  active;        /* the side keys act on */
 	bool     single;        /* WATCH MODE SINGLE VFO: only the active side is drawn, with more room */
 	char     entry[10];     /* typed digits, shown large on the active side; "" when not typing */
+	char     name[13];      /* the radio's name, in the middle of the top bar (store/name.h) */
 	uint8_t  fkey;          /* UI_F_ (ui/status.h) */
 	bool     dual_watch, scan, scan_hold, lamp, strobe, warning, locked;
 	int8_t   battery;       /* 0..4 bars, -1 unknown */
@@ -57,6 +89,8 @@ typedef struct {
 	uint8_t  mic;           /* microphone meter while transmitting: 0 = none, else 1 + the segments lit (0..UI_MIC_SEGS) */
 	char     bottom[22];
 	uint16_t bottom_color;
+	uint8_t  bottom_split;             /* not 0: from this character on, bottom_color2 (DTMF heard beside the RX time) */
+	uint16_t bottom_color2;
 } UiMain_t;
 
 /* Draw what differs from the last call; full = everything (after another screen was shown). */
@@ -64,5 +98,6 @@ void UI_MainDraw(const UiMain_t *v, bool full);
 
 /* "145.52000" from 10 Hz units (9 characters, a leading space below 100 MHz). */
 char *UI_FormatFreq(char *buf, uint32_t freq);
+char *UI_FormatSignal(char *p, int dbm);   /* "S9+10 -79"; returns the end */
 
 #endif

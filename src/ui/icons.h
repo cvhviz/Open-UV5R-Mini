@@ -14,8 +14,6 @@ extern const Icon_t ICON_BW_NARROW;   /* 7x9: "N" tag */
 extern const Icon_t ICON_BW_WIDE;   /* 7x9: "W" tag */
 extern const Icon_t ICON_MOD_AM;   /* 13x9: "AM" tag */
 extern const Icon_t ICON_MOD_FM;   /* 13x9: "FM" tag */
-extern const Icon_t ICON_NOTX_CROSS;   /* 13x11: the red cross over notx_text: no transmit here */
-extern const Icon_t ICON_NOTX_TEXT;   /* 13x11: the "TX" of a receive-only channel, in pixels; notx_cross goes over it in red */
 extern const Icon_t ICON_SHIFT_MINUS;   /* 7x9: "-" tag */
 extern const Icon_t ICON_SHIFT_PLUS;   /* 7x9: "+" tag */
 extern const Icon_t ICON_SIDE_A;   /* 9x9: side A badge */
@@ -29,7 +27,7 @@ extern const Icon_t ICON_STATUS_DUALWATCH;   /* 13x9: "DW" tag */
 extern const Icon_t ICON_STATUS_LAMP;   /* 9x9: light bulb (flashlight on) */
 extern const Icon_t ICON_STATUS_LOCK;   /* 7x9: padlock (keys locked) */
 extern const Icon_t ICON_STATUS_NEWS;   /* 9x9: an envelope (a message in an app) */
-extern const Icon_t ICON_STATUS_SCAN;   /* 9x9: magnifier (scanning) */
+extern const Icon_t ICON_STATUS_SCAN;   /* 9x9: loop arrows (scanning: lavender while it scans, green while it holds on a signal) */
 extern const Icon_t ICON_STATUS_SQUELCH;   /* 13x9: "SQ" tag */
 extern const Icon_t ICON_STATUS_VOLUME;   /* 8x9: speaker (volume level follows as a number) */
 extern const Icon_t ICON_STATUS_WARNING;   /* 9x9: warning triangle (no calibration) */

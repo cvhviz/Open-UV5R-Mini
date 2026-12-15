@@ -1,5 +1,5 @@
 // WATCH MODE in the built image in the emulator: SINGLE VFO draws one side, A/B switches it, dual watch brings both
-// back, and the choice is kept over power-off. The screens are written to build/ui/watch_*.hex.
+// back, a signal on both sides shows the edge and the bottom line, and the choice is kept over power-off. The screens are written to build/ui/watch_*.hex.
 //   node tests/watch_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -62,6 +62,22 @@ await r.key('AB');
 check(await r.shot('one_a2') === oneA, 'A/B back: the first side again');
 check(await r.mode(2) === 'DUAL WATCH', 'DUAL WATCH');
 check(await r.shot('dual') === both, 'dual watch shows both sides');
+// a signal on both sides: the side heard gets its bar across the panel (rows 31-33 of the panel, x 4 on), no edge at
+// x 0, and the bottom line says how strong it is
+const px = (hex, x, y) => hex.slice((y * 128 + x) * 4, (y * 128 + x) * 4 + 4);
+r.p.stdin.write('RX 1\n');
+await r.shot('dual_rx');
+const heard = r.last;
+check([0, 1].some(s => px(heard, 4, 45 + s * 51) !== px(both, 4, 45 + s * 51)), 'a side receiving has its bar');
+check([0, 1].every(s => [26, 35, 45, 55].every(y => px(heard, 0, y + s * 51) === px(heard, 2, 25 + s * 51))), 'and no edge at the left (the panel background there)');
+// "A 0:02 S9+20 -70": past the first second the time joins the signal (alone, "RX 0:02" would end at x 42)
+await r.wait(2000);
+await r.shot('dual_rx2');
+let line = false;
+for (let y = 118; y < 126; y++) for (let x = 60; x < 96; x++) line ||= px(r.last, x, y) !== px(r.last, 127, y);
+check(line, 'the bottom line keeps the signal past the first second, with the time');
+r.p.stdin.write('RX 0\n');
+await r.wait(1500);
 check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO again');
 await r.save(FILE);
 r.end();

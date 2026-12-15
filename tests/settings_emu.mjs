@@ -59,6 +59,8 @@ const put = async (n, v, want) => {
   check(want instanceof RegExp ? want.test(got) : got === want, `${n} = ${v}: ${got}`);
 };
 await put('BACKLIGHT', 1, '5S');
+await put('BACKLIGHT', 8, '5M');                     // ours after stock's five
+await put('BACKLIGHT', 1, '5S');
 await put('BEEP', 0, 'OFF');
 await put('SLEEP', 2, '5 MIN');
 const keys = await readOptions(link, row('= PRESS'));

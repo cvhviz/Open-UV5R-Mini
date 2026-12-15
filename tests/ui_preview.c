@@ -2,6 +2,8 @@
  * made-up scenes. tests/ui_preview.py builds it, checks the drawing stays on screen, and writes PNGs. */
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
+#include <stdlib.h>
 #include "driver/extflash.h"
 #include "driver/st7735s.h"
 #include "ui/screen_main.h"
@@ -124,6 +126,296 @@ static void side(UiSide_t *s, uint32_t f, const char *label, int tone_kind, cons
 	s->tone_kind = (uint8_t)tone_kind;
 	strcpy(s->tone, tone);
 	s->meter = -1;
+	/* both sides' header as app.c fills it: "CH-003 PMR3" and "005 146.550" are a number and the rest, "" a VFO */
+	const char *l = label;
+	if (!strncmp(l, "CH-", 3))
+		l += 3;
+	if (isdigit((unsigned char)l[0]) && isdigit((unsigned char)l[1]) && isdigit((unsigned char)l[2]) && (!l[3] || l[3] == ' ')) {
+		s->num = (uint16_t)atoi(l);
+		strcpy(s->sub, l[3] ? l + 4 : "");
+	} else if (!label[0] || !strcmp(label, "VFO"))
+		s->num = 0;
+	else {
+		s->num = UI_NUM_NONE;
+		strcpy(s->sub, label);
+	}
+}
+
+/* WATCH MODE SINGLE VFO: one side on the whole screen. A named channel idle, receiving and transmitting, a VFO
+ * frequency, a long name, and a receive-only frequency; each also drawn by changes and checked against a full redraw. */
+static int single_scenes(const char *dir)
+{
+	static UiMain_t s;
+	static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+	char path[512];
+
+	memset(&s, 0, sizeof s);
+	side(&s.side[0], 14655000u, "005 146.55", UI_TONE_CTCSS, "100.0");
+	strcpy(s.side[0].big, "SIMPLEX");
+	s.side[0].head[0] = 0;               /* app.c: the number tag only, the name is large */
+	s.side[0].tx_freq = 14655000u;
+	strcpy(s.side[0].rx_tone, "100.0");
+	strcpy(s.side[0].tx_tone, "100.0");
+	s.side[0].step = 1250;
+	s.side[0].high_power = true;
+	s.side[0].squelch = 3;
+	s.side[0].meter = 0;
+	s.side[0].noise = -121;
+	side(&s.side[1], 44600625u, "CH-003 PMR3", UI_TONE_CTCSS, "88.5");
+	s.single = true;
+	s.battery = 4;
+	strcpy(s.name, "BLUE FOX 42");   /* the radio's name in the top bar */
+	strcpy(s.bottom, "B CH-003 PMR3    -121");   /* app.c: the other side, and the noise floor where it fits */
+	s.bottom_color = COLOR_DIM;
+	UI_MainDraw(&s, true);
+	snprintf(path, sizeof path, "%s/single_names.ppm", dir);
+	dump(path);
+
+	s.side[0].state = UI_STATE_RX;
+	s.side[0].meter = 5;
+	s.side[0].dbm = -79;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_rx.ppm", dir);
+	dump(path);
+
+	s.side[0].state = UI_STATE_TX;
+	s.side[0].meter = UI_METER_BARS;
+	s.mic = 1 + 8;
+	strcpy(s.bottom, "TX 0:12");
+	s.bottom_color = COLOR_TX;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_tx.ppm", dir);
+	dump(path);
+
+	side(&s.side[0], 14652000u, "", UI_TONE_NONE, "");
+	s.side[0].tx_freq = 14652000u;
+	s.side[0].step = 1250;
+	s.side[0].squelch = 3;
+	s.side[0].meter = 0;
+	s.side[0].narrow = true;
+	s.mic = 0;
+	s.side[0].noise = -124;
+	strcpy(s.bottom, "B CH-003 PMR3    -124");
+	s.bottom_color = COLOR_DIM;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_vfo.ppm", dir);
+	dump(path);
+
+	side(&s.side[0], 44200000u, "012 442.00", UI_TONE_DCS, "D023N");
+	strcpy(s.side[0].big, "CITY RPTR 70");
+	strcpy(s.side[0].head, "REPEATER");  /* the zone, after the number tag */
+	s.side[0].tx_freq = 44700000u;
+	strcpy(s.side[0].rx_tone, "D023N");
+	strcpy(s.side[0].tx_tone, "D023N");
+	s.side[0].step = 625;
+	s.side[0].shift = 1;
+	s.side[0].high_power = true;
+	s.side[0].scan_skip = true;
+	s.side[0].ptt_id = true;
+	s.side[0].noise = -118;
+	s.side[0].squelch = 5;
+	s.side[0].meter = 0;
+	strcpy(s.side[0].since, "5M");
+	s.dual_watch = false;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_long.ppm", dir);
+	dump(path);
+
+	side(&s.side[0], 16255000u, "", UI_TONE_NONE, "");
+	s.side[0].tx_freq = 16255000u;
+	s.side[0].step = 2500;
+	s.side[0].rx_only = true;
+	s.side[0].narrow = true;
+	s.side[0].squelch = 2;
+	s.side[0].meter = 0;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_rxonly.ppm", dir);
+	dump(path);
+
+	side(&s.side[0], 44600625u, "", UI_TONE_CTCSS, "88.5/D023N");
+	s.side[0].tx_freq = 44600625u;
+	strcpy(s.side[0].rx_tone, "88.5");
+	strcpy(s.side[0].tx_tone, "D023N");
+	s.side[0].step = 625;
+	s.side[0].narrow = true;
+	s.side[0].squelch = 4;
+	s.side[0].state = UI_STATE_RX;
+	s.side[0].meter = 7;
+	s.side[0].dbm = -64;   /* S9+20: green, yellow and red segments */
+	strcpy(s.bottom, "RX 0:42  S9+20 -64DBM");  /* app.c bottom_signal: the time, the signal apart in its color */
+	s.bottom_color = COLOR_RX;
+	s.bottom_split = 9; s.bottom_color2 = COLOR_TX;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_vfo_rx.ppm", dir);
+	dump(path);
+	s.bottom_split = 0;
+	strcpy(s.bottom, "B CH-003 PMR3");
+	s.bottom_color = COLOR_DIM;
+
+	strcpy(s.entry, "145.5--  ");
+	s.side[0].state = UI_STATE_IDLE;
+	s.side[0].dbm = 0;
+	s.side[0].meter = 0;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/single_entry.ppm", dir);
+	dump(path);
+	s.entry[0] = 0;
+	UI_MainDraw(&s, false);
+
+	memcpy(keep, fb, sizeof fb);
+	memset(fb, 0xAA, sizeof fb);
+	UI_MainDraw(&s, true);
+	if (memcmp(keep, fb, sizeof fb)) {
+		printf("FAIL: single VFO drawn by changes differs from a full redraw\n");
+		return 1;
+	}
+	return 0;
+}
+
+/* Both sides: B heard while A is selected (its bar and S reading, the signal on the bottom line), A sending (a red bar),
+ * ID and SKIP tags, a 10-character name large, the selected side's tint moved by A/B; the 10-character name then a frequency, drawn by changes and checked
+ * against a full redraw. */
+static int dual_scenes(const char *dir)
+{
+	static UiMain_t s;
+	static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+	char path[512];
+
+	memset(&s, 0, sizeof s);
+	side(&s.side[0], 14652000u, "", UI_TONE_NONE, "");
+	s.side[0].high_power = true;
+	s.side[0].squelch = 3;
+	s.side[0].meter = 0;
+	side(&s.side[1], 44200000u, "012 RPT", UI_TONE_DCS, "D023N");
+	strcpy(s.side[1].big, "REPEATER70");
+	s.side[1].shift = 1;
+	s.side[1].ptt_id = true;
+	s.side[1].scan_skip = true;
+	s.side[1].squelch = 5;
+	s.side[1].meter = 0;
+	s.battery = 4;
+	strcpy(s.name, "BLUE FOX 42");   /* the radio's name in the top bar */
+	UI_MainDraw(&s, true);
+	snprintf(path, sizeof path, "%s/dual_tags.ppm", dir);
+	dump(path);
+
+	s.side[1].state = UI_STATE_RX;
+	s.side[1].meter = 6;               /* -79 dBm: 3 green bars, 2 yellow and a red one */
+	s.side[1].dbm = -79;
+	strcpy(s.bottom, "B 0:42   S9+10 -79DBM");  /* app.c bottom_signal: side and time, the signal apart in its color */
+	s.bottom_color = COLOR_RX;
+	s.bottom_split = 9; s.bottom_color2 = COLOR_WARN;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/dual_rx_b.ppm", dir);
+	dump(path);
+	/* DTMF heard beside the time (app.c): the time in green, the digits in yellow at the right */
+	strcpy(s.bottom, "B 0:42   DTMF 123*#");
+	s.bottom_split = 9; s.bottom_color2 = COLOR_WARN;
+	UI_MainDraw(&s, false);
+	{
+		uint16_t want[LCD_HEIGHT][LCD_WIDTH];
+		memcpy(want, fb, sizeof fb);
+		UI_MainDraw(&s, true);
+		if (memcmp(want, fb, sizeof fb)) {
+			printf("FAIL: the bottom line in two colors drawn by changes differs from a full redraw\n");
+			return 1;
+		}
+	}
+	snprintf(path, sizeof path, "%s/dual_dtmf_rx.ppm", dir);
+	dump(path);
+	s.bottom_split = 0;
+
+	s.side[1].state = UI_STATE_IDLE;
+	s.side[1].meter = 0;
+	s.side[1].dbm = 0;
+	s.side[0].state = UI_STATE_TX;
+	s.side[0].meter = UI_METER_BARS;
+	s.side[0].ptt_id = true;
+	strcpy(s.bottom, "TX 0:04");
+	s.bottom_color = COLOR_TX;
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/dual_tx_a.ppm", dir);
+	dump(path);
+
+	/* back to idle, B's name to a frequency and back: what the wider name leaves must go */
+	s.side[0].state = UI_STATE_IDLE;
+	s.side[0].meter = 0;
+	s.bottom[0] = 0;
+	s.side[1].big[0] = 0;
+	UI_MainDraw(&s, false);
+	strcpy(s.side[1].big, "REPEATER70");
+	UI_MainDraw(&s, false);
+	s.side[1].big[0] = 0;
+	UI_MainDraw(&s, false);
+	/* channels stepped through on the selected side: each kind of big line after a 10-character name (which reaches
+	 * further left and right than the others) must leave nothing of it, checked against a full redraw each time */
+	{
+		static const char *const STEP[] = { "REPEATER70", "FAMILY CH 1", "REPEATER70", "", "REPEATER70", "SIMPLEX",
+		                                    "REPEATER70", "LONG NAME 12", "REPEATER70" };
+		static uint16_t mine[LCD_HEIGHT][LCD_WIDTH];
+		s.active = 1;
+		UI_MainDraw(&s, true);
+		for (unsigned k = 0; k < sizeof STEP / sizeof STEP[0]; k++) {
+			strcpy(s.side[1].big, STEP[k]);
+			s.side[1].num = (uint16_t)(20 + k);
+			UI_MainDraw(&s, false);
+			memcpy(mine, fb, sizeof fb);
+			UI_MainDraw(&s, true);
+			if (memcmp(mine, fb, sizeof fb)) {
+				printf("FAIL: stepping to \"%s\" after \"%s\" leaves pixels a full redraw does not have\n", STEP[k],
+				       k ? STEP[k - 1] : "");
+				return 1;
+			}
+		}
+		/* typing a frequency after a 10-character name */
+		strcpy(s.side[1].big, "REPEATER70");
+		UI_MainDraw(&s, false);
+		strcpy(s.entry, "145.5--  ");
+		UI_MainDraw(&s, false);
+		memcpy(mine, fb, sizeof fb);
+		UI_MainDraw(&s, true);
+		if (memcmp(mine, fb, sizeof fb)) {
+			printf("FAIL: typing after a 10-character name leaves pixels a full redraw does not have\n");
+			return 1;
+		}
+		s.entry[0] = 0;
+		s.side[1].big[0] = 0;
+		s.side[1].num = 12;
+		s.active = 0;
+		UI_MainDraw(&s, true);
+	}
+	s.active = 1;                        /* A/B: the tint moves to B, and A is plain again */
+	UI_MainDraw(&s, false);
+	snprintf(path, sizeof path, "%s/dual_b_selected.ppm", dir);
+	dump(path);
+	memcpy(keep, fb, sizeof fb);
+	memset(fb, 0xAA, sizeof fb);
+	UI_MainDraw(&s, true);
+	if (memcmp(keep, fb, sizeof fb)) {
+		printf("FAIL: both sides drawn by changes differ from a full redraw (bar, tags or a 10-character name)\n");
+		return 1;
+	}
+	/* what the main screen sends to the panel, in pixels (16 bits each over SPI): nothing changed, A/B, the next
+	 * channel, and the same on one side */
+	{
+		unsigned idle, ab, step, ab1, step1;
+		UI_MainDraw(&s, true);
+		drawn = 0; UI_MainDraw(&s, false); idle = drawn;
+		s.active ^= 1u; drawn = 0; UI_MainDraw(&s, false); ab = drawn;
+		s.active ^= 1u; UI_MainDraw(&s, false);
+		strcpy(s.side[s.active].big, "SIMPLEX"); s.side[s.active].num = 5;
+		drawn = 0; UI_MainDraw(&s, false); step = drawn;
+		s.single = true; UI_MainDraw(&s, false);
+		s.active ^= 1u; drawn = 0; UI_MainDraw(&s, false); ab1 = drawn;
+		strcpy(s.side[s.active].big, "REPEATER70"); s.side[s.active].num = 6;
+		drawn = 0; UI_MainDraw(&s, false); step1 = drawn;
+		printf("main redraw in pixels: nothing %u; two sides: A/B %u, next channel %u; one side: A/B %u, next channel %u\n",
+		       idle, ab, step, ab1, step1);
+		s.single = false;
+		s.side[0].big[0] = s.side[1].big[0] = 0;
+		UI_MainDraw(&s, true);
+	}
+	return 0;
 }
 
 int main(int argc, char **argv)
@@ -140,6 +432,7 @@ int main(int argc, char **argv)
 	v.side[1].narrow = true;
 	v.side[0].meter = 1;
 	v.side[0].squelch = 3; v.side[1].squelch = 5; v.battery = 3;
+	strcpy(v.name, "BLUE FOX 42");
 	v.bottom[0] = 0;
 	v.bottom_color = COLOR_DIM;
 	UI_MainDraw(&v, true);
@@ -150,6 +443,7 @@ int main(int argc, char **argv)
 		UiMain_t n;
 
 		memset(&n, 0, sizeof n);
+		strcpy(n.name, "BLUE FOX 42");
 		side(&n.side[0], 14655000u, "005 146.550", UI_TONE_NONE, "");
 		strcpy(n.side[0].big, "SIMPLEX");
 		n.side[0].high_power = true;
@@ -163,14 +457,14 @@ int main(int argc, char **argv)
 		UI_MainDraw(&n, true);
 		snprintf(path, sizeof path, "%s/main_names.ppm", dir);
 		dump(path);
-		/* receiving on a named channel, the other side a long name on two lines */
+		/* receiving on a named channel, the other side a long name cut to 10 characters */
 		n.side[0].state = UI_STATE_RX;
 		n.side[0].meter = 5;
 		side(&n.side[1], 46256250u, "001 462.5625", UI_TONE_NONE, "");
 		strcpy(n.side[1].big, "FAMILY CH 1");
 		n.side[1].narrow = true;
 		n.dual_watch = true;
-		n.side[0].rx_only = true;            /* the crossed-out "TX" icon on the big line */
+		n.side[0].rx_only = true;            /* a red TX in the tags, for the power letter */
 		n.side[1].tone_kind = UI_TONE_CTCSS;
 		n.side[1].shift = -1;
 		strcpy(n.side[1].tone, "254.1/D023N");   /* a long pair: the squelch is only its digit */
@@ -178,7 +472,7 @@ int main(int argc, char **argv)
 		UI_MainDraw(&n, true);
 		snprintf(path, sizeof path, "%s/main_names_rx.ppm", dir);
 		dump(path);
-		/* receive only on a frequency: all 9 large characters still fit beside the icon */
+		/* receive only on a frequency: the big line as any other, a red TX in the tags */
 		side(&n.side[0], 44600625u, "VFO", UI_TONE_NONE, "");
 		n.side[0].rx_only = true;
 		UI_MainDraw(&n, false);
@@ -243,6 +537,23 @@ int main(int argc, char **argv)
 	UI_MainDraw(&v, false);
 	snprintf(path, sizeof path, "%s/main_entry.ppm", dir);
 	dump(path);
+	/* the scan stopped on a signal: its icon green (lavender while it scans) */
+	{
+		UiMain_t w = v;
+		w.entry[0] = 0;
+		w.scan_hold = true;
+		w.warning = w.battery_low = false;
+		w.battery = 3;
+		w.side[1].state = UI_STATE_RX;
+		w.side[1].meter = 5;
+		w.side[1].dbm = -85;
+		strcpy(w.bottom, "B 0:03 S9 -85");
+		w.bottom_color = COLOR_RX;
+		UI_MainDraw(&w, false);
+		snprintf(path, sizeof path, "%s/main_scan_found.ppm", dir);
+		dump(path);
+		UI_MainDraw(&v, true);
+	}
 
 	/* broadcast FM in the VFO (release 1.0.0): A on WFM at 101.1 MHz with its RDS name (a made-up station), playing */
 	{
@@ -768,6 +1079,11 @@ int main(int argc, char **argv)
 			dump(path);
 		}
 	}
+
+	if (dual_scenes(dir))
+		return 1;
+	if (single_scenes(dir))
+		return 1;
 
 	if (bad) {
 		printf("FAIL: %u pixels or windows off the screen\n", bad);
