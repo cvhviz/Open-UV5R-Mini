@@ -108,9 +108,15 @@ Drawn on a PC by the firmware's own screen code (`python tests/ui_preview.py --s
 | --- | --- | --- | --- |
 | ![Main screen](docs/screenshots/main_idle.png) | ![Receiving](docs/screenshots/main_rx.png) | ![Typing a frequency](docs/screenshots/main_entry.png) | ![Broadcast FM on A](docs/screenshots/main_wfm.png) |
 
-| Channels by name | A long name on two lines |
+| Channels by name | Receiving; a long name, spaces dropped to fit |
 | --- | --- |
 | ![Channels by name](docs/screenshots/main_names.png) | ![Receiving on a named channel](docs/screenshots/main_names_rx.png) |
+
+WATCH MODE SINGLE VFO: one side on the whole screen.
+
+| One side | Receiving | Sending | A long name, ID and SKIP tags, the shift |
+| --- | --- | --- | --- |
+| ![One side](docs/screenshots/single_vfo.png) | ![One side receiving](docs/screenshots/single_vfo_rx.png) | ![One side sending](docs/screenshots/single_tx.png) | ![One side, a long channel name](docs/screenshots/single_long.png) |
 
 | Menu: sections | A section, numbered on from the last | Typing a channel name (ABC: letters) | Hidden items (switched on with `=` held) |
 | --- | --- | --- | --- |
