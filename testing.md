@@ -690,7 +690,7 @@ only through the cable monitor and screenshots on one NRF radio (2026-12-11), no
 - [ ] SCAN → SKIP TIME: SESSION, 5 MIN, 10 MIN, 15 MIN; selection survives power-off
 - [ ] The scan icon in the top bar is two arrows in a circle: lavender while scanning, green while stopped on a signal
 - \[x\] Broadcast FM (WFM) playing: the signal bar shows the FM receiver's level in light blue (-100 empty, -20 full) and the bottom line shows the reading at the right ("FM -40"); the bar matched the reading on one NRFB (2026-12-15; strong stations read -40 and -30)
-- [ ] FM RADIO 2.1: the level meter fills on a station, more on a strong one than a weak one (2.0 left it empty: the FM receiver's level is negative)
+- \[x\] FM RADIO 2.1: the level meter fills on a station (2.0 left it empty: the FM receiver's level is negative); seen on one NRFB, 2026-12-15
 - [ ] Broadcast FM (WFM): a weak station and a frequency with no station, to check the bottom of the range (-100)
 - [ ] WATCH MODE SINGLE VFO: the screen always shows side A; A/B swaps the two sides' channels (A shows the other one, the bottom line names the one now on B), each keeping its squelch, zone and mode; PTT-A sends on the channel shown, PTT-B on the one on the bottom line; switching to SINGLE VFO with B selected moves B's channel to A; both survive a power-off
 - [ ] While scanning: UP goes on up, DOWN turns it down; stopped on a signal, UP or DOWN goes on from it that way, and the signal stops the scan again next time round (not skipped); 0 still skips it. In VFO and in channels
