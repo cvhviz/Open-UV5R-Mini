@@ -526,7 +526,10 @@ static void draw_signal(const UiSide_t *s)
 		c = COLOR_TX;
 	} else if (s->dbm)
 		lit = bar_lit(s->dbm_now ? s->dbm_now : s->dbm, SIGNAL_SEGS);
-	else if (s->noise) {
+	else if (s->fm_level) {                /* broadcast FM: its receiver's level, no S scale: one color */
+		lit = s->fm_level * SIGNAL_SEGS / 60;
+		c = COLOR_INFO;
+	} else if (s->noise) {
 		lit = bar_lit(s->noise, SIGNAL_SEGS);
 		c = COLOR_DIM;
 	}
@@ -561,6 +564,7 @@ static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 		print_right(b, LCD_WIDTH - 2u, ROW_STEP_Y, COLOR_ACCENT, 6);
 	}
 	if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
+	    || s->fm_level != o->fm_level
 	    || s->high_power != o->high_power)
 		draw_signal(s);
 }
@@ -668,15 +672,17 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		print_right(t, LCD_WIDTH - 2u, (uint8_t)(y + 2), tc, 6);
 	}
 	/* two sides: the meter across the panel, between the big line and the tags, only while the side receives or sends
-	 * (an idle panel stays clean); no signal value (broadcast FM): its bars spread over it */
-	if (!v->single && (full || s->state != o->state || s->dbm_now != o->dbm_now || s->dbm != o->dbm || s->meter != o->meter)) {
+	 * (an idle panel stays clean). Broadcast FM: its receiver's level, in one color (no S scale) */
+	if (!v->single && (full || s->state != o->state || s->dbm_now != o->dbm_now || s->dbm != o->dbm || s->meter != o->meter
+	                   || s->fm_level != o->fm_level)) {
 		int lit = s->state == UI_STATE_TX ? DUAL_SEGS : s->dbm_now ? bar_lit(s->dbm_now, DUAL_SEGS)
-		        : s->dbm ? bar_lit(s->dbm, DUAL_SEGS)
+		        : s->dbm ? bar_lit(s->dbm, DUAL_SEGS) : s->fm_level ? s->fm_level * DUAL_SEGS / 60
 		        : s->meter > 0 ? s->meter * DUAL_SEGS / UI_METER_BARS : 0;
 		if (s->state == UI_STATE_IDLE && s->meter <= 0)
 			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3 * DUAL_SEGS - 1, 3, s_bg);
 		else
-			draw_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, lit, s->state == UI_STATE_TX ? COLOR_TX : COLOR_RX);
+			draw_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, lit, s->state == UI_STATE_TX ? COLOR_TX
+			         : !s->dbm && s->fm_level ? COLOR_INFO : COLOR_RX);
 	}
 	if (v->single) {
 		if (full || typing || typed || active != was || s->freq != o->freq || differ(s->big, o->big)

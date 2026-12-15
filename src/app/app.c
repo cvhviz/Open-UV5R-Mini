@@ -779,6 +779,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 		TONE_Format(u->tx_tone, vf->tx_tone);
 	u->step = (uint16_t)(RADIO_StepAt(vf->step) / (vf->mod == MOD_USB ? 25u : 1u));   /* as RADIO_Step tunes */
 	u->dbm = u->dbm_now = u->noise = 0;
+	u->fm_level = 0;
 	u->scan_skip = u->ptt_id = false;
 }
 
@@ -947,6 +948,7 @@ static void main_view(UiMain_t *v)
 		if (BCAST_On()) {                /* broadcast FM playing: its own level */
 			u->state = UI_STATE_RX;
 			u->meter = BCAST_Bars(UI_METER_BARS);
+			u->fm_level = (uint8_t)BCAST_Bars(60);   /* the receiver's own scale, 0-60, for the wide bars */
 		}
 		if (!s_peek)
 			s_meter_kept = u->meter;

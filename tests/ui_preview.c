@@ -562,6 +562,7 @@ int main(int argc, char **argv)
 		w.side[0].wfm = true;
 		w.side[0].state = UI_STATE_RX;
 		w.side[0].meter = 5;
+		w.side[0].fm_level = 44;         /* app.c: the FM receiver's level, 0-60 */
 		w.active = 0;
 		w.entry[0] = 0;
 		w.scan = w.battery_low = w.warning = false;
@@ -570,6 +571,12 @@ int main(int argc, char **argv)
 		UI_MainDraw(&w, true);
 		snprintf(path, sizeof path, "%s/main_wfm.ppm", dir);
 		dump(path);
+		/* the same on one side: the wide bar in one color (no S scale) */
+		w.single = true;
+		UI_MainDraw(&w, true);
+		snprintf(path, sizeof path, "%s/single_wfm.ppm", dir);
+		dump(path);
+		w.single = false;
 		/* the time since the last reception on both sides, a countdown in the battery's place; by changes as whole */
 		w = v;
 		side(&w.side[0], 14652000u, "", UI_TONE_NONE, "");

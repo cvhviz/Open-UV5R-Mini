@@ -689,6 +689,7 @@ only through the cable monitor and screenshots on one NRF radio (2026-12-11), no
 
 - [ ] SCAN → SKIP TIME: SESSION, 5 MIN, 10 MIN, 15 MIN; selection survives power-off
 - [ ] The scan icon in the top bar is two arrows in a circle: lavender while scanning, green while stopped on a signal
+- [ ] Broadcast FM (WFM) playing: the signal bar shows the FM receiver's level in light blue, on one side and on both, and follows the station's strength (a weak and a strong station)
 - [ ] WATCH MODE SINGLE VFO: the screen always shows side A; A/B swaps the two sides' channels (A shows the other one, the bottom line names the one now on B), each keeping its squelch, zone and mode; PTT-A sends on the channel shown, PTT-B on the one on the bottom line; switching to SINGLE VFO with B selected moves B's channel to A; both survive a power-off
 - [ ] While scanning: UP goes on up, DOWN turns it down; stopped on a signal, UP or DOWN goes on from it that way, and the signal stops the scan again next time round (not skipped); 0 still skips it. In VFO and in channels
 - [ ] While scanning holds on a signal, keypad 0 skips it; keypad 1 restores every skip
