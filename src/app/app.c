@@ -596,6 +596,7 @@ static bool cw_shown(void) { return false; }
  * Both sides at once (src/ui/screen_main.h): this fills the screen's snapshot from the radio state, and the screen
  * draws what changed. */
 static UiMain_t s_view;
+static int16_t  s_fm_raw;                /* broadcast FM: the FM receiver's level as last read (main_view) */
 static int8_t   s_meter_kept = -1;       /* the active side's meter while dual watch looks at the other side */
 
 /* RSSI to 0..7 bars: about -125 dBm and up, 9 dB a bar. Only while there is a signal (the chip's squelch result,
@@ -780,6 +781,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	u->step = (uint16_t)(RADIO_StepAt(vf->step) / (vf->mod == MOD_USB ? 25u : 1u));   /* as RADIO_Step tunes */
 	u->dbm = u->dbm_now = u->noise = 0;
 	u->fm_level = 0;
+	u->fm_on = false;
 	u->scan_skip = u->ptt_id = false;
 }
 
@@ -947,8 +949,19 @@ static void main_view(UiMain_t *v)
 			sig.q = 0;
 		if (BCAST_On()) {                /* broadcast FM playing: its own level */
 			u->state = UI_STATE_RX;
-			u->meter = BCAST_Bars(UI_METER_BARS);
-			u->fm_level = (uint8_t)BCAST_Bars(60);   /* the receiver's own scale, 0-60, for the wide bars */
+			/* the FM receiver's level, read twice a second (the FM app reads it once a second). On a radio
+			 * (2026-12-15) it is negative, dBm-like: strong stations -40 and -30. The bars span -100 to -20, 80 dB
+			 * as the BK4819's; a positive reading keeps the old 0-60 scale */
+			static uint16_t fm_ms = 500u;
+			if ((fm_ms = (uint16_t)(fm_ms + APP_TICK_MS)) >= 500u) {
+				fm_ms = 0;
+				s_fm_raw = (int16_t)BCAST_Level();
+			}
+			int lv = s_fm_raw > 0 ? s_fm_raw : (s_fm_raw + 100) * 60 / 80;
+			lv = lv < 0 ? 0 : lv > 60 ? 60 : lv;
+			u->fm_level = (uint8_t)lv;
+			u->meter = (int8_t)(lv * UI_METER_BARS / 60);
+			u->fm_on = true;
 		}
 		if (!s_peek)
 			s_meter_kept = u->meter;
@@ -1160,6 +1173,30 @@ static void main_view(UiMain_t *v)
 		}
 	} else
 		v->bottom[0] = 0;               /* only DTMF and notifications here (Sean, 2026-11-24): no hints */
+
+	/* broadcast FM playing: the FM receiver's level at the right, as it gives it ("FM -40"; main_view) */
+	if (v->side[tuned].fm_on && !v->bottom_split) {
+		int fm_raw = s_fm_raw;
+		char t[10], *q = t;
+		unsigned len = 0, m = (unsigned)(fm_raw < 0 ? -fm_raw : fm_raw), w;
+		while (v->bottom[len])
+			len++;
+		*q++ = 'F'; *q++ = 'M'; *q++ = ' ';
+		if (fm_raw < 0)
+			*q++ = '-';
+		q = put_num(q, m);
+		*q = 0;
+		w = (unsigned)(q - t);
+		if (len + 2u + w <= 21u || !len) {
+			char *p = v->bottom + len;
+			unsigned at = 21u - w;
+			while ((unsigned)(p - v->bottom) < at)
+				*p++ = ' ';
+			copy_text(p, t, sizeof t);
+			v->bottom_split = (uint8_t)at;
+			v->bottom_color2 = COLOR_INFO;
+		}
+	}
 
 	/* the microphone meter shares the line with a text of up to 14 characters */
 	v->mic = 0;

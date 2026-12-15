@@ -24,6 +24,7 @@ void BCAST_Stop(void);                             /* FM off, the key beeps' DAC
 bool BCAST_On(void);
 void BCAST_Tick(void);                             /* every main-loop tick while on: clock rate, RDS */
 int8_t BCAST_Bars(uint8_t max);                    /* the FM receiver's level as 0..max bars */
+int    BCAST_Level(void);                          /* the FM receiver's level as the library gives it; 0 when off */
 const char *BCAST_Name(void);                      /* the RDS station name (8 characters), or 0 when none yet */
 void BCAST_ClockCheck(void);
 #else                                /* no FM receiver in the build: never on */
@@ -34,6 +35,7 @@ static inline void BCAST_Stop(void) {}
 static inline bool BCAST_On(void) { return false; }
 static inline void BCAST_Tick(void) {}
 static inline int8_t BCAST_Bars(uint8_t m) { (void)m; return 0; }
+static inline int BCAST_Level(void) { return 0; }
 static inline const char *BCAST_Name(void) { return 0; }
 #endif
 

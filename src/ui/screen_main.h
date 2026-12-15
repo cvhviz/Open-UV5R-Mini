@@ -72,6 +72,7 @@ typedef struct {
 	int16_t  dbm;           /* signal heard, dBm, smoothed (the numbers); 0 = none */
 	int16_t  dbm_now;       /* the same as read now (the bars); 0 = none */
 	uint8_t  fm_level;      /* broadcast FM playing: the FM receiver's level, 1-60 (no dBm); 0 = none */
+	bool     fm_on;         /* broadcast FM playing (fm_level may be 0) */
 	int16_t  noise;         /* the noise floor while nothing is heard, dBm; 0 = not known */
 } UiSide_t;
 

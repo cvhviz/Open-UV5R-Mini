@@ -2,7 +2,7 @@
 // the radio, at most 60 characters (the radio shows 21 a row). Newest first. at: UTC, when it was written; it counts as
 // new for a radio whose build is older than that and a version that is newer. The apps' own are in appinfo.js (news).
 export const SYSTEM_NEWS = [
-  { at: '2026-12-15T22:00:00Z', text: 'One side shown: always side A, and A/B swaps the two channels, so PTT-A sends on what is shown and PTT-B on the other. Broadcast FM shows its level on the signal bar' },
+  { at: '2026-12-15T22:00:00Z', text: 'One side shown: always side A, and A/B swaps the two channels, so PTT-A sends on what is shown and PTT-B on the other. Broadcast FM shows its level on the signal bar and the bottom line' },
   { at: '2026-12-15T21:00:00Z', text: 'One side: the signal bar across the whole row, the value on the bottom line, apart from the time and in its strength color. Signal values hold steady' },
   { at: '2026-12-15T20:00:00Z', text: 'Scanning: UP and DOWN go on that way, also from a signal the scan stopped on, without skipping it. A new scan icon: two arrows in a circle' },
   { at: '2026-12-15T19:00:00Z', text: 'Signal bars in green, yellow from S9 and red from S9+20. Both sides: a full-width bar under the name, and the S reading in the header. MONITOR shows the level under the squelch' },
