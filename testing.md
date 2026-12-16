@@ -604,11 +604,11 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 
 ## Microphone meter (main screen)
 
-- [ ] Holding PTT and speaking: a bar of 12 segments (green, yellow, red) moves at the right of the bottom line, beside "TX 0:42" on the left
+- [ ] Holding PTT and speaking: the signal bar under the name (one side) or across the panel (two sides) shows the voice level, green, yellow from two thirds, red from five sixths, instead of filling red; the bottom line shows only "TX 0:42" (moved there from the bottom line 2026-12-16; emulator and PC preview only)
 - [ ] The bar follows the voice after MIC GAIN: the same speech reads higher at +15 than at -15. Silence is empty and loud speech reaches red. It reads the chip's voice amplitude (REG_64) on a log scale, 6 dB a segment from 8, which is a guess: if it sits low or high, say where
 - [ ] The bar is gone when PTT is released, and there is none on receive
 - [ ] BLUETOOTH ON with no phone connected: transmitting makes no ticking in the audio on a second radio (the radio stops advertising while you transmit); a connected phone still ticks, and the radio is found again after PTT is released
-- [ ] MENU, TRANSMIT, MIC METER OFF: no bar while transmitting, and the quiet pulse in the transmitted audio is gone or not (say which); ON brings the bar back; the setting is still there after a restart; BAT SAVE keeps its value
+- [ ] MENU, TRANSMIT, MIC METER OFF: the signal bar fills red while transmitting, as before, and the quiet pulse in the transmitted audio is gone or not (say which); ON brings the bar back; the setting is still there after a restart; BAT SAVE keeps its value
 - [ ] MENU, SYSTEM, MIC GAIN (under VOLUME): -15 to +15 (one chip step, 0.5 dB, each) moves the transmit audio the other station hears (try it on a second radio); 0 is the calibrated gain; the setting is still there after a restart
 
 ## Layout 4 (bigger firmware)

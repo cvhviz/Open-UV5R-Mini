@@ -76,7 +76,7 @@ this radio (reason given). ROADMAP rows in brackets.
 | 4.6 | Channel name editing in the menu | have | MENU → CHANNEL → CH NAME, typed with keypad letters (F numbers; one typing service for every text field, docs/RADIO.md "Typing text"); PC-tested only |
 | 4.7 | Better frequency and channel entry | partial | 6 digits, 3-digit channel |
 | 4.8 | Battery percentage or voltage on the status bar | have | MENU → BATTERY: ICON, PERCENT, VOLTS; percent from the radio's calibrated battery thresholds, so it agrees with the bars (a two-cell pack: 6.1 V empty, 8.0 V full) |
-| 4.9 | Mic level bar while transmitting; audio level display | todo | the mic ADC is read for VOX already |
+| 4.9 | Mic level bar while transmitting; audio level display | have | MIC METER: the signal bar shows the voice level (REG_64) while sending; the scale is not checked on a radio |
 | 4.10 | Backlight: longer times, dimming, smooth fade, quick min/max (F+8, F+9) | partial | stock 5-20 s or always; dimming needs a PWM pin, unknown |
 | 4.11 | Contrast and inverted display (`SetCtr`, `SetInv`) | n/a / todo | contrast is for mono LCDs; inverted colours could be a theme |
 | 4.12 | Power-on message and start-up logo (`PonMsg`) | have | the picture in the external flash, changed from the web page [4.8] |

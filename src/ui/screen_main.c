@@ -232,6 +232,18 @@ static void draw_bar(uint8_t x, uint8_t y, uint8_t h, int n, int lit, uint16_t c
 		ST7735S_FillRect((uint8_t)(x + 3 * i), y, 2, h, seg_color(i, n, lit, c));
 }
 
+/* The microphone level in a signal bar while sending (mic = 1 + the level, UiSide_t): green, yellow from two thirds
+ * of the bar, red from five sixths, as the bottom line's meter was before it moved here (2026-12-16) */
+static void draw_mic_bar(uint8_t x, uint8_t y, uint8_t h, int n, uint8_t mic)
+{
+	int lit = (mic - 1) * n / UI_MIC_FULL;
+
+	for (int i = 0; i < n; i++) {
+		uint16_t c = i >= lit ? COLOR_FAINT : i * 6 >= n * 5 ? COLOR_TX : i * 3 >= n * 2 ? COLOR_WARN : COLOR_RX;
+		ST7735S_FillRect((uint8_t)(x + 3 * i), y, 2, h, c);
+	}
+}
+
 static int bar_lit(int dbm, int n)
 {
 	int lit = (dbm + 130) * n / 80;
@@ -517,10 +529,14 @@ char *UI_FormatSignal(char *p, int dbm)
 static void draw_signal(const UiSide_t *s)
 {
 	/* the whole row (2026-12-15): the value is on the bottom line (app.c), as on two sides. Receiving: the level as
-	 * read now; sending: all red; nothing heard: the noise floor in gray */
+	 * read now; sending: the microphone's level (all red with MIC METER off); nothing heard: the noise floor in gray */
 	int lit = 0;
 	uint16_t c = COLOR_RX;
 
+	if (s->state == UI_STATE_TX && s->mic) {
+		draw_mic_bar(2, SIGNAL_Y, 7, SIGNAL_SEGS, s->mic);
+		return;
+	}
 	if (s->state == UI_STATE_TX) {
 		lit = SIGNAL_SEGS;
 		c = COLOR_TX;
@@ -564,7 +580,7 @@ static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 		print_right(b, LCD_WIDTH - 2u, ROW_STEP_Y, COLOR_ACCENT, 6);
 	}
 	if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
-	    || s->fm_level != o->fm_level
+	    || s->fm_level != o->fm_level || s->mic != o->mic
 	    || s->high_power != o->high_power)
 		draw_signal(s);
 }
@@ -674,12 +690,14 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	/* two sides: the meter across the panel, between the big line and the tags, only while the side receives or sends
 	 * (an idle panel stays clean). Broadcast FM: its receiver's level, in one color (no S scale) */
 	if (!v->single && (full || s->state != o->state || s->dbm_now != o->dbm_now || s->dbm != o->dbm || s->meter != o->meter
-	                   || s->fm_level != o->fm_level)) {
+	                   || s->fm_level != o->fm_level || s->mic != o->mic)) {
 		int lit = s->state == UI_STATE_TX ? DUAL_SEGS : s->dbm_now ? bar_lit(s->dbm_now, DUAL_SEGS)
 		        : s->dbm ? bar_lit(s->dbm, DUAL_SEGS) : s->fm_level ? s->fm_level * DUAL_SEGS / 60
 		        : s->meter > 0 ? s->meter * DUAL_SEGS / UI_METER_BARS : 0;
 		if (s->state == UI_STATE_IDLE && s->meter <= 0)
 			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3 * DUAL_SEGS - 1, 3, s_bg);
+		else if (s->state == UI_STATE_TX && s->mic)   /* sending: the microphone's level */
+			draw_mic_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, s->mic);
 		else
 			draw_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, lit, s->state == UI_STATE_TX ? COLOR_TX
 			         : !s->dbm && s->fm_level ? COLOR_INFO : COLOR_RX);
@@ -759,26 +777,6 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	}
 }
 
-/* The microphone meter: in the empty part of the bottom line, centred between the end of the text and the right edge
- * (the text is at most 14 characters while it is on). Green, then yellow from two thirds, red from five sixths. */
-#define MIC_SEGS UI_MIC_SEGS
-static uint8_t mic_x(const char *text)
-{
-	unsigned n = 0;
-
-	while (text[n])
-		n++;
-	return (uint8_t)(6u * n + (LCD_WIDTH - 6u * n - MIC_SEGS * 3u) / 2u);
-}
-
-static void draw_mic(int8_t lit, uint8_t x0)
-{
-	for (int i = 0; i < MIC_SEGS; i++) {
-		uint16_t c = i >= lit ? COLOR_FAINT : i * 6 >= MIC_SEGS * 5 ? COLOR_TX : i * 3 >= MIC_SEGS * 2 ? COLOR_WARN : COLOR_RX;
-		ST7735S_FillRect((uint8_t)(x0 + 3 * i), BOTTOM_Y + 2, 2, 7, c);
-	}
-}
-
 /* ------------------------------------------------------------------------------------------- whole screen */
 void UI_MainDraw(const UiMain_t *v, bool full)
 {
@@ -814,9 +812,5 @@ void UI_MainDraw(const UiMain_t *v, bool full)
 		               (uint8_t)(21u - v->bottom_split));
 	} else if (text)
 		UI_PrintPadded(v->bottom, 0, BOTTOM_Y + 2, v->bottom_color, COLOR_BG, 21);
-	if (v->mic && (text || v->mic != s_shown.mic))
-		draw_mic((int8_t)(v->mic - 1), mic_x(v->bottom));
-	else if (!v->mic && s_shown.mic && !text)
-		ST7735S_FillRect(mic_x(s_shown.bottom), BOTTOM_Y + 2, MIC_SEGS * 3, 7, COLOR_BG);
 	s_shown = *v;
 }

@@ -38,7 +38,7 @@ enum { UI_TONE_NONE = 0, UI_TONE_CTCSS = 1, UI_TONE_DCS = 2 };
 
 #define UI_METER_BARS 7
 #define UI_NUM_NONE   0xFFFFu   /* UiSide_t.num: no number tag (broadcast FM's station name) */
-#define UI_MIC_SEGS   12   /* segments of the microphone meter on the bottom line while transmitting */
+#define UI_MIC_FULL   48   /* UiSide_t.mic: the microphone level at the top of the bar (quarter steps of 6 dB) */
 
 typedef struct {
 	uint32_t freq;          /* receive frequency, 10 Hz units */
@@ -62,6 +62,8 @@ typedef struct {
 	int8_t   meter;         /* 0..UI_METER_BARS bars lit; -1 = this side isn't tuned now, no meter */
 	bool     scan_skip;     /* a channel left out of the scan list: a SKIP tag (both views, where it fits) */
 	bool     ptt_id;        /* a PTT-ID will be sent on this side: an ID tag (both views, where it fits) */
+	uint8_t  mic;           /* sending with MIC METER on: 1 + the microphone level (0..UI_MIC_FULL), shown in the signal
+	                         * bar; 0 = no meter (the bar all red while sending) */
 	/* for the one-side view only */
 	char     head[13];      /* the text after the number tag there: the zone, the name (frequency shown large), the RDS
 	                         * name; "" with the name large (the frequency has its own row) */
@@ -88,7 +90,6 @@ typedef struct {
 	bool     battery_low, battery_hide;
 	uint16_t timer;         /* as in UiStatus_t */
 	char     battery_text[6];   /* "84%" or "4.1V" shown instead of the battery icon; "" = the icon */
-	uint8_t  mic;           /* microphone meter while transmitting: 0 = none, else 1 + the segments lit (0..UI_MIC_SEGS) */
 	char     bottom[22];
 	uint16_t bottom_color;
 	uint8_t  bottom_split;             /* not 0: from this character on, bottom_color2 (DTMF heard beside the RX time) */
