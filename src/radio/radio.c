@@ -199,9 +199,75 @@ static void beep_end(void);
 static void roger_tick(void);
 static bool     s_probe;       /* the spectrum has the receiver (RADIO_ProbeBegin) */
 
+/* ---- the tone heard (RADIO_ToneSeen): with no receive tone set, the chip's sub-audio scan (REG_51 = 0x0300, as the
+ * tone scan, without its receiver restart) runs from the squelch opening until the same tone is read twice 100 ms
+ * apart, or for 3 s, then the sub-audio is off again as before. Kept until the signal ends. Never with a receive
+ * tone (its squelch needs REG_51), squelch 0 or MONITOR (noise would read as tones). */
+uint8_t gRadioToneLook = 1;
+#define LOOK_MS 3000u
+static uint8_t  s_look;                  /* 0 not yet on this signal, 1 looking, 2 done */
+static uint8_t  s_look_same;
+static uint16_t s_look_ms, s_look_last, s_seen;
+
+static void tone_look_end(void)
+{
+	if (s_look == 1)
+		BK4819_CssOff();
+	s_look = 2;
+}
+
+static void tone_look(void)
+{
+	uint32_t v;
+	uint16_t t = 0;
+
+	if (s_state != RADIO_RX_OPEN) {
+		if (s_look == 1)
+			BK4819_CssOff();
+		s_look = 0;
+		s_seen = 0;
+		return;
+	}
+	if (!gRadioToneLook || gVfo.rx_tone || !gVfo.squelch || s_monitor) {
+		tone_look_end();
+		return;
+	}
+	if (s_look == 2)
+		return;
+	if (s_look == 0) {
+		BK4819_WriteRegister(BK4819_REG_51, 0x0300);
+		s_look = 1;
+		s_look_ms = 0;
+		s_look_same = 0;
+		s_look_last = 0;
+		return;
+	}
+	s_look_ms = (uint16_t)(s_look_ms + 10u);
+	if (s_look_ms % 100u == 0u) {
+		switch (BK4819_CssScanRead(&v)) {
+		case BK4819_TONE_CTCSS: t = TONE_FromCtcss(v); break;
+		case BK4819_TONE_DCS_N: t = TONE_FromDcsWord(v); break;
+		default: break;
+		}
+		s_look_same = t && t == s_look_last ? (uint8_t)(s_look_same + 1u) : t ? 1u : 0u;
+		s_look_last = t;
+		if (s_look_same >= 2u) {
+			s_seen = t;
+			tone_look_end();
+			return;
+		}
+	}
+	if (s_look_ms >= LOOK_MS)
+		tone_look_end();
+}
+
+uint16_t RADIO_ToneSeen(void) { return s_state == RADIO_RX_OPEN ? s_seen : 0u; }
+
 static void rx_squelch_reset(void)
 {
 	gVfo.rx_tone = TONE_Normalise(gVfo.rx_tone);
+	s_look = 0;                          /* css_set below ends a look */
+	s_seen = 0;
 	css_set(gVfo.rx_tone);
 	s_tone_count = s_tone_miss = 0;
 	s_tone_heard = gVfo.rx_tone == 0;
@@ -857,6 +923,8 @@ void RADIO_Tick(void)
 	sq = BK4819_SquelchOpen();
 	cw_level(sq);
 	if (gVfo.squelch == 0 || s_monitor) {
+		if (s_look == 1)                 /* MONITOR pressed while looking: the sub-audio off again */
+			tone_look_end();
 		if (s_state != RADIO_RX_OPEN) {
 			s_state = RADIO_RX_OPEN;
 			s_cut = false;
@@ -877,6 +945,7 @@ void RADIO_Tick(void)
 				s_tone_heard = false;
 		}
 	}
+	tone_look();                         /* of the signal open before this tick's change; it starts a tick later */
 	if (s_state == RADIO_RX) {
 		s_open_count = sq ? s_open_count + 1 : 0;
 		if (s_open_count >= 3 && s_tone_heard) {

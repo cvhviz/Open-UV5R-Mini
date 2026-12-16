@@ -452,8 +452,8 @@ def main():
         def bk_write(c):
             r, v = c.R[0], c.R[1]
             bk[r] = v
-            if a.tones and r in (0x30, 0x70, 0x71, 0x72):
-                print('#tone %d %02X %04X' % (clock[0], r, v), flush=True)
+            if a.tones and r in (0x30, 0x70, 0x71, 0x72):   # then the tuned frequency (REG_38/39, 10 Hz, with the trim)
+                print('#tone %d %02X %04X %d' % (clock[0], r, v, bk.get(0x38, 0) | bk.get(0x39, 0) << 16), flush=True)
             if r == 0x59 and v & 0x8000:
                 air.clear()
             if r == 0x5F:

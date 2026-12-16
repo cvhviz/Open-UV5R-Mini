@@ -71,7 +71,10 @@ static uint32_t css_word;
 static int css_mode;     /* 0 off, 1 CTCSS, 2 DCS N, 3 DCS I */
 void BK4819_SetCtcss(uint16_t t, uint8_t l) { (void)l; css_mode = 1; css_tenths = t; }
 void BK4819_SetDcs(uint32_t w, bool inv, uint8_t l) { (void)l; css_mode = inv ? 3 : 2; css_word = w; }
-void BK4819_CssOff(void) { css_mode = 0; }
+void BK4819_CssOff(void) { css_mode = 0; regs[0x51] = 0; }
+/* the sub-audio scan's result (RADIO_ToneSeen): a CTCSS in 0.1 Hz, else none */
+static uint32_t css_scan_tenths;
+BK4819_Tone_t BK4819_CssScanRead(uint32_t *v) { *v = css_scan_tenths; return css_scan_tenths ? BK4819_TONE_CTCSS : BK4819_TONE_OFF; }
 static int dtmf_on, dtmf_code = -1;
 void BK4819_DtmfRxOn(void) { dtmf_on = 1; }
 void BK4819_DtmfRxOff(void) { dtmf_on = 0; }
@@ -196,6 +199,31 @@ int main(void)
 	rssi = 60;
 	ticks(30);
 	CHECK(RADIO_State() == RADIO_RX && !amp, "closes again");
+
+	/* the tone heard with no receive tone set: the scan from the opening until read twice, then off again */
+	css_scan_tenths = 1000u;
+	rssi = 200;
+	ticks(5);
+	CHECK(RADIO_State() == RADIO_RX_OPEN && regs[0x51] == 0x0300 && !RADIO_ToneSeen(), "looking for a tone (%04X)", regs[0x51]);
+	ticks(30);
+	CHECK(RADIO_ToneSeen() == TONE_FromCtcss(1000u) && regs[0x51] == 0, "100.0 Hz seen, the sub-audio off again (%u)",
+	      RADIO_ToneSeen());
+	rssi = 60;
+	ticks(30);
+	CHECK(RADIO_State() == RADIO_RX && !RADIO_ToneSeen(), "gone with the signal");
+	css_scan_tenths = 0;
+	rssi = 200;
+	ticks(320);
+	CHECK(RADIO_State() == RADIO_RX_OPEN && regs[0x51] == 0 && !RADIO_ToneSeen(), "none heard: given up after 3 s");
+	rssi = 60;
+	ticks(30);
+	gRadioToneLook = false;
+	rssi = 200;
+	ticks(10);
+	CHECK(RADIO_State() == RADIO_RX_OPEN && regs[0x51] == 0, "TONE SEEN off: no look");
+	gRadioToneLook = true;
+	rssi = 60;
+	ticks(30);
 	/* sleep mode (app.c sleep_tick): the receiver asleep hears nothing; RADIO_Apply wakes it */
 	rssi = 200;
 	RADIO_RxSleep();
