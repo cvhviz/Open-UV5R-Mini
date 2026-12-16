@@ -266,6 +266,10 @@ static int ch_next(int n, int dir)       /* CHANNEL_Next, within the active side
  * are there (1.0.18): the settings' own bytes have 6 bits for each, which ended app ids at 39. */
 #define MODE_REC (STORE_LO + 8u * 32u)
 static uint8_t  s_skip_time;             /* 0 session, 1/2/3 = 5/10/15 minutes; MODE_REC 27-28 */
+/* PRIORITY CH, REPLY SIDE, END BEEP (2026-12-16; MENU -> SCAN), kept with TONE SEEN (radio.h) in MODE_REC 29-31 */
+static int16_t  s_prio = -1;             /* PRIORITY CH: the channel (0-based) listened to now and then; -1 OFF */
+static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UNTIL KEY */
+static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
 static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25) */
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
@@ -374,6 +378,17 @@ static void mode_load(void)
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
+	{                                    /* 29-30 PRIORITY CH, 31: 0xA0 | REPLY SIDE | END BEEP << 2 | TONE SEEN off << 3 */
+		uint8_t f[3];
+		EXTFLASH_Read(MODE_REC + 29u, f, sizeof f);
+		if ((f[2] & 0xF0u) == 0xA0u) {   /* older systems left 0 there, an erased record FF: the defaults */
+			uint16_t p = (uint16_t)(f[0] | f[1] << 8);
+			s_prio = p < CHANNEL_COUNT ? (int16_t)p : -1;
+			s_reply = f[2] & 3u;
+			s_end_beep = f[2] >> 2 & 1u;
+			gRadioToneLook = (uint8_t)!(f[2] >> 3 & 1u);
+		}
+	}
 	{
 		uint8_t z[3];
 		EXTFLASH_Read(MODE_REC + 14u, z, sizeof z);
@@ -384,13 +399,9 @@ static void mode_load(void)
 	}
 }
 
-/* PRIORITY CH, REPLY SIDE, END BEEP (2026-12-16; MENU -> SCAN), kept in FEAT_REC with TONE SEEN (radio.h) */
-static int16_t  s_prio = -1;             /* PRIORITY CH: the channel (0-based) listened to now and then; -1 OFF */
-static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UNTIL KEY */
-static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
+/* While the priority channel is tuned, the active side's own VFO and name are in s_side[] (side_save), as for dual
+ * watch's look; gVfo and s_ch_name are the priority channel's. */
 static bool     s_prio_on, s_prio_held;  /* tuned to the priority channel for a look; and it opened */
-static Vfo_t    s_prio_keep;             /* the active side's own VFO while the priority channel is tuned */
-static char     s_prio_name[13];
 static bool     s_peek;                  /* dual watch: tuned to the other side for a moment */
 static bool     s_peek_held;             /* ... and it opened */
 static bool     s_dw_runs;               /* dual watch is on and really watching both sides now */
@@ -947,10 +958,10 @@ static void main_view(UiMain_t *v)
 
 	/* while dual watch looks at the other side, gVfo is that side's; the active side is in s_side[] */
 	if (s_prio_held)                     /* the priority channel heard: shown on the active side while it lasts */
-		side_view(&v->side[s_active], s_active, &gVfo, true, s_prio, s_prio_name);
+		side_view(&v->side[s_active], s_active, &gVfo, true, s_prio, s_ch_name);
 	else
-		side_view(&v->side[s_active], s_active, s_peek ? &s_side[s_active].vfo : s_prio_on ? &s_prio_keep : &gVfo, s_mr,
-		          s_ch, s_ch_name);
+		side_view(&v->side[s_active], s_active, s_peek || s_prio_on ? &s_side[s_active].vfo : &gVfo, s_mr,
+		          s_ch, s_prio_on ? s_side[s_active].name : s_ch_name);
 	side_view(&v->side[other], other, &o->vfo, o->mr, o->ch, o->name);
 	v->active = s_active;
 	if ((!s_peek || s_peek_held) && (!s_prio_on || s_prio_held)) {   /* a look that heard nothing is not shown */
@@ -1025,7 +1036,7 @@ static void main_view(UiMain_t *v)
 			u->scan_skip = skip[i];
 		}
 		u->ptt_id = !u->rx_only && !u->wfm
-		            && ptt_id_bits(live ? (s_prio_on && !s_prio_held ? &s_prio_keep : &gVfo) : &sd->vfo, mr) != 0;
+		            && ptt_id_bits(live ? (s_prio_on && !s_prio_held ? &s_side[s_active].vfo : &gVfo) : &sd->vfo, mr) != 0;
 	}
 
 	v->entry[0] = 0;
@@ -1531,7 +1542,7 @@ static void mode_save(void)
 {
 #if SETTINGS_ENABLE_SAVE
 	uint8_t a = (uint8_t)s_vfo_mode[0], b = (uint8_t)s_vfo_mode[1];
-	uint8_t r[CHANNEL_SIZE] = { 'M', a, b, (uint8_t)('M' + a + b), (uint8_t)(s_vfo_mode[0] >> 8), (uint8_t)(s_vfo_mode[1] >> 8) }, was[29];
+	uint8_t r[CHANNEL_SIZE] = { 'M', a, b, (uint8_t)('M' + a + b), (uint8_t)(s_vfo_mode[0] >> 8), (uint8_t)(s_vfo_mode[1] >> 8) }, was[32];
 	bool same = true;
 
 	for (unsigned i = 0; i < K_COUNT; i++)
@@ -1547,6 +1558,9 @@ static void mode_save(void)
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
+	r[29] = (uint8_t)s_prio;             /* -1 OFF: FFFF */
+	r[30] = (uint8_t)((uint16_t)s_prio >> 8);
+	r[31] = (uint8_t)(0xA0u | s_reply | s_end_beep << 2 | !gRadioToneLook << 3);
 	EXTFLASH_Read(MODE_REC, was, sizeof was);
 	for (unsigned i = 0; i < sizeof was; i++)
 		same = same && was[i] == r[i];
@@ -4635,7 +4649,7 @@ static void dw_tick(bool busy)
 #define PRIO_SETTLE  40u
 #define PRIO_LOOK_MS 200u
 #define PRIO_HANG_MS 2000u
-static uint16_t s_prio_ms, s_prio_gone;
+static uint16_t s_prio_ms;               /* since the look began; once a signal holds it, since that signal went */
 
 static void prio_end(void)
 {
@@ -4643,7 +4657,9 @@ static void prio_end(void)
 		return;
 	s_prio_on = s_prio_held = false;
 	s_prio_ms = 0;
-	gVfo = s_prio_keep;
+	gVfo = s_side[s_active].vfo;
+	for (int i = 0; i < 13; i++)
+		s_ch_name[i] = s_side[s_active].name[i];
 	RADIO_Apply();
 }
 
@@ -4658,10 +4674,10 @@ static bool prio_begin(void)
 	channel_vfo(&v, &ch, &gVfo);
 	if (bc_mode(&v))
 		return false;
-	s_prio_keep = gVfo;
+	side_save();                         /* the side's own VFO and name, as for dual watch's look */
 	gVfo = v;
 	for (int i = 0; i < 13; i++)
-		s_prio_name[i] = ch.name[i];
+		s_ch_name[i] = ch.name[i];
 	RADIO_Apply();
 	s_prio_on = true;
 	s_prio_held = false;
@@ -4674,7 +4690,7 @@ static void light_wake(void);
 static void prio_tick(bool busy)
 {
 	if (s_prio_held && (RADIO_State() == RADIO_TX || s_tail_ms || s_eot || s_ptt_down)) {
-		s_prio_gone = 0;                 /* sending on it: the hang starts when that ends */
+		s_prio_ms = 0;                   /* sending on it: the hang starts when that ends */
 		return;
 	}
 	if (s_prio < 0 || busy || s_peek || (!s_prio_on && s_mr && s_ch == s_prio)) {
@@ -4691,22 +4707,22 @@ static void prio_tick(bool busy)
 	if (!s_prio_held) {
 		if (s_prio_ms >= PRIO_SETTLE && RADIO_Carrier()) {
 			s_prio_held = true;
-			s_prio_gone = 0;
+			s_prio_ms = 0;
 			light_wake();
 		} else if (s_prio_ms >= PRIO_LOOK_MS)
 			prio_end();
 		return;
 	}
 	if (RADIO_Carrier())
-		s_prio_gone = 0;
-	else if ((s_prio_gone = (uint16_t)(s_prio_gone + APP_TICK_MS)) >= PRIO_HANG_MS)
+		s_prio_ms = 0;
+	else if (s_prio_ms >= PRIO_HANG_MS)
 		prio_end();
 }
 
 /* ---- REPLY SIDE: after a signal heard on a side ends, PTT-A sends on that side for 5 s, 10 s or until a key (PTT-B
  * stays B's). END BEEP: a short beep here when a signal of at least half a second ends (not while scanning). */
 static uint8_t  s_reply_side;
-static uint32_t s_reply_ms;              /* left of the reply time; 0 none */
+static uint16_t s_reply_ms;              /* left of the reply time; 0 none, 0xFFFF until a key */
 
 static void rx_end_tick(void)
 {
@@ -4724,49 +4740,15 @@ static void rx_end_tick(void)
 	if (open && RADIO_State() != RADIO_TX) {
 		if (s_reply) {
 			s_reply_side = side;
-			s_reply_ms = s_reply == 1u ? 5000u : s_reply == 2u ? 10000u : 0xFFFFFFFFu;
+			s_reply_ms = s_reply == 1u ? 5000u : s_reply == 2u ? 10000u : 0xFFFFu;
 		}
 		if (s_end_beep && open_ms >= 500u && !SCAN_Active() && s_screen == SCREEN_MAIN)
 			RADIO_Beep(880, 60);
 	}
 	open = false;
 	open_ms = 0;
-	if (s_reply_ms && s_reply_ms != 0xFFFFFFFFu)
-		s_reply_ms = s_reply_ms > APP_TICK_MS ? s_reply_ms - APP_TICK_MS : 0u;
-}
-
-/* FEAT_REC, 32 bytes at 0xA940 after BATT_REC: 'F', PRIORITY CH (2 bytes, little-endian, FFFF OFF), REPLY SIDE,
- * END BEEP, TONE SEEN off, then 0x5A ^ bytes 1-5. Anything else: the defaults (OFF, OFF, OFF, TONE SEEN on). */
-#define FEAT_REC (MODE_REC + 64u)
-
-static void feat_load(void)
-{
-	uint8_t r[7];
-
-	EXTFLASH_Read(FEAT_REC, r, sizeof r);
-	if (r[0] != 'F' || r[6] != (uint8_t)(0x5Au ^ r[1] ^ r[2] ^ r[3] ^ r[4] ^ r[5]))
-		return;
-	uint16_t p = (uint16_t)(r[1] | r[2] << 8);
-	s_prio = p < CHANNEL_COUNT ? (int16_t)p : -1;
-	s_reply = r[3] <= 3u ? r[3] : 0u;
-	s_end_beep = r[4] & 1u;
-	gRadioToneLook = (uint8_t)!(r[5] & 1u);
-}
-
-static void feat_save(void)
-{
-#if SETTINGS_ENABLE_SAVE
-	uint16_t p = s_prio < 0 ? 0xFFFFu : (uint16_t)s_prio;
-	uint8_t r[CHANNEL_SIZE] = { 'F', (uint8_t)p, (uint8_t)(p >> 8), s_reply, s_end_beep, (uint8_t)!gRadioToneLook }, was[7];
-	bool same = true;
-
-	r[6] = (uint8_t)(0x5Au ^ r[1] ^ r[2] ^ r[3] ^ r[4] ^ r[5]);
-	EXTFLASH_Read(FEAT_REC, was, sizeof was);
-	for (unsigned i = 0; i < sizeof was; i++)
-		same = same && was[i] == r[i];
-	if (gAppsFlashOk && !same)
-		(void)STORE_Put(FEAT_REC, r);
-#endif
+	if (s_reply_ms && s_reply_ms != 0xFFFFu)
+		s_reply_ms = (uint16_t)(s_reply_ms > APP_TICK_MS ? s_reply_ms - APP_TICK_MS : 0u);
 }
 
 #if SETTINGS_ENABLE_SAVE
@@ -4780,8 +4762,7 @@ static bool     s_save_due;
 static void save_now(void)
 {
 	s_save_due = false;
-	mode_save();                         /* BUTTON MAP's whole bytes (and the modes) in MODE_REC */
-	feat_save();                         /* PRIORITY CH, REPLY SIDE, END BEEP, TONE SEEN */
+	mode_save();                         /* BUTTON MAP's whole bytes, the modes, PRIORITY CH, REPLY SIDE, END BEEP, TONE SEEN */
 	side_save();
 	gStock.ext[EXT_MAGIC] = EXT_MAGIC_VALUE;
 	gStock.ext[EXT_VOLUME] = gVfo.volume;
@@ -4915,7 +4896,6 @@ void APP_Init(void)
 	if (gAppsFlashOk) {
 		mode_load();
 		batcal_load();
-		feat_load();
 	}
 	if (s_xf_ok) {
 		uint8_t *cal = gScratch;         /* copied by CALIB_Set; nothing has the scratch RAM yet at power-on */
@@ -6205,16 +6185,18 @@ void APP_Tick(void)
 		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]
 	            || RADIO_State() == RADIO_TX || s_tail_ms || s_peek_held || s_prio_on || DW_Waiting() || (!s_peek && RADIO_Carrier())
 	            || sq_open || cw_shown() || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
-	if (!s_duty_on && !RADIO_OverlayOn()) /* not while broadcast FM or the APP_RF overlay owns receive */
-		dw_tick(ptt || RADIO_MonitorOn() || sq_open || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]   /* a mode keeps its side */
-		        || !(s_screen == SCREEN_MAIN || (s_screen == SCREEN_APP && dw_in_app()))
-		        || s_prio_on                 /* the priority channel is tuned: its look or its signal first */
-		        || RADIO_State() == RADIO_TX || (s_screen == SCREEN_MAIN && cw_shown()) || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
 	{
-		const Vfo_t *own = s_prio_on ? &s_prio_keep : &gVfo;   /* the active side's own, while the priority is tuned */
-		prio_tick(ptt || RADIO_MonitorOn() || !own->squelch || s_tscan || SCAN_Active() || SCAN_Holding() || s_entry_len
-		          || s_mode[s_active] || s_screen != SCREEN_MAIN || RADIO_State() == RADIO_TX || s_tail_ms || s_eot
-		          || s_tx_swapped || cw_shown() || s_duty_on || RADIO_OverlayOn() || bc_mode(own));
+		/* what keeps both dual watch's and the priority channel's looks away; a mode keeps its side */
+		bool held = ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]
+		            || RADIO_State() == RADIO_TX;
+		const Vfo_t *own = s_prio_on ? &s_side[s_active].vfo : &gVfo;   /* the active side's own, while the priority is tuned */
+
+		if (!s_duty_on && !RADIO_OverlayOn()) /* not while broadcast FM or the APP_RF overlay owns receive */
+			dw_tick(held || sq_open || !(s_screen == SCREEN_MAIN || (s_screen == SCREEN_APP && dw_in_app()))
+			        || s_prio_on                 /* the priority channel is tuned: its look or its signal first */
+			        || (s_screen == SCREEN_MAIN && cw_shown()) || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
+		prio_tick(held || !own->squelch || SCAN_Holding() || s_screen != SCREEN_MAIN || s_tail_ms || s_eot || s_tx_swapped
+		          || cw_shown() || s_duty_on || RADIO_OverlayOn() || bc_mode(own));
 	}
 	rx_end_tick();
 	if (RADIO_State() == RADIO_RX_OPEN)
