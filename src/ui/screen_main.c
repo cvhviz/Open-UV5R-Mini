@@ -304,8 +304,17 @@ static void draw_tags(const UiSide_t *s, uint8_t y, bool active, bool with_tone)
 	uint8_t x = 2, gap = 3, sq_x = LCD_WIDTH - 21;
 	unsigned w;
 
-	/* "CT 88.5"; a DCS code already says what it is ("D023N"), and so does a split "88.5/D023N" */
-	if (with_tone && s->tone_kind != UI_TONE_NONE) {
+	/* "CT 88.5"; a DCS code already says what it is ("D023N"), and so does a split "88.5/D023N". No tone set but one
+	 * heard: that one, in green (as a signal) */
+	bool heard = with_tone && s->tone_kind == UI_TONE_NONE && s->heard[0];
+	if (heard) {
+		const char *q = s->heard;
+		if (q[0] != 'D') {
+			*p++ = 'C'; *p++ = 'T'; *p++ = ' ';
+		}
+		while (*q)
+			*p++ = *q++;
+	} else if (with_tone && s->tone_kind != UI_TONE_NONE) {
 		const char *q = s->tone;
 		bool split = false;
 		for (const char *r = q; *r; r++)
@@ -348,7 +357,7 @@ static void draw_tags(const UiSide_t *s, uint8_t y, bool active, bool with_tone)
 	if (s->shift)
 		x = (uint8_t)(pill(x, y, s->shift > 0 ? "+" : "-", c) - 3 + gap);
 	if (tone[0])
-		x = (uint8_t)(pill(x, y, tone, c) - 3 + gap);
+		x = (uint8_t)(pill(x, y, tone, heard ? COLOR_RX : c) - 3 + gap);
 	/* ID, then SKIP, where they fit left of the squelch (both views; on two sides a long tone leaves no room) */
 	if (s->ptt_id && x + 15u + gap <= sq_x)    /* ID first: it sends something on the air */
 		x = (uint8_t)(pill(x, y, "ID", active ? COLOR_WARN : c) - 3 + gap);
@@ -505,7 +514,10 @@ static void draw_freq_row(const UiSide_t *s, uint8_t y, const char *name, uint32
 		UI_PrintPadded("", 20, y, COLOR_TEXT, s_bg, 9);
 	else
 		UI_PrintPadded(side_freq(b, s, f), 20, y, COLOR_TEXT, s_bg, 9);
-	print_right(none ? "" : tone[0] ? tone : "-", LCD_WIDTH - 2u, y, tone[0] ? COLOR_INFO : COLOR_FAINT, 6);
+	/* the receive row with no tone set: a tone heard on the signal, in green */
+	bool heard = !tone[0] && name[0] == 'R' && s->heard[0];
+	print_right(none ? "" : tone[0] ? tone : heard ? s->heard : "-", LCD_WIDTH - 2u, y,
+	            tone[0] ? COLOR_INFO : heard ? COLOR_RX : COLOR_FAINT, 6);
 }
 
 /* "S9+10 -79" for a signal in dBm: S-units as IARU region 1 has them above 30 MHz (S9 = -93 dBm, 6 dB a unit, then
@@ -565,7 +577,7 @@ static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 {
 	bool no_tx = s->rx_only || s->wfm;
 
-	if (full || s->freq != o->freq || s->air833 != o->air833 || differ(s->rx_tone, o->rx_tone))
+	if (full || s->freq != o->freq || s->air833 != o->air833 || differ(s->rx_tone, o->rx_tone) || differ(s->heard, o->heard))
 		draw_freq_row(s, ROW_RX_Y, "RX", s->freq, false, s->wfm ? "" : s->rx_tone);
 	if (full || s->tx_freq != o->tx_freq || s->air833 != o->air833 || differ(s->tx_tone, o->tx_tone) || s->rx_only != o->rx_only
 	    || s->wfm != o->wfm)
@@ -775,7 +787,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	if (full || active != was || s->am != o->am || s->narrow != o->narrow || s->wfm != o->wfm || s->high_power != o->high_power
 	    || s->squelch != o->squelch
 	    || differ(s->mode, o->mode)
-	    || s->shift != o->shift || s->tone_kind != o->tone_kind || differ(s->tone, o->tone)
+	    || s->shift != o->shift || s->tone_kind != o->tone_kind || differ(s->tone, o->tone) || differ(s->heard, o->heard)
 	    || s->scan_skip != o->scan_skip || s->ptt_id != o->ptt_id || s->rx_only != o->rx_only)
 		draw_tags(s, (uint8_t)(y + tags), active, !v->single);
 	if (v->single) {

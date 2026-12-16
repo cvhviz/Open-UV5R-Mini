@@ -2,6 +2,7 @@
 // the radio, at most 60 characters (the radio shows 21 a row). Newest first. at: UTC, when it was written; it counts as
 // new for a radio whose build is older than that and a version that is newer. The apps' own are in appinfo.js (news).
 export const SYSTEM_NEWS = [
+  { at: '2026-12-16T15:00:00Z', text: 'PRIORITY channel, REPLY SIDE, END BEEP, TONE SEEN (SCAN)' },
   { at: '2026-12-16T14:00:00Z', text: 'Airband: STEP 8.33K, shown by channel names (118.010)' },
   { at: '2026-12-16T13:00:00Z', text: 'Transmitting: the signal bar shows your mic level' },
   { at: '2026-12-16T10:00:00Z', text: 'Battery percent learns its full voltage automatically' },
