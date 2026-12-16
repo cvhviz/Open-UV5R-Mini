@@ -602,6 +602,31 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 - [ ] Sorting the channel list and writing: each channel keeps its zones
 - [ ] A phone at 360 px: the zone list and its channel ticks fit, and the page does not scroll sideways
 
+## Scan keys and range
+
+- [ ] A memory scan and a frequency scan stopped on a signal: UP goes on upwards, DOWN downwards (issue 105); the signal stops it again the next time round
+- [ ] A frequency scan goes on from where it is through 660 MHz to 840, through 1300 to 18 MHz, both ways, without looping in a part; EXIT comes back
+
+## Scan display and progress
+
+Matched SDK builds against upstream `216d599` used the same compiler, options and build identifier
+for each target. System sizes in bytes exclude installed apps.
+
+| Target | Upstream | This branch | Increase | Free of 311,296 B |
+| --- | ---: | ---: | ---: | ---: |
+| nrf | 219,684 | 221,060 | +1,376 | 90,236 |
+| nrfb-debug | 220,356 | 221,540 | +1,184 | 89,756 |
+
+Ordinary BSS grows by 136 B; RAM2 and other allocated RAM sections are unchanged. Production selection/
+progress/cadence tests pass with ASan/UBSan, including zones/fallback, skips/expiry/undo, both directions,
+999 slots, VFO and clock wrap. The real renderer passes pixel bounds and full/incremental comparisons
+for the three display modes, both sides, single/dual layouts and receive/hold/TX/entry transitions.
+Preview screenshots are under `docs/scan-display/`. This upstream-font branch has not been flashed.
+A related UI+ version boots on one NRF, but perceived motion and throughput still need hardware review.
+
+Full `make check` passed on Linux. The earlier native macOS run stopped at Clang's ELF section
+error in `appdata.c`. No update/core, storage layout, channel ABI or font asset changes.
+
 ## Microphone meter (main screen)
 
 - [ ] Holding PTT and speaking: the signal bar under the name (one side) or across the panel (two sides) shows the voice level, green, yellow from two thirds, red from five sixths, instead of filling red; the bottom line shows only "TX 0:42" (moved there from the bottom line 2026-12-16; emulator and PC preview only)
@@ -725,6 +750,14 @@ only through the cable monitor and screenshots on one NRF radio (2026-12-11), no
 - [x] Channels: set the squelch on one channel, scroll to others, on A and on B: each shows its own, and a channel
       never given one shows the VFO's
 
+- [ ] MENU, SYSTEM, BRIGHTNESS: 50, 25 and 10 % dim the screen without flicker, also while the CPU is busy (SPECTRUM, scanning, Bluetooth); 100 % is as before; kept after a restart
+- [-] The backlight timeout, and the power switch: the screen dims to dark over about 3/4 s from each BRIGHTNESS level, with no flash at the start or end; a key during the timeout's fade brings the light back (NRF, 2026-12-16, v1.0.25-46-ge9de230: the fade works; each level and a key during the fade not reported)
+- [ ] BRIGHTNESS 50, 25 and 10 %: PB7 shows a steady PWM (no blinking) on a scope or meter; at 100 % and off PB7 is steady high/low and the PWM is disconnected
+- [ ] BRIGHTNESS dimmed: no whine in the speaker, receive unchanged, LAMP and LEDs as before, BACKLIGHT timeout still works
+- [ ] BRIGHTNESS dimmed: still dimmed after the FM radio or Bluetooth is started, and after sleep
+- [-] An app using `light->level`: the flashlight and the green LED dim at 10, 25 and 50 without flicker, 100 is full and 0 is off (lower number is dimmer, not brighter); the red LED is on or off (NRF, 2026-12-16: the flashlight and green LED dim; each level and flicker not reported)
+- [ ] After the app closes, the flashlight key, the green squelch LED and the screen BRIGHTNESS work as before
+- [ ] The radio stays on while an app dims the green LED (its PWM channel's other pin is the power latch, PB10)
 - [ ] On the Apps and full-flash pages, follow a companion-app link in a card description or warning. It should first warn that you are leaving the site, showing the address. Continue opens it in a new tab, Cancel
       stays, and neither selects an app.
 
