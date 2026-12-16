@@ -104,7 +104,7 @@ static bool     s_redraw = true;         /* whole screen */
 
 /* Something shown changed. The main screen draws only what differs from what it shows (UI_MainDraw), so it needs no
  * full redraw, which used to wipe the whole screen for a lamp icon or for each dual-watch hop (Sean, 2026-11-27). The
- * menu compares too, but over fewer things (UI_MenuDraw), so it is asked here to draw the whole screen. */
+ * menu compares too, but over fewer things (UI_MenuDrawSys), so it is asked here to draw the whole screen. */
 static void changed(void)
 {
 	if (s_screen != SCREEN_MAIN)
@@ -2223,24 +2223,26 @@ static void menu_change(int i, int dir)
 
 static void draw_menu(void)
 {
-	UiMenu_t m;
+	UiMenuSys_t m;
 	char b[14];
-	char ver[12];
-	char rng[SEC_TOP][8];                /* 48 bytes on the stack, once per draw: .data and .bss fill the RAM region to its end (__bss_end = 0x22000) */
+	char ver[UI_MENU_LIST_ROWS][8];           /* each app's version, at the right of its row */
+	char rng[SEC_TOP][8];                /* on the stack, once per draw: .data and .bss fill the RAM region to its end (__bss_end = 0x22000) */
 	char *p;
 
 	m.edit = s_menu_edit != 0;
+	m.list = false;
 	m.note = 0;
 	m.warn = false;
 	m.cursor = -1;
 	m.corner_warn = s_menu_num_len != 0;
-	for (int r = 0; r < UI_MENU_ROWS; r++) {
+	for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 		m.name[r] = m.right[r] = 0;
 		m.num[r] = 0;
 		m.hidden[r] = false;
 	}
 	if (s_menu_sec < 0) {                /* the first page: the sections with their number ranges, then ABOUT */
 		m.title = "MENU";
+		m.list = true;                     /* the number ranges say what "14 ITEMS" said: no value under the rows */
 		m.count = (uint8_t)(SEC_TOP + 1);
 		m.sel = s_menu_page_sel;
 		for (int i = 0; i < SEC_TOP; i++) {
@@ -2249,11 +2251,11 @@ static void draw_menu(void)
 			*p++ = '-';
 			*put_num(p, (unsigned)(a + sec_len(i) - 1)) = 0;
 		}
-		m.top = UI_MenuTop(m.sel);
-		for (int r = 0; r < UI_MENU_ROWS && m.top + r < m.count; r++) {
+		m.top = UI_MenuTopSys(m.sel, true);
+		for (int r = 0; r < UI_MENU_LIST_ROWS && m.top + r < m.count; r++) {
 			int i = m.top + r;
 			m.name[r] = i < SEC_TOP ? SECTIONS[i].name : "ABOUT";
-			m.right[r] = i < SEC_TOP ? rng[i] : 0;
+			m.right[r] = i < SEC_TOP ? rng[i] : VERSION_Show();
 		}
 		if (m.sel < SEC_TOP) {             /* "14 ITEMS" */
 			copy_text(put_num(b, (unsigned)sec_len(m.sel)), " ITEMS", 7);
@@ -2266,26 +2268,29 @@ static void draw_menu(void)
 		m.title = sec->name;
 		m.count = (uint8_t)sec_len(s_menu_sec);
 		m.sel = (uint8_t)sec_row(s_menu_sec, s_menu_sel);
-		m.top = UI_MenuTop(m.sel);
-		for (int r = 0; r < UI_MENU_ROWS && m.top + r < m.count; r++) {
+		/* APPS is a list: every value there is OPEN, so each app's version goes at the right of its row and the rows
+		 * go down to the bottom. Asking whether to delete one, or a message, brings the value back. */
+		m.list = !sec->items && !sec->bt && !s_menu_del && !s_menu_say && !s_menu_rst;
+		m.top = UI_MenuTopSys(m.sel, m.list);
+		for (int r = 0; r < UI_MENU_LIST_ROWS && m.top + r < m.count; r++) {
 			int id = sec_item(s_menu_sec, m.top + r);
 			m.name[r] = menu_name(id);
 			m.num[r] = (uint8_t)(first + m.top + r);
 			m.hidden[r] = id == M_REGION || id == M_TXLOCK || id == M_PCINST || id == M_BATRST;
+			if (id >= M_APP0 && menu_app(id)) {   /* the version: "V1.2", or the system's for an app built in */
+				ModRow_t mr;
+				bool mod = MODULES_RowOf(menu_app(id), &mr);
+				if (mod && mr.ver) {
+					copy_text(ver[r], "V", 2);
+					p = put_num(ver[r] + 1, mr.ver >> 8);
+					*p++ = '.';
+					*put_num(p, mr.ver & 255u) = 0;
+					m.right[r] = ver[r];
+				} else if (!mod)
+					m.right[r] = VERSION_Show();
+			}
 		}
 		m.value = menu_value(s_menu_sel, b);
-		if (s_menu_sel >= M_APP0 && menu_app(s_menu_sel)) {   /* the version, small */
-			ModRow_t r;
-			bool mod = MODULES_RowOf(menu_app(s_menu_sel), &r);
-			if (mod && r.ver) {
-				copy_text(ver, "V", 2);
-				p = put_num(ver + 1, r.ver >> 8);
-				*p++ = '.';
-				*put_num(p, r.ver & 255u) = 0;
-				m.note = ver;
-			} else if (!mod)
-				m.note = VERSION_Show();
-		}
 		if (s_menu_rst) {
 			m.value = "RESET?";
 			m.note = "MENU YES   EXIT NO";
@@ -2307,7 +2312,7 @@ static void draw_menu(void)
 				*p++ = *q++;
 			*p = 0;
 			m.corner_warn = true;
-			UI_MenuDraw(&m, s_redraw);
+			UI_MenuDrawSys(&m, s_redraw);
 			return;
 		}
 		m.corner_warn |= s_menu_sel == M_REGION || s_menu_sel == M_TXLOCK || s_menu_sel == M_PCINST || s_menu_sel == M_BATRST;
@@ -2325,7 +2330,7 @@ static void draw_menu(void)
 		*p++ = q[0]; *p++ = q[1]; *p = 0;
 	} else
 		*p = 0;
-	UI_MenuDraw(&m, s_redraw);
+	UI_MenuDrawSys(&m, s_redraw);
 }
 
 /* A key wants the menu drawn now. If a whole screen is due anyway (s_redraw), it is left to the main loop, which draws it

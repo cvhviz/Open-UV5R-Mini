@@ -11,9 +11,15 @@
 #define MENU_ROW_Y(r)  (15 + 12 * (r))     /* the y of row r's text */
 #define MENU_ROW_H     11                  /* a row's background: 2 rows above its text and 1 below */
 #define MENU_GAP_Y(r)  (MENU_ROW_Y(r) + 9) /* the 1-pixel gap under row r: 24, 36, ... */
-#define MENU_RULE_Y    98                  /* the line under the list */
-#define MENU_VALUE_Y   99                  /* the value, with the note's line under it */
-#define MENU_VALUE_H   29                  /* down to the bottom of the panel */
+#define MENU_END(n)    (12 + 12 * (n))     /* the first y under n rows' backgrounds */
+
+/* The three layouts. An app's (UI_MenuDraw) is as it always was: 7 rows, the rule at 98, the value at 99-127. */
+enum { L_APP = 0, L_SET, L_LIST };
+static const struct { uint8_t rows, rule; } LAYOUT[] = {
+	[L_APP]  = { UI_MENU_ROWS,      98 },
+	[L_SET]  = { UI_MENU_SET_ROWS,  108 },
+	[L_LIST] = { UI_MENU_LIST_ROWS, 0 },   /* no rule, no value */
+};
 
 static unsigned text_len(const char *s)
 {
@@ -44,18 +50,21 @@ static struct {
 	uint8_t  top, sel, flags;
 	int8_t   cursor;
 } s_menu_drawn;
-enum { F_WARN = 1, F_EDIT = 2, F_CORNER_WARN = 4 };   /* m->warn, m->edit, m->corner_warn */
+enum { F_WARN = 1, F_EDIT = 2, F_CORNER_WARN = 4, F_LAYOUT = 24, F_LAYOUT_SHIFT = 3 };   /* m->warn, m->edit, m->corner_warn, the layout */
 #define F_VALUE (F_WARN | F_EDIT)         /* the flags that decide the colour of the value line */
 
-uint8_t UI_MenuTop(uint8_t sel)
-{
-	return sel < UI_MENU_ROWS ? 0 : (uint8_t)(sel - UI_MENU_ROWS + 1);
-}
+static uint8_t top_of(uint8_t sel, uint8_t rows) { return sel < rows ? 0 : (uint8_t)(sel - rows + 1); }
 
-void UI_MenuDraw(const UiMenu_t *m, bool full)
+uint8_t UI_MenuTop(uint8_t sel) { return top_of(sel, UI_MENU_ROWS); }
+
+uint8_t UI_MenuTopSys(uint8_t sel, bool list) { return top_of(sel, list ? UI_MENU_LIST_ROWS : UI_MENU_SET_ROWS); }
+
+static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 {
+	uint8_t rows = LAYOUT[layout].rows, rule = LAYOUT[layout].rule;
 	const char *title = m->title ? m->title : "MENU", *value = m->value ? m->value : "", *note = m->note ? m->note : "";
-	uint8_t flags = (uint8_t)((m->warn ? F_WARN : 0u) | (m->edit ? F_EDIT : 0u) | (m->corner_warn ? F_CORNER_WARN : 0u));
+	uint8_t flags = (uint8_t)((m->warn ? F_WARN : 0u) | (m->edit ? F_EDIT : 0u) | (m->corner_warn ? F_CORNER_WARN : 0u)
+	                          | layout << F_LAYOUT_SHIFT);
 	/* The value line is one part of the panel: the value, and the note under it, so both are hashed together. On the
 	 * APPS page every row's value is the word OPEN and the note is that app's version, so the selection can move while
 	 * the value stays the same (2026-12-05). */
@@ -63,30 +72,41 @@ void UI_MenuDraw(const UiMenu_t *m, bool full)
 	bool all, value_again, corner_again;
 	char n[4];
 
-	all = full || !s_menu_drawn.ok;        /* nothing has been drawn yet: draw everything */
-	value_again = all || vhash != s_menu_drawn.value || (flags & F_VALUE) != (s_menu_drawn.flags & F_VALUE)
-	              || m->cursor != s_menu_drawn.cursor;
+	all = full || !s_menu_drawn.ok         /* nothing has been drawn yet: draw everything */
+	      || (flags & F_LAYOUT) != (s_menu_drawn.flags & F_LAYOUT);   /* another layout than the one on the panel */
+	value_again = rule && (all || vhash != s_menu_drawn.value || (flags & F_VALUE) != (s_menu_drawn.flags & F_VALUE)
+	              || m->cursor != s_menu_drawn.cursor);
 	corner_again = all || chash != s_menu_drawn.corner
 	               || (flags & F_CORNER_WARN) != (s_menu_drawn.flags & F_CORNER_WARN);
 
 	if (all) {
-		/* The screen is not cleared first: the bar, the seven rows with their gaps, the rule and the value area between
-		 * them cover every row of the panel (0-10 the bar, 11-12 under it, 13-95 the rows and their gaps, 96-97 above
-		 * the rule, 99-127 the value), so a new page is drawn over the old one. Clearing first made the screen flicker
-		 * (2026-12-05). */
+		/* The screen is not cleared first: the bar, the rows with their gaps, what is under the last row and the
+		 * value area cover every row of the panel, so a new page is drawn over the old one. An app's layout: 0-10 the
+		 * bar, 11-12 under it, 13-95 seven rows and their gaps, 96-97 above the rule, 99-127 the value. A page of
+		 * settings: eight rows to 107, the rule at 108, the value at 109-127. A list: nine rows to 119, 120-127 blank.
+		 * Clearing first made the screen flicker (2026-12-05). */
+		uint8_t end = (uint8_t)MENU_END(rows);
+
 		UI_TitleBar(title, 0);
 		ST7735S_FillRect(0, (uint8_t)UI_BAR_H, 128, 2, COLOR_BG);            /* under the bar */
-		for (int r = 0; r < UI_MENU_ROWS - 1; r++)              /* the gap under each row except the last */
+		for (int r = 0; r < rows - 1; r++)                      /* the gap under each row except the last */
 			ST7735S_FillRect(0, (uint8_t)MENU_GAP_Y(r), 128, 1, COLOR_BG);
-		ST7735S_FillRect(0, (uint8_t)(MENU_RULE_Y - 2), 128, 2, COLOR_BG);   /* above the rule */
-		ST7735S_FillRect(0, (uint8_t)MENU_RULE_Y, 128, 1, COLOR_DIM);
+		if (!rule)
+			ST7735S_FillRect(0, end, 128, (uint8_t)(128 - end), COLOR_BG);
+		else {
+			if (rule > end)
+				ST7735S_FillRect(0, end, 128, (uint8_t)(rule - end), COLOR_BG);   /* above the rule */
+			ST7735S_FillRect(0, rule, 128, 1, COLOR_DIM);
+		}
 	}
 	if (corner_again)
 		UI_TitleRight(m->corner, m->corner_warn ? COLOR_WARN : COLOR_DIM);
 
 	if (all || m->top != s_menu_drawn.top || m->sel != s_menu_drawn.sel) {
-		for (int r = 0; r < UI_MENU_ROWS; r++) {
+		for (int r = 0; r < rows; r++) {
 			uint8_t y = (uint8_t)MENU_ROW_Y(r);
+			unsigned rlen = text_len(m->right[r]);
+			uint8_t nx = m->num[r] ? 22 : 6;
 			bool sel = m->top + r == m->sel;
 			uint16_t bg = sel ? COLOR_ACCENT : COLOR_BG;
 
@@ -98,10 +118,19 @@ void UI_MenuDraw(const UiMenu_t *m, bool full)
 			if (m->num[r])
 				UI_PrintString(UI_FormatDec(n, m->num[r], 2), 3, y,
 				               sel ? COLOR_TEXT : m->hidden[r] ? COLOR_WARN : COLOR_DIM, bg, 1);
-			UI_PrintString(m->name[r] ? m->name[r] : "", m->num[r] ? 22 : 6, y, COLOR_TEXT, bg, 1);   /* no number: from the left */
-			if (m->right[r])
-				UI_PrintString(m->right[r], (uint8_t)(125 - 6 * text_len(m->right[r])), y,
-				               sel ? COLOR_TEXT : COLOR_DIM, bg, 1);
+			if (layout == L_APP)
+				UI_PrintString(m->name[r] ? m->name[r] : "", nx, y, COLOR_TEXT, bg, 1);   /* no number: from the left */
+			else {                         /* the name, cut short of the text at the right */
+				char name[20];
+				unsigned room = (unsigned)((rlen ? 125 - 6 * rlen - 6 : 128) - nx) / 6, i = 0;
+				const char *t = m->name[r] ? m->name[r] : "";
+				for (; i < room && i < sizeof name - 1 && t[i]; i++)
+					name[i] = t[i];
+				name[i] = 0;
+				UI_PrintString(name, nx, y, COLOR_TEXT, bg, 1);
+			}
+			if (rlen)
+				UI_PrintString(m->right[r], (uint8_t)(125 - 6 * rlen), y, sel ? COLOR_TEXT : COLOR_DIM, bg, 1);
 		}
 	}
 
@@ -110,18 +139,23 @@ void UI_MenuDraw(const UiMenu_t *m, bool full)
 		unsigned len = text_len(value);
 		uint16_t fg = m->warn ? COLOR_TX : m->edit ? COLOR_RX : COLOR_WARN;
 		uint8_t up = *note ? 5 : 0;
+		/* An app's layout: the value large if it fits, 5 rows higher with a note. A page of settings has 19 rows
+		 * under the rule: the value large only without a note, else small on the line above it. */
+		bool app = layout == L_APP, big = len <= 10 && (app || !up);
+		uint8_t by = app ? (uint8_t)(107 - up) : 111, bc = app ? 123 : 126;
+		uint8_t sy = app ? (uint8_t)(110 - up) : up ? 110 : 114;
 
-		ST7735S_FillRect(0, (uint8_t)MENU_VALUE_Y, 128, MENU_VALUE_H, COLOR_BG);   /* everything below the rule */
-		if (len <= 10) {
+		ST7735S_FillRect(0, (uint8_t)(rule + 1), 128, (uint8_t)(127 - rule), COLOR_BG);   /* everything below the rule */
+		if (big) {
 			uint8_t x = (uint8_t)((128 - 12 * len) / 2);
-			UI_PrintString(value, x, (uint8_t)(107 - up), fg, COLOR_BG, 2);
+			UI_PrintString(value, x, by, fg, COLOR_BG, 2);
 			if (m->cursor >= 0)
-				ST7735S_FillRect((uint8_t)(x + 12 * m->cursor), 123, 10, 2, COLOR_TEXT);
+				ST7735S_FillRect((uint8_t)(x + 12 * m->cursor), bc, 10, 2, COLOR_TEXT);
 		} else {
 			uint8_t x = (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0);
-			UI_PrintString(value, x, (uint8_t)(110 - up), fg, COLOR_BG, 1);
+			UI_PrintString(value, x, sy, fg, COLOR_BG, 1);
 			if (m->cursor >= 0)
-				ST7735S_FillRect((uint8_t)(x + 6 * m->cursor), 119, 5, 1, COLOR_TEXT);
+				ST7735S_FillRect((uint8_t)(x + 6 * m->cursor), (uint8_t)(sy + 9), 5, 1, COLOR_TEXT);
 		}
 		if (up) {
 			len = text_len(note);
@@ -136,4 +170,33 @@ void UI_MenuDraw(const UiMenu_t *m, bool full)
 	s_menu_drawn.sel = m->sel;
 	s_menu_drawn.flags = flags;
 	s_menu_drawn.cursor = m->cursor;
+}
+
+void UI_MenuDrawSys(const UiMenuSys_t *m, bool full) { draw(m, m->list ? L_LIST : L_SET, full); }
+
+/* An app's menu, in the layout apps have always had. Its UiMenu_t is copied into the system's, which has the same
+ * fields and longer rows. */
+void UI_MenuDraw(const UiMenu_t *a, bool full)
+{
+	UiMenuSys_t m = { 0 };
+
+	m.title = a->title;
+	for (unsigned i = 0; i < sizeof m.corner; i++)
+		m.corner[i] = a->corner[i];
+	m.corner_warn = a->corner_warn;
+	m.count = a->count;
+	m.sel = a->sel;
+	m.top = a->top;
+	m.edit = a->edit;
+	for (int r = 0; r < UI_MENU_ROWS; r++) {
+		m.name[r] = a->name[r];
+		m.num[r] = a->num[r];
+		m.hidden[r] = a->hidden[r];
+		m.right[r] = a->right[r];
+	}
+	m.value = a->value;
+	m.note = a->note;
+	m.warn = a->warn;
+	m.cursor = a->cursor;
+	draw(&m, L_APP, full);
 }

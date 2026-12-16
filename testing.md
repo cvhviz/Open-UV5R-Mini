@@ -814,3 +814,12 @@ preview; not yet on a radio.
 - [ ] REPLY SIDE 5S with dual watch: after a signal on B, PTT-A sends on B within 5 s, on A after; UNTIL KEY: on B until any key is pressed; PTT-B always on B
 - [ ] END BEEP ON: a short beep here when a signal ends (not for a burst under half a second, not while scanning); a second radio hears nothing of it
 - [ ] TONE SEEN: a repeater or radio sending CTCSS (and one sending DCS), received on a VFO with no RX tone: its tone shows in green in the RX row (one side) or as a green tag (two sides) within about half a second; it does not cut or pop the audio; a channel with an RX tone still opens on it as before
+
+## Menu: more rows
+
+The screen preview (`tests/ui_preview.py`) and the emulator tests; not yet on a radio.
+
+- [ ] A section of settings shows eight rows, the value under them large; a name being typed shows its cursor under the letter
+- [ ] The first page and APPS show nine rows and nothing under them; ABOUT has the version at its right, each app its version
+- [ ] Deleting an app: DELETE? and MENU YES EXIT NO under the list, then back to the list of nine
+- [ ] CHANNELS and FREQ LIST (apps that draw with the menu screen) look as before: seven rows, the frequency under them

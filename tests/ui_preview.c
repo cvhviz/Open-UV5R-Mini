@@ -670,14 +670,15 @@ int main(int argc, char **argv)
 	 * as the app has them (ENABLE_KEYTEST on). */
 	{
 		static const char *const PAGE[] = { "CHANNEL", "SCAN", "TRANSMIT", "APPS", "BLUETOOTH", "SYSTEM", "ABOUT" };
-		static const char *const PAGE_R[] = { "1-14", "15-21", "22-32", "33-40", "41-45", "46-59", 0 };
-		static const char *const CH[] = { "SHIFT", "OFFSET", "TX POWER", "BANDWIDTH", "MODULATION", "STEP",
-		                                  "SQUELCH" };
+		static const char *const PAGE_R[] = { "1-14", "15-21", "22-32", "33-40", "41-45", "46-59", "1.0.18" };
+		static const char *const CH[] = { "TX TONE", "SHIFT", "OFFSET", "TX POWER", "BANDWIDTH", "MODULATION", "STEP",
+		                                  "SQUELCH", "BUSY LOCK" };
 		static const char *const SYS[] = { "AUTO LOCK", "LOCK PTT", "MENU EXIT", "BUTTON MAP", "TASK MANAGER", "SLEEP NOW",
 		                                   "KEY TEST", "REGION", "TX LOCK" };
-		UiMenu_t m;
+		UiMenuSys_t m;
 		memset(&m, 0, sizeof m);
 		m.title = "MENU";
+		m.list = true;
 		m.count = 7;
 		m.sel = 0;
 		m.cursor = -1;
@@ -686,54 +687,55 @@ int main(int argc, char **argv)
 			m.right[r] = PAGE_R[r];
 		}
 		m.value = "14 ITEMS";
-		UI_MenuDraw(&m, true);
+		UI_MenuDrawSys(&m, true);
 		snprintf(path, sizeof path, "%s/menu.ppm", dir);
 		dump(path);
 		{                                           /* What a key costs the panel, in pixels. This is what drawing by
 		                                             * changes saves, and the last case must write nothing at all. */
 			static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
 			unsigned page, row, corner;
-			UiMenu_t w = m;                         /* the first page, as it is on screen now */
+			UiMenuSys_t w = m;                         /* the first page, as it is on screen now */
 
 			drawn = 0;
-			UI_MenuDraw(&w, true);
+			UI_MenuDrawSys(&w, true);
 			page = drawn;
 			w.sel = 1;                              /* UP or DOWN: two rows move, and the value with them */
 			w.value = "21 ITEMS";
 			drawn = 0;
-			UI_MenuDraw(&w, false);
+			UI_MenuDrawSys(&w, false);
 			row = drawn;
 			strcpy(w.corner, "02/07");              /* a number typed in the corner: the corner alone */
 			drawn = 0;
-			UI_MenuDraw(&w, false);
+			UI_MenuDrawSys(&w, false);
 			corner = drawn;
 			memcpy(keep, fb, sizeof fb);
 			drawn = 0;
-			UI_MenuDraw(&w, false);                 /* nothing changed */
+			UI_MenuDrawSys(&w, false);                 /* nothing changed */
 			if (drawn || memcmp(keep, fb, sizeof fb)) {
 				printf("FAIL: a menu drawn again with nothing changed wrote %u pixels\n", drawn);
 				return 1;
 			}
 			printf("menu redraw in pixels: the page %u, a row %u, the corner %u, nothing %u\n", page, row, corner, drawn);
-			UI_MenuDraw(&m, true);                  /* back to the scene the next checks expect */
+			UI_MenuDrawSys(&m, true);                  /* back to the scene the next checks expect */
 		}
 		{                                           /* a page is drawn over the page before it: the result must be the same as
 		                                             * drawing that page into a blank panel */
 			static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
-			UiMenu_t u = m;
+			UiMenuSys_t u = m;
 			u.title = "SYSTEM";
+			u.list = false;
 			u.count = 9;
 			u.sel = 1;
 			u.value = "ON";
-			for (int r = 0; r < UI_MENU_ROWS; r++) {
+			for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 				u.name[r] = SYS[r];
 				u.num[r] = (uint8_t)(46 + r);
 				u.right[r] = 0;
 			}
-			UI_MenuDraw(&u, true);
+			UI_MenuDrawSys(&u, true);
 			memcpy(keep, fb, sizeof fb);
 			memset(fb, 0xAA, sizeof fb);
-			UI_MenuDraw(&u, true);
+			UI_MenuDrawSys(&u, true);
 			if (memcmp(keep, fb, sizeof fb)) {
 				printf("FAIL: a menu page leaves something of the page before it\n");
 				return 1;
@@ -742,17 +744,17 @@ int main(int argc, char **argv)
 			 * the one it replaces. Drawn by changes, the panel must match that page drawn whole. */
 			u.top = 1;
 			u.sel = 4;
-			for (int r = 0; r < UI_MENU_ROWS; r++)
+			for (int r = 0; r < UI_MENU_LIST_ROWS; r++)
 				u.num[r] = (uint8_t)(47 + r);
-			UI_MenuDraw(&u, true);                  /* the page the radio shows */
+			UI_MenuDrawSys(&u, true);                  /* the page the radio shows */
 			u.top = 2;                              /* DOWN: one row on, and the selection with it */
 			u.sel = 5;
-			for (int r = 0; r < UI_MENU_ROWS; r++)
+			for (int r = 0; r < UI_MENU_LIST_ROWS; r++)
 				u.num[r] = (uint8_t)(48 + r);
-			UI_MenuDraw(&u, false);                 /* only what changed */
+			UI_MenuDrawSys(&u, false);                 /* only what changed */
 			memcpy(keep, fb, sizeof fb);
 			memset(fb, 0xAA, sizeof fb);
-			UI_MenuDraw(&u, true);
+			UI_MenuDrawSys(&u, true);
 			if (memcmp(keep, fb, sizeof fb)) {
 				printf("FAIL: a menu scrolled a row is not that page drawn whole\n");
 				return 1;
@@ -760,63 +762,71 @@ int main(int argc, char **argv)
 
 			/* A page with fewer rows than the page before it, as APPS with three apps after a page of seven. The rows
 			 * it hasn't got get their background, or the rows of the page before show through. */
-			UI_MenuDraw(&m, true);                  /* the page of seven, as the next page finds it */
+			UI_MenuDrawSys(&m, true);                  /* the page of seven, as the next page finds it */
 			u = m;
 			u.count = 3;
 			u.sel = 1;
 			u.top = 0;
 			u.value = "3 ITEMS";
-			for (int r = 0; r < UI_MENU_ROWS; r++) {
+			for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 				u.name[r] = r < 3 ? PAGE[r] : 0;
 				u.right[r] = r < 3 ? PAGE_R[r] : 0;
 			}
-			UI_MenuDraw(&u, true);                  /* a page change is drawn whole (app.c sets s_redraw) */
+			UI_MenuDrawSys(&u, true);                  /* a page change is drawn whole (app.c sets s_redraw) */
 			memcpy(keep, fb, sizeof fb);
 			memset(fb, 0xAA, sizeof fb);
-			UI_MenuDraw(&u, true);
+			UI_MenuDrawSys(&u, true);
 			if (memcmp(keep, fb, sizeof fb)) {
 				printf("FAIL: a shorter menu page keeps rows of the page before it\n");
 				return 1;
 			}
-			UI_MenuDraw(&m, true);
+			UI_MenuDrawSys(&m, true);
 		}
 
 		memset(&m, 0, sizeof m);                    /* an app's row: its version, then asked whether to delete it */
 		m.title = "APPS";
-		m.count = 4;
+		m.list = true;                              /* a list: each app's version at the right, no value */
+		m.count = 9;
 		m.sel = 2;
 		m.cursor = -1;
-		m.name[0] = "FM RADIO"; m.name[1] = "WEATHER"; m.name[2] = "SPECTRUM"; m.name[3] = "SNAKE";
-		for (int r = 0; r < 4; r++)
-			m.num[r] = (uint8_t)(30 + r);
-		strcpy(m.corner, "32/58");
+		{
+			static const char *const APPS[] = { "FM RADIO", "WEATHER", "SPECTRUM", "SNAKE", "SIGNAL METER",
+			                                    "ENH SPECTRUM", "SEA BATTLE", "FREQ COPY", "TIMER" };
+			static const char *const VER[] = { "1.0.18", "1.0.18", "V1.0", "V1.3", "V2.0", "V1.10", "V1.1", "V1.2",
+			                                   "V1.0" };
+			for (int r = 0; r < 9; r++) {
+				m.name[r] = APPS[r];
+				m.right[r] = VER[r];
+				m.num[r] = (uint8_t)(33 + r);
+			}
+		}
+		strcpy(m.corner, "35/61");
 		m.value = "OPEN";
-		m.note = "V1.0";
-		UI_MenuDraw(&m, true);
+		UI_MenuDrawSys(&m, true);
 		snprintf(path, sizeof path, "%s/menu_apps.ppm", dir);
 		dump(path);
-		{                                           /* DOWN moves to the next app: the value is the same word, OPEN, but the
-		                                             * version under it is another, so the value line must be drawn again
-		                                             * (2026-12-05) */
+		{                                           /* DOWN moves to the next app: two rows change, and drawn by changes
+		                                             * the panel must match that page drawn whole */
 			static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
-			UiMenu_t a = m;
+			UiMenuSys_t a = m;
 			a.sel = 3;                              /* SNAKE */
-			strcpy(a.corner, "33/58");
-			a.note = "V1.3";
-			UI_MenuDraw(&a, false);
+			strcpy(a.corner, "36/61");
+			UI_MenuDrawSys(&a, false);
 			memcpy(keep, fb, sizeof fb);
 			memset(fb, 0xAA, sizeof fb);
-			UI_MenuDraw(&a, true);
+			UI_MenuDrawSys(&a, true);
 			if (memcmp(keep, fb, sizeof fb)) {
-				printf("FAIL: the menu's value line keeps the note of the row before it\n");
+				printf("FAIL: the APPS list drawn by changes is not the page drawn whole\n");
 				return 1;
 			}
-			UI_MenuDraw(&m, true);                  /* back to the scene the next checks expect */
+			UI_MenuDrawSys(&m, true);                  /* back to the scene the next checks expect */
 		}
+		m.list = false;                             /* asked whether to delete it: the value comes back */
+		m.top = UI_MenuTopSys(m.sel, false);
 		m.value = "DELETE?";
 		m.note = "MENU YES   EXIT NO";
 		m.warn = true;
-		UI_MenuDraw(&m, false);
+		UI_MenuDrawSys(&m, false);
 		snprintf(path, sizeof path, "%s/menu_delete.ppm", dir);
 		dump(path);
 
@@ -824,15 +834,15 @@ int main(int argc, char **argv)
 		m.title = "CHANNEL";
 		m.count = 14;
 		m.sel = 10;                                 /* SQUELCH, item 11 */
-		m.top = UI_MenuTop(m.sel);
+		m.top = UI_MenuTopSys(m.sel, false);
 		m.cursor = -1;
-		for (int r = 0; r < UI_MENU_ROWS; r++) {
+		for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 			m.name[r] = CH[r];
 			m.num[r] = (uint8_t)(m.top + r + 1);
 		}
 		strcpy(m.corner, "11/51");
 		m.value = "3";
-		UI_MenuDraw(&m, true);
+		UI_MenuDrawSys(&m, true);
 		snprintf(path, sizeof path, "%s/menu_channel.ppm", dir);
 		dump(path);
 
@@ -840,8 +850,8 @@ int main(int argc, char **argv)
 		m.top = 0;
 		{
 			static const char *const TOP[] = { "FREQUENCY", "CH NAME", "RX TONE", "TX TONE", "SHIFT", "OFFSET",
-			                                   "TX POWER" };
-			for (int r = 0; r < UI_MENU_ROWS; r++) {
+			                                   "TX POWER", "BANDWIDTH", "MODULATION" };
+			for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 				m.name[r] = TOP[r];
 				m.num[r] = (uint8_t)(r + 1);
 			}
@@ -851,7 +861,7 @@ int main(int argc, char **argv)
 		m.value = "CITY RPT";
 		m.edit = true;
 		m.cursor = 8;                                /* after the text: the next letter */
-		UI_MenuDraw(&m, true);
+		UI_MenuDrawSys(&m, true);
 		snprintf(path, sizeof path, "%s/menu_name.ppm", dir);
 		dump(path);
 
@@ -859,9 +869,9 @@ int main(int argc, char **argv)
 		m.title = "SYSTEM";
 		m.count = 16;
 		m.sel = 14;                                 /* REGION, item 52 */
-		m.top = UI_MenuTop(m.sel);
+		m.top = UI_MenuTopSys(m.sel, false);
 		m.cursor = -1;
-		for (int r = 0; r < UI_MENU_ROWS; r++) {
+		for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 			m.name[r] = SYS[m.top + r - 7];
 			m.num[r] = (uint8_t)(38 + m.top + r);
 			m.hidden[r] = m.top + r >= 14;
@@ -870,24 +880,43 @@ int main(int argc, char **argv)
 		m.corner_warn = true;
 		m.value = "US";
 		m.edit = true;
-		UI_MenuDraw(&m, true);
+		UI_MenuDrawSys(&m, true);
 		snprintf(path, sizeof path, "%s/menu_hidden.ppm", dir);
 		dump(path);
 		{                                           /* a key draws only what changed, and that is the same screen */
 			static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
-			UiMenu_t n = m;
-			UI_MenuDraw(&n, true);                  /* the page as it is, whole */
+			UiMenuSys_t n = m;
+			UI_MenuDrawSys(&n, true);                  /* the page as it is, whole */
 			n.sel = 12;                             /* the selection moved, its value with it */
 			n.value = "OFF";
-			UI_MenuDraw(&n, false);
+			UI_MenuDrawSys(&n, false);
 			memcpy(keep, fb, sizeof fb);
 			memset(fb, 0xAA, sizeof fb);
-			UI_MenuDraw(&n, true);
+			UI_MenuDrawSys(&n, true);
 			if (memcmp(keep, fb, sizeof fb)) {
 				printf("FAIL: the menu's changes are not the same screen as the whole page\n");
 				return 1;
 			}
-			UI_MenuDraw(&m, true);
+			UI_MenuDrawSys(&m, true);
+		}
+		{                                           /* an app's menu (UI_MenuDraw: CHANNELS, FREQ LIST): the layout apps
+		                                             * have always had, 7 rows and the value under them */
+			UiMenu_t a;
+			memset(&a, 0, sizeof a);
+			a.title = "CHANNEL";
+			a.count = 14;
+			a.sel = 10;
+			a.top = UI_MenuTop(a.sel);
+			a.cursor = -1;
+			for (int r = 0; r < UI_MENU_ROWS; r++) {
+				a.name[r] = CH[r + 1];
+				a.num[r] = (uint8_t)(a.top + r + 1);
+			}
+			strcpy(a.corner, "11/51");
+			a.value = "3";
+			UI_MenuDraw(&a, true);
+			snprintf(path, sizeof path, "%s/menu_app.ppm", dir);
+			dump(path);
 		}
 	}
 
