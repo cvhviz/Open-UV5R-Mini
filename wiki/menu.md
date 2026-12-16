@@ -72,7 +72,7 @@ The scan range is 400 to 470 MHz until you change it. The scan stays inside 18 t
 | VOX LEVEL | 1 to 9 | How loud that has to be |
 | VOX DELAY | 500 to 2000 ms | How long it waits after you stop |
 | DTMF HOLD | 3 to 10 s | How long received DTMF digits stay on the screen |
-| MIC METER | ON, OFF | A level bar for the microphone on the bottom line while you transmit |
+| MIC METER | ON, OFF | The signal bar shows the microphone's level while you transmit (OFF: it fills red) |
 
 Transmit is also guarded by the radio's calibration and by the band lock. When PTT is refused, the
 bottom line says why: `NO TX: NOT HAM BAND`, `RX ONLY CHANNEL`, `NO TX IN AM`, `NO TX: BUSY`,

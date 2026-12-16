@@ -180,7 +180,7 @@ static int single_scenes(const char *dir)
 
 	s.side[0].state = UI_STATE_TX;
 	s.side[0].meter = UI_METER_BARS;
-	s.mic = 1 + 8;
+	s.side[0].mic = 1 + 30;
 	strcpy(s.bottom, "TX 0:12");
 	s.bottom_color = COLOR_TX;
 	UI_MainDraw(&s, false);
@@ -193,7 +193,7 @@ static int single_scenes(const char *dir)
 	s.side[0].squelch = 3;
 	s.side[0].meter = 0;
 	s.side[0].narrow = true;
-	s.mic = 0;
+	s.side[0].mic = 0;
 	s.side[0].noise = -124;
 	strcpy(s.bottom, "B CH-003 PMR3    -124");
 	s.bottom_color = COLOR_DIM;
@@ -501,22 +501,23 @@ int main(int argc, char **argv)
 	snprintf(path, sizeof path, "%s/main_rx.ppm", dir);
 	dump(path);
 
-	/* transmitting: the microphone meter at the right end of the bottom line, at 0, 7 and 12 segments */
+	/* transmitting: the microphone's level in the side's signal bar, empty, two thirds (into yellow) and full */
 	{
 		UiMain_t t = v;
-		static const uint8_t lit[3] = { 0, 7, 12 };
+		static const uint8_t lit[3] = { 0, 32, UI_MIC_FULL };
 
 		t.side[0].state = UI_STATE_TX;
 		t.side[0].meter = 4;
 		strcpy(t.bottom, "TX 0:42");
 		t.bottom_color = COLOR_TX;
 		for (int i = 0; i < 3; i++) {
-			t.mic = (uint8_t)(1 + lit[i]);
+			t.side[0].mic = (uint8_t)(1 + lit[i]);
 			UI_MainDraw(&t, i == 0);
 			snprintf(path, sizeof path, "%s/main_tx_mic%d.ppm", dir, i);
 			dump(path);
 		}
-		t.mic = 0;
+		t.side[0].mic = 0;
+		t.side[0].state = UI_STATE_IDLE;
 		UI_MainDraw(&t, false);   /* the meter goes when the transmission ends */
 		snprintf(path, sizeof path, "%s/main_tx_mic_off.ppm", dir);
 		dump(path);
