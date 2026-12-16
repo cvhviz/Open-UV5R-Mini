@@ -735,3 +735,12 @@ acquisition still need hardware validation, as does NRFB reception.
 
 Full `make check` passed on Linux. The earlier native macOS run stopped at Clang's ELF section
 error in `appdata.c`. No update/core, storage layout, channel ABI or font asset changes.
+
+## Menu: more rows
+
+The screen preview (`tests/ui_preview.py`) and the emulator tests; not yet on a radio.
+
+- [ ] A section of settings shows eight rows, the value under them large; a name being typed shows its cursor under the letter
+- [ ] The first page and APPS show nine rows and nothing under them; ABOUT has the version at its right, each app its version
+- [ ] Deleting an app: DELETE? and MENU YES EXIT NO under the list, then back to the list of nine
+- [ ] CHANNELS and FREQ LIST (apps that draw with the menu screen) look as before: seven rows, the frequency under them

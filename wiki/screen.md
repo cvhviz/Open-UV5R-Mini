@@ -60,13 +60,19 @@ range and the receiver is back on the radio chip. Transmit is refused there.
 
 ## The menu screens
 
-MENU opens a list of sections, with ABOUT at the bottom. A section holds its items with the current
-value on the right and the item's number in the corner, `NN/MM`. Numbers run on from one section to the
-next, so a number typed on any page goes straight to its item.
+MENU opens a list of sections, with ABOUT at the bottom. A section holds its items, eight at a time, with
+the selected item's value under them and its number in the corner, `NN/MM`. Numbers run on from one
+section to the next, so a number typed on any page goes straight to its item.
+
+The first page and APPS are lists of nine rows with nothing under them: each row's number range, the
+radio's version beside ABOUT, or an app's version is at the right of its row. Asking to delete an app
+brings the line under the list back for the question.
 
 ![The menu's sections](img/menu.png)
 
 ![A section, numbered on from the previous one](img/menu_channel.png)
+
+![APPS, with each app's version](img/menu_apps.png)
 
 > Note: the pictures on this page are drawn by the firmware's own screen code, on a PC, with
 > `python tests/ui_preview.py`. They are what the radio draws, minus the glare.
