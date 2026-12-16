@@ -770,7 +770,7 @@ transmitter. Try with a second radio listening. Emulator: `node tests/tone_emu.m
 
 - [ ] A/B and a PTT of the hidden side switch the screen without it going blank first (one side and two); nothing of the other side is left anywhere
 - [ ] The selected side's panel has a faint blue background, a blue A/B badge and white text; A/B moves it and leaves nothing behind; readable in sunlight
-- [ ] The main screen's top bar is blue (clearly a color, not near black, also at an angle) with the radio's name first at the left (MENU -> SYSTEM -> RADIO NAME) and F, DW and the icons together at the right; with many of them on the name is cut at a whole word, never the icons; F blinking with a message and Bluetooth does not make the name flicker; app screens keep their own bar
+- [ ] The main screen's top bar is in THEME's bar color as it is (a blue picked there shows as that blue, on app screens too) with the radio's name first at the left (MENU -> SYSTEM -> RADIO NAME) and F, DW and the icons together at the right; with many of them on the name is cut at a whole word, never the icons; F blinking with a message and Bluetooth does not make the name flicker; app screens keep their own bar
 - [ ] The scan icon is lavender while scanning and green while the scan has stopped on a signal
 - [ ] Squelch 0 (always open) shows its SQ tag in yellow on the selected side
 - [ ] One side too: the number tag in the header ("005", "VFO"), the zone after it; a receive-only channel has the red TX tag as on two sides
