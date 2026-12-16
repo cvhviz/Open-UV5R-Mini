@@ -8,8 +8,16 @@
  *   y 100-127 the selected item's value, large if it fits (green while it is being changed), with a cursor under one
  *             character while a name is edited
  *
- * The app fills a UiMenu_t and calls UI_MenuDraw; nothing here reads the radio, so the screen can be drawn on the
- * PC (tests/ui_preview.py). */
+ * That is the layout an app gets (UiMenu_t, UI_MenuDraw). UiMenu_t and UI_MENU_ROWS stay as they are: apps built
+ * against them are on radios, and UI_MenuDraw is in the app interface.
+ *
+ * The system's own menu (UiMenuSys_t, UI_MenuDrawSys) has more rows:
+ *   a page of settings   UI_MENU_SET_ROWS rows (y 13-107), the rule at 108, the value at 109-127: large if it fits
+ *                        and there is no note, else small with the note under it
+ *   a list (list = true) UI_MENU_LIST_ROWS rows (y 13-119) and no value: what a row has to say (a section's number
+ *                        range, an app's version) is its small text at the right. The first page and APPS.
+ *
+ * Nothing here reads the radio, so the screen can be drawn on the PC (tests/ui_preview.py). */
 #ifndef UI_SCREEN_MENU_H
 #define UI_SCREEN_MENU_H
 
@@ -36,12 +44,38 @@ typedef struct {
 	int8_t      cursor;                /* the value's character with a cursor under it; -1 = none */
 } UiMenu_t;
 
-/* The first row to show so that sel is on screen. */
+/* The first row of an app's menu to show so that sel is on screen. */
 uint8_t UI_MenuTop(uint8_t sel);
 /* Draw the menu. The panel is painted over rather than cleared, and only the parts that differ from the last call are
  * drawn. With full = false what is compared is the selected row, the value and its note, the corner, and their colours.
  * Draw it whole (full = true) when the title, the row texts or the number of rows change, and after another screen has
  * drawn over the panel. */
 void    UI_MenuDraw(const UiMenu_t *m, bool full);
+
+/* The system's menu: the fields of UiMenu_t, with room for a list's rows */
+#define UI_MENU_LIST_ROWS 9
+#define UI_MENU_SET_ROWS  8
+
+typedef struct {
+	const char *title;
+	char        corner[8];
+	bool        corner_warn;
+	bool        list;                       /* a list: UI_MENU_LIST_ROWS rows and no value */
+	uint8_t     count, sel, top;
+	bool        edit;
+	const char *name[UI_MENU_LIST_ROWS];
+	uint8_t     num[UI_MENU_LIST_ROWS];
+	bool        hidden[UI_MENU_LIST_ROWS];
+	const char *right[UI_MENU_LIST_ROWS];
+	const char *value;
+	const char *note;
+	bool        warn;
+	int8_t      cursor;
+} UiMenuSys_t;
+
+/* The first row to show so that sel is on screen, on a list or a page of settings. */
+uint8_t UI_MenuTopSys(uint8_t sel, bool list);
+/* As UI_MenuDraw, with the system's rows. */
+void    UI_MenuDrawSys(const UiMenuSys_t *m, bool full);
 
 #endif
