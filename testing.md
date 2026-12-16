@@ -152,6 +152,10 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] A call while an app is open leaves the app open, with its state (see the green bar boxes in section 3)
 - [ ] Each VFO keeps its own squelch
 - [ ] Battery save and sleep; wakes for a call
+- [ ] Automatic battery full voltage: with no saved reference, it starts near 7.7 V. Leave the radio awake at a steady load through a full charge; a higher voltage sustained for 60 s raises the reference, which survives off/on. Check that unplugging, transmit recovery, sleep and load changes do not learn a brief peak. Nothing is learned while
+      it counts as charging: after a full charge, unplug and leave it awake for a few minutes. See [BATTERY-AUTO-FULL](docs/BATTERY-AUTO-FULL.md).
+- [ ] The battery icon agrees with the percentage: four bars at 100 %, and it loses them as the percentage drops
+- [ ] BATT RESET (switch on with = held): shows the voltage that reads 100 %; MENU, MENU: RESET, FULL 7.6V or 7.7V, also after off and on
 - [ ] Sleep overnight on a full battery: what BATTERY says in the evening and the morning (before 2026-11-29 the battery was empty by morning)
 - [ ] Asleep, no restart: ABOUT does not say RESTARTED after a night (the CPU now stops between ticks, new)
 - [ ] Asleep: a key and both PTTs still wake it, the power switch still turns it off, and the cable remote still reaches it
@@ -527,11 +531,24 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 
 - [ ] `python tools/uv5r_flasher.py --radio nrf` and `--radio nrfb` on a radio of each kind: the kind is named before anything is sent, and a file of the other kind is refused
 - [ ] The same for a `.json` patch: an image that is not MM9PDY's to-stock one is refused for its update mode
-- [ ] Flash page, step 1: Flash stays off until the hardware question is answered; V1.0 or other shows the no way back
-      warning and can still be flashed
-- [ ] Flash page: V1.0 or other ticks Swap PTT-A and PTT-B under Features, V1.7 unticks it
+- [ ] Flash page, step 1: it asks hardware, then firmware version, then NRF or NRFB, one at a time; changing an earlier
+      answer takes back the later ones; a pair that does not go together (V0.04 and NRF) is refused; Flash stays off until
+      all three are answered
+- [ ] Flash page: V1.0 offers V0.27 and V0.26, V1.7 does not offer V0.26
+- [ ] ABOUT names the stock version and hardware: HW V1.7 on a V1.7 radio (NRF and NRFB), HW V1.0 on a V1.0 one,
+      without the PTT swap changing it
+- [ ] A hardware V1.0 radio that came with V0.27: it flashes and PTT-A and PTT-B are right with the swap on; step 4 says PTT-B + =; the
+      Stock choice puts it back (note whether A and B are then reversed)
+- [ ] Flash page: V1.0 warns that stock V0.27 leaves PTT-A and PTT-B reversed, and can still be flashed
+- [ ] Flash page: V1.0 ticks Swap PTT-A and PTT-B under Features, V1.7 unticks it
 - [ ] A hardware V1.0 radio with Swap PTT-A and PTT-B built in: the large PTT keys side A and the small one side B, KEY
       TEST and apps agree, and update mode is still entered with the small PTT + =
+- [ ] A hardware V1.0 radio that came with V0.26, with a full flash dump and the rescue wires ready: flash from the page
+      with V1.0, V0.26, NRF. It starts, ABOUT says NRF V0.26 HW V1.0, CALIB is OK, the voice and beeps sound right,
+      receive works, transmit on an allowed band works, PTT-A and PTT-B are on the right sides
+- [ ] On that radio: a second cable flash with PTT-B + =, and a wireless update from a browser that did not build the
+      first one (the PTT swap stays)
+- [ ] On that radio: the Stock choice downloads the V0.26 file and puts stock V0.26 back; it starts, the voice works
 
 ## Zones
 
@@ -701,6 +718,35 @@ only through the cable monitor and screenshots on one NRF radio (2026-12-11), no
 - [ ] Locked keys, transmitting, menu use and an actively sweeping scanner do not skip a random channel
 - [ ] A full shared pool reports SKIP LIST FULL and keeps the existing exclusions
 - [ ] Scan speed with timed skips is unchanged in an on-radio comparison
+
+- [x] Dual watch with squelch 0 on the side in use: the audio stays open and does not cut about once a second (issue 89);
+      dual watch comes back when the squelch is raised
+- [x] Dual watch with squelch 0 on the other side: the radio stays on the side in use, no jumping
+- [x] Channels: set the squelch on one channel, scroll to others, on A and on B: each shows its own, and a channel
+      never given one shows the VFO's
+
+- [ ] On the Apps and full-flash pages, follow a companion-app link in a card description or warning. It should first warn that you are leaving the site, showing the address. Continue opens it in a new tab, Cancel
+      stays, and neither selects an app.
+
+## Shorter silent FM scan checks
+
+Matched SDK builds against upstream `216d599` used the same compiler, options and build identifier
+for each target. System sizes in bytes exclude installed apps.
+
+| Target | Upstream | This branch | Increase | Free of 311,296 B |
+| --- | ---: | ---: | ---: | ---: |
+| nrf | 219,684 | 219,716 | +32 | 91,580 |
+| nrfb-debug | 220,356 | 220,372 | +16 | 90,924 |
+
+All allocated static RAM sections are unchanged. Candidate scheduler/timer tests pass with ASan/UBSan
+for FAST_SCAN on/off. Skip tests pass; all three radio_host variants pass with ASan/UBSan using a local
+macOS adapter that changes only ELF section names in generated test copies. A related NRF fork carrying
+this change was flashed and the user reported roughly seven seconds for approximately 100 memories;
+that is informal, not a controlled sensitivity/scan-time comparison. Weak/fading FM and CTCSS/DCS
+acquisition still need hardware validation, as does NRFB reception.
+
+Full `make check` passed on Linux. The earlier native macOS run stopped at Clang's ELF section
+error in `appdata.c`. No update/core, storage layout, channel ABI or font asset changes.
 
 ## Tones while transmitting (issue 96)
 
