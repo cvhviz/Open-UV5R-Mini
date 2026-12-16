@@ -2,10 +2,13 @@
 // the radio, at most 60 characters (the radio shows 21 a row). Newest first. at: UTC, when it was written; it counts as
 // new for a radio whose build is older than that and a version that is newer. The apps' own are in appinfo.js (news).
 export const SYSTEM_NEWS = [
+  { at: '2026-12-16T23:00:00Z', text: 'Scan: the whole range in VFO; UP/DOWN leave a stop' },
   { at: '2026-12-16T16:00:00Z', text: 'Menu: eight rows of settings; the first page and APPS are lists of nine, versions at the right' },
   { at: '2026-12-16T15:00:00Z', text: 'PRIORITY channel, REPLY SIDE, END BEEP, TONE SEEN (SCAN)' },
   { at: '2026-12-16T14:00:00Z', text: 'Airband: STEP 8.33K, shown by channel names (118.010)' },
   { at: '2026-12-16T13:00:00Z', text: 'Transmitting: the signal bar shows your mic level' },
+  { at: '2026-12-16T12:00:00Z', text: 'Apps can dim the screen, flashlight and green LED' },
+  { at: '2026-12-16T11:00:00Z', text: 'Screen BRIGHTNESS setting' },
   { at: '2026-12-16T10:00:00Z', text: 'Battery percent learns its full voltage automatically' },
   { at: '2026-12-16T09:00:00Z', text: 'Fixed: squelch 0 on dual watch; squelch of channels' },
   { at: '2026-12-16T01:00:00Z', text: 'A build for V1.0 radios that came with V0.26' },
@@ -21,6 +24,7 @@ export const SYSTEM_NEWS = [
   { at: '2026-12-15T16:00:00Z', text: 'Top bar in color with the radio name. Both sides: selected side tinted, channel number in a tag, signal on the bottom line, ID and SKIP tags' },
   { at: '2026-12-15T16:00:00Z', text: 'Receive only: a red TX tag instead of the crossed-out TX' },
   { at: '2026-12-14T12:00:00Z', text: 'ABOUT shows the NRFB stock base' },
+  { at: '2026-12-14T03:33:39Z', text: 'Scan: show list progress and your chosen channel display' },
   { at: '2026-12-13T08:30:00Z', text: 'AM (airband) audio fixed' },
   { at: '2026-12-13T07:30:00Z', text: 'Brighter gray for the side not in use' },
   { at: '2026-12-13T06:40:00Z', text: 'Timed scan skips; TEMP SKIP in BUTTON MAP' },
