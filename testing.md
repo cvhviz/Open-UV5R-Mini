@@ -792,3 +792,12 @@ transmitter. Try with a second radio listening. Emulator: `node tests/tone_emu.m
 - [ ] No "SAVED" after key presses (settings still kept after a restart); a failed save still shows SAVE FAIL
 - [ ] The bottom line shows the other side in gray ("B CH-003 PMR3"); the TX timer, DTMF and notices still take its place
 - [ ] Frequency entry, A/B and a name in an installed font look right; nothing is left behind when the view changes
+
+## 8.33 kHz airband step
+
+PC tests (`tests/radio_host.py`) and the screen preview only; not yet on a radio.
+
+- [ ] VFO on 118.000 in AM, MENU -> STEP shows 8.33K as its first choice there (2.50K elsewhere); with it, UP goes 118.005, 118.010, 118.015, 118.030 and DOWN back, with the RX row and the bottom line showing the same names
+- [ ] Typing 1 1 8 0 1 0 tunes 118.010 and a known 8.33 kHz ATC frequency is heard as well as on another airband radio
+- [ ] A VFO scan on 118-137 MHz with step 8.33K stops on an active 8.33 kHz channel and shows its name
+- [ ] A channel saved on 8.33K keeps the step after a restart; stock and CHIRP see step 2.5 kHz there (as stock wrote on airband)

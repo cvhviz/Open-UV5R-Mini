@@ -950,6 +950,31 @@ int main(void)
 		CHECK(af == BK4819_AF_BB2 && regs[0x3D] == 0 && (regs[0x73] & 0x10u) && regs[0x43] == 0x3658, "USB set up");
 		CHECK(regs[0x73] == 0x4692, "USB: only REG_73 bit 4 changes (%04X)", regs[0x73]);
 		CHECK(RADIO_Step() == 50u, "USB step 500 Hz");
+		{
+			/* 8.33 kHz airband: step 0 on 118-137 MHz, three channels in each 25 kHz, shown by their names */
+			Vfo_t keep = gVfo;
+			gVfo.step = 0;
+			gVfo.freq = 11800000u;
+			CHECK(!RADIO_Air833(&gVfo), "not in USB");
+			gVfo.mod = MOD_AM;
+			CHECK(RADIO_Air833(&gVfo) && RADIO_Step() == 833u, "8.33 on airband with step 0");
+			CHECK(RADIO_NextFreq(11800000u, 1) == 11800833u && RADIO_NextFreq(11800833u, 1) == 11801667u
+			      && RADIO_NextFreq(11801667u, 1) == 11802500u, "up through a 25 kHz block");
+			CHECK(RADIO_NextFreq(11802500u, -1) == 11801667u && RADIO_NextFreq(11800833u, -1) == 11800000u
+			      && RADIO_NextFreq(11800100u, -1) == 11800000u, "down, and down from between channels");
+			CHECK(RADIO_Air833Name(11800000u) == 11800500u && RADIO_Air833Name(11800833u) == 11801000u
+			      && RADIO_Air833Name(11801667u) == 11801500u && RADIO_Air833Name(11802500u) == 11803000u
+			      && RADIO_Air833Name(11802400u) == 11803000u, "names .005 .010 .015 .030, the nearest channel");
+			CHECK(RADIO_Air833Freq(11801000u) == 11800833u && RADIO_Air833Freq(11803500u) == 11803333u
+			      && RADIO_Air833Freq(11802500u) == 11802500u && RADIO_Air833Freq(14652000u) == 14652000u,
+			      "a typed name tunes its channel; other frequencies as typed");
+			gVfo.freq = 11795000u;
+			CHECK(!RADIO_Air833(&gVfo) && RADIO_NextFreq(11795000u, 1) == 11795250u, "below 118 MHz: 2.5 kHz");
+			gVfo.freq = 13697500u;
+			gVfo.step = 4;
+			CHECK(!RADIO_Air833(&gVfo) && RADIO_NextFreq(13697500u, 1) == 13698750u, "another step: as before");
+			gVfo = keep;
+		}
 		CHECK(RADIO_TxRefusal() && !RADIO_StartTx(), "no transmit in USB");
 		RADIO_Apply();
 		RADIO_ProbeBegin();

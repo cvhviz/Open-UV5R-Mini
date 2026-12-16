@@ -62,7 +62,16 @@ bool         RADIO_CwKey(bool tone, uint16_t level, uint16_t *raw);   /* CW keye
 RadioState_t RADIO_State(void);
 uint16_t     RADIO_Rssi(void);             /* last raw RSSI (dBm = raw / 2 - 160) */
 bool         RADIO_IsAm(void);
-uint16_t     RADIO_Step(void);              /* gVfo's tuning step, 10 Hz units: a 25th of its step in USB */
+uint16_t     RADIO_Step(void);              /* gVfo's tuning step, 10 Hz units: a 25th of its step in USB; 833 on 8.33 kHz */
+/* 8.33 kHz airband channels (ICAO): step 0 (2.5 kHz) on 118-137 MHz, not USB, tunes three channels in each 25 kHz,
+ * at +0, +8.333 and +16.667 kHz, as stock moved on airband (store/settings.h byte 19). Shown by their names:
+ * 118.005, 118.010, 118.015, 118.030 ... (RADIO_Air833Name); typed names tune the channel (RADIO_Air833Freq). */
+#define AIR833_LO 11800000u
+#define AIR833_HI 13700000u
+bool         RADIO_Air833(const Vfo_t *v);
+uint32_t     RADIO_Air833Name(uint32_t f);  /* the channel's name as a frequency, 10 Hz units (118.010 = 11801000) */
+uint32_t     RADIO_Air833Freq(uint32_t name);   /* a name typed (.005/.010/.015 in a 25 kHz) to the channel; else as is */
+uint32_t     RADIO_NextFreq(uint32_t f, int dir);   /* the next frequency on gVfo's step up (dir > 0) or down */
 extern bool  gRadioAmFix;                   /* AM FIX: the gain held where the AM demodulator isn't overloaded (app.c) */
 extern uint8_t gRadioMicTrim;                /* MIC GAIN: 0..30, 15 = as calibrated; each notch moves the chip's gain one step, 0.5 dB (radio.c) */
 bool         RADIO_TxAllowed(void);

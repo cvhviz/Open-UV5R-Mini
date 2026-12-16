@@ -26,7 +26,7 @@ What a channel keeps. SAVE CH writes the current VFO settings into the memory ch
 | TX POWER | HIGH, LOW, OFF | The radio's calibration holds the levels for each band |
 | BANDWIDTH | WIDE, NARROW, BROADCAST | BROADCAST appears between 64 and 108 MHz only |
 | MODULATION | AUTO, FM, AM, USB, and modes from apps | AUTO is AM on airband and FM everywhere else. USB is receive only |
-| STEP | 2.5 to 100 kHz | In USB the steps are a 25th of that, 0.1 to 4 kHz |
+| STEP | 2.5 to 100 kHz | In USB the steps are a 25th of that, 0.1 to 4 kHz. On airband (118-137 MHz) the first choice is 8.33K: three channels in each 25 kHz, shown by their names (118.005, 118.010, 118.015, 118.030 ...); typing a name tunes that channel |
 | SQUELCH | 0 to 9 | Each side has its own, kept with that side |
 | SCAN ADD | on, off | Marks the channel for the channel scan |
 | SAVE CH | | Writes the VFO's settings to the channel |
