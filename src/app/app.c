@@ -384,6 +384,13 @@ static void mode_load(void)
 	}
 }
 
+/* PRIORITY CH, REPLY SIDE, END BEEP (2026-12-16; MENU -> SCAN), kept in FEAT_REC with TONE SEEN (radio.h) */
+static int16_t  s_prio = -1;             /* PRIORITY CH: the channel (0-based) listened to now and then; -1 OFF */
+static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UNTIL KEY */
+static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
+static bool     s_prio_on, s_prio_held;  /* tuned to the priority channel for a look; and it opened */
+static Vfo_t    s_prio_keep;             /* the active side's own VFO while the priority channel is tuned */
+static char     s_prio_name[13];
 static bool     s_peek;                  /* dual watch: tuned to the other side for a moment */
 static bool     s_peek_held;             /* ... and it opened */
 static bool     s_dw_runs;               /* dual watch is on and really watching both sides now */
@@ -691,7 +698,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 
 	u->air833 = RADIO_Air833(vf);        /* 8.33 kHz airband: the channel's name, "118.010" */
 	u->freq = u->air833 ? RADIO_Air833Name(vf->freq) : vf->freq;
-	u->label[0] = u->big[0] = u->sub[0] = 0;
+	u->label[0] = u->big[0] = u->sub[0] = u->heard[0] = 0;
 	u->num = mr && ch >= 0 ? (uint16_t)(ch + 1) : 0u;
 	if (mr && ch >= 0) {
 		char *p = u->label;
@@ -939,12 +946,18 @@ static void main_view(UiMain_t *v)
 	char b[12];
 
 	/* while dual watch looks at the other side, gVfo is that side's; the active side is in s_side[] */
-	side_view(&v->side[s_active], s_active, s_peek ? &s_side[s_active].vfo : &gVfo, s_mr, s_ch, s_ch_name);
+	if (s_prio_held)                     /* the priority channel heard: shown on the active side while it lasts */
+		side_view(&v->side[s_active], s_active, &gVfo, true, s_prio, s_prio_name);
+	else
+		side_view(&v->side[s_active], s_active, s_peek ? &s_side[s_active].vfo : s_prio_on ? &s_prio_keep : &gVfo, s_mr,
+		          s_ch, s_ch_name);
 	side_view(&v->side[other], other, &o->vfo, o->mr, o->ch, o->name);
 	v->active = s_active;
-	if (!s_peek || s_peek_held) {
+	if ((!s_peek || s_peek_held) && (!s_prio_on || s_prio_held)) {   /* a look that heard nothing is not shown */
 		UiSide_t *u = &v->side[tuned];
 		u->state = st == RADIO_TX ? UI_STATE_TX : st == RADIO_RX_OPEN ? UI_STATE_RX : UI_STATE_IDLE;
+		if (RADIO_ToneSeen())            /* no receive tone set: the one heard on the signal */
+			TONE_Format(u->heard, RADIO_ToneSeen());
 		u->meter = st == RADIO_TX ? UI_METER_BARS : meter_bars();
 		/* sending: the microphone's level in the signal bar (MIC METER) */
 		u->mic = st == RADIO_TX && s_mic_on ? (uint8_t)(1u + (s_mic > UI_MIC_FULL ? UI_MIC_FULL : s_mic)) : 0u;
@@ -999,8 +1012,9 @@ static void main_view(UiMain_t *v)
 		UiSide_t *u = &v->side[i];
 		const Side_t *sd = &s_side[i];
 		bool live = i == s_active && !s_peek;   /* the active side's live settings are in gVfo, s_mr, s_ch */
-		bool mr = live ? s_mr : sd->mr;
-		int ch = live ? s_ch : sd->ch;
+		bool held = live && s_prio_held;   /* the priority channel shown there */
+		bool mr = held || (live ? s_mr : sd->mr);
+		int ch = held ? s_prio : live ? s_ch : sd->ch;
 		Channel_t c;
 		if (mr && ch >= 0) {
 			if (skip_ch[i] != ch || gAppsUptimeMs - skip_at[i] >= 1000u) {
@@ -1010,7 +1024,8 @@ static void main_view(UiMain_t *v)
 			}
 			u->scan_skip = skip[i];
 		}
-		u->ptt_id = !u->rx_only && !u->wfm && ptt_id_bits(live ? &gVfo : &sd->vfo, mr) != 0;
+		u->ptt_id = !u->rx_only && !u->wfm
+		            && ptt_id_bits(live ? (s_prio_on && !s_prio_held ? &s_prio_keep : &gVfo) : &sd->vfo, mr) != 0;
 	}
 
 	v->entry[0] = 0;
@@ -1094,7 +1109,11 @@ static void main_view(UiMain_t *v)
 		uint32_t t = s_trx_ms / 1000u;
 		bool sig = RADIO_State() == RADIO_RX_OPEN && v->side[tuned].dbm;
 		char *p = v->bottom;
-		if (sig && !v->single)
+		if (sig && s_prio_held && !v->single)   /* the priority channel: P */
+			*p++ = 'P';
+		else if (sig && s_prio_held) {
+			*p++ = 'P'; *p++ = 'R'; *p++ = 'I';
+		} else if (sig && !v->single)
 			*p++ = tuned ? 'B' : 'A';
 		else {
 			*p++ = RADIO_State() == RADIO_TX ? 'T' : 'R';
@@ -1253,6 +1272,7 @@ static const char *const L_ONOFF[] = { "OFF", "ON" };
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
 static const char *const L_WATCH[] = { "SINGLE VFO", "SINGLE WATCH", "DUAL WATCH" };
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
+static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
 /* stock's 0-4, then ours: 30 s to 5 min. CHIRP lists only stock's and shows a longer one as Always On (it writes the
  * byte back only when it is changed there) */
 static const char *const L_BACKLIGHT[] = { "ALWAYS", "5S", "10S", "15S", "20S", "30S", "1M", "2M", "5M" };
@@ -1339,6 +1359,9 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("MIC METER",  &s_mic_on,          2, L_ONOFF),           /* row 32: the microphone's level in the signal bar while transmitting */
 	CHOICES("AWAKE LED",  &s_awake_led,       2, L_ONOFF),           /* row 33: the green LED blinks every 5 s while the radio is awake */
 	CHOICES("SKIP TIME",  &s_skip_time,       4, L_SKIP_TIME),       /* row 34: applies to newly skipped entries */
+	CHOICES("REPLY SIDE", &s_reply,           4, L_REPLY),           /* row 35: PTT-A sends where the last signal was heard */
+	CHOICES("END BEEP",   &s_end_beep,        2, L_ONOFF),           /* row 36: a beep here when a signal heard ends */
+	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1363,7 +1386,8 @@ static const SetItem_t SET_ITEMS[] = {
 #endif
 #define M_BTNMAP   (M_TASKS + 1)         /* the BUTTON MAP page */
 #define M_ABOUT    (M_BTNMAP + 1)
-#define M_NORMAL   (M_ABOUT + 1)         /* the normal menu: items 1..M_NORMAL */
+#define M_PRIO     (M_ABOUT + 1)         /* PRIORITY CH: OFF or a channel (s_prio) */
+#define M_NORMAL   (M_PRIO + 1)          /* the normal menu: items 1..M_NORMAL */
 /* Hidden items, after the normal ones: shown only when the radio was switched on with = held (the update mode's key
  * without PTT-A), which opens the menu at the first of them. They go again when the menu is left. */
 #define M_REGION   M_NORMAL
@@ -1381,7 +1405,8 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 #define BT_ROW (MON_ENABLE && BT_LE_ENABLE)  /* BLUETOOTH ON/OFF, before the Bluetooth apps */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
                                   M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
-static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_SCANLO, M_SCANHI, M_TSCAN, M_TSCANSAVE, M_ZONE, SI(34) };
+static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_SCANLO, M_SCANHI, M_TSCAN, M_TSCANSAVE, M_ZONE, SI(34),
+                                    M_PRIO, SI(35), SI(36), SI(37) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
 static const uint8_t SEC_SYS[] = { M_VOL, SI(31), SI(1), SI(0), SI(15), SI(16), M_BATT, M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
                                    SI(14), M_NAME, M_BTNMAP, M_TASKS,
@@ -1494,6 +1519,7 @@ static const char *menu_name(int i)
 	case M_TXLOCK:  return "TX LOCK";
 	case M_PCINST:  return "PC INSTALL";
 	case M_BATRST:  return "BATT RESET";
+	case M_PRIO:    return "PRIORITY";
 	default:        return "";
 	}
 }
@@ -1837,6 +1863,22 @@ static const char *menu_value(int i, char *b)
 	case M_SLEEPNOW: case M_BTNMAP: return "PRESS MENU";
 	case M_NAME:
 		return s_menu_edit ? s_name_buf : gRadioName;
+	case M_PRIO: {                       /* "OFF", or the channel's number and name: "005 TOWER" */
+		Channel_t c;
+		char t[8], *q = b;
+		const char *d;
+		if (s_prio < 0)
+			return "OFF";
+		d = UI_FormatDec(t, (uint32_t)s_prio + 1u, 3);
+		while (*d)
+			*q++ = *d++;
+		*q = 0;
+		if (CHANNEL_Load((uint16_t)s_prio, &c) && c.name[0]) {
+			*q++ = ' ';
+			copy_text(q, c.name, 9);
+		}
+		return b;
+	}
 	case M_ZONE:
 		if (!s_zones)
 			return "NO ZONES";
@@ -1993,6 +2035,18 @@ static void menu_change(int i, int dir)
 		return;
 	}
 	switch (i) {
+	case M_PRIO: {                       /* the next filled channel, then OFF */
+		int n;
+		if (!s_xf_ok) {
+			RADIO_Beep(400, 120);
+			return;
+		}
+		n = dir < 0 ? (s_prio < 0 ? CHANNEL_Next(0, -1) : s_prio == CHANNEL_Next(-1, +1) ? -1 : CHANNEL_Next(s_prio, -1))
+		    : (s_prio < 0 ? CHANNEL_Next(-1, +1) : CHANNEL_Next(s_prio, +1) <= s_prio ? -1 : CHANNEL_Next(s_prio, +1));
+		dw_end();                        /* a look at the old one ends */
+		s_prio = (int16_t)n;
+		break;
+	}
 	case M_ZONE: {                       /* the next zone that has a channel, and all of them */
 		unsigned z = zone_of(s_active);
 		if (!s_zones || !s_mr) {
@@ -2313,6 +2367,26 @@ static void freq_step(int dir)
 	RADIO_Apply();
 }
 
+/* A channel's settings into v; own gives the step and squelch of a channel without its own */
+static void channel_vfo(Vfo_t *v, const Channel_t *ch, const Vfo_t *own)
+{
+	uint8_t step = ch->has_ext && ch->step < RADIO_StepCount ? ch->step : own->step;
+	uint8_t sq = ch->has_ext && ch->squelch <= 9u ? ch->squelch : own->squelch;
+
+	v->freq = ch->rx;
+	v->tx_freq = ch->tx;
+	v->rx_only = ch->tx == 0;
+	v->rx_tone = ch->rx_tone;
+	v->tx_tone = ch->tx_tone;
+	v->power = ch->low_power ? POWER_LOW : POWER_HIGH;
+	v->ptt_id = ch->ptt_id;
+	v->narrow = ch->narrow;
+	v->wfm = false;
+	v->mod = ch->has_ext ? (Modulation_t)ch->mod : MOD_AUTO;   /* the memory's, not the side's (Sean) */
+	v->step = step;
+	v->squelch = sq;
+}
+
 /* Show channel slot n (0-based): its frequencies, tones, power and width go into the VFO. */
 /* channel n into gVfo, the receiver not tuned yet */
 static bool channel_set(int n)
@@ -2326,21 +2400,9 @@ static bool channel_set(int n)
 	s_ch = n;
 	for (int i = 0; i < 13; i++)
 		s_ch_name[i] = ch.name[i];
-	gVfo.freq = ch.rx;
-	gVfo.tx_freq = ch.tx;
-	gVfo.rx_only = ch.tx == 0;
-	gVfo.rx_tone = ch.rx_tone;
-	gVfo.tx_tone = ch.tx_tone;
-	gVfo.power = ch.low_power ? POWER_LOW : POWER_HIGH;
-	gVfo.ptt_id = ch.ptt_id;
-	gVfo.narrow = ch.narrow;
-	gVfo.wfm = false;
-	gVfo.mod = ch.has_ext ? (Modulation_t)ch.mod : MOD_AUTO;   /* the memory's, not the side's (Sean) */
 	s_mode[s_active] = (uint16_t)(ch.mode | (ch.mode ? ch.mode_idx : 0u) << 8);
 	/* A channel without its own (from CHIRP, the CPS or stock) takes the side's VFO's, not the last channel's */
-	const Vfo_t *own = s_vfo_kept[s_active] ? &s_vfo_keep[s_active] : &gVfo;
-	gVfo.step = ch.has_ext && ch.step < RADIO_StepCount ? ch.step : own->step;
-	gVfo.squelch = ch.has_ext && ch.squelch <= 9u ? ch.squelch : own->squelch;
+	channel_vfo(&gVfo, &ch, s_vfo_kept[s_active] ? &s_vfo_keep[s_active] : &gVfo);
 	return true;
 }
 
@@ -4527,8 +4589,11 @@ static void dw_begin(void)
 	s_peek_held = false;
 }
 
+static void prio_end(void);
+
 static void dw_end(void)
 {
+	prio_end();                          /* every caller wants the active side's own VFO in gVfo */
 	if (!s_peek)
 		return;
 	s_peek = s_peek_held = false;
@@ -4556,6 +4621,149 @@ static void dw_tick(bool busy)
 	}
 }
 
+/* ---- PRIORITY CH: with nothing heard, the priority channel is listened to for 200 ms each second (each 3 s while a
+ * signal is heard where the radio is), the first 40 ms not believed (dual watch's settling). A carrier there holds it,
+ * shown on the active side, until it has been gone for 2 s; PTT-A meanwhile sends on it. Not while the side is on that
+ * channel, dual watch looks at the other side, a scan or a key entry runs, or off the main screen. */
+#define PRIO_IDLE_MS 1000u
+#define PRIO_BUSY_MS 3000u
+#define PRIO_SETTLE  40u
+#define PRIO_LOOK_MS 200u
+#define PRIO_HANG_MS 2000u
+static uint16_t s_prio_ms, s_prio_gone;
+
+static void prio_end(void)
+{
+	if (!s_prio_on)
+		return;
+	s_prio_on = s_prio_held = false;
+	s_prio_ms = 0;
+	gVfo = s_prio_keep;
+	RADIO_Apply();
+}
+
+static bool prio_begin(void)
+{
+	Channel_t ch;
+	Vfo_t v;
+
+	if (!s_xf_ok || !CHANNEL_Load((uint16_t)s_prio, &ch) || (ch.has_ext && ch.mode))   /* an app's mode: not here */
+		return false;
+	v = gVfo;
+	channel_vfo(&v, &ch, &gVfo);
+	if (bc_mode(&v))
+		return false;
+	s_prio_keep = gVfo;
+	gVfo = v;
+	for (int i = 0; i < 13; i++)
+		s_prio_name[i] = ch.name[i];
+	RADIO_Apply();
+	s_prio_on = true;
+	s_prio_held = false;
+	s_prio_ms = 0;
+	return true;
+}
+
+static void light_wake(void);
+
+static void prio_tick(bool busy)
+{
+	if (s_prio_held && (RADIO_State() == RADIO_TX || s_tail_ms || s_eot || s_ptt_down)) {
+		s_prio_gone = 0;                 /* sending on it: the hang starts when that ends */
+		return;
+	}
+	if (s_prio < 0 || busy || s_peek || (!s_prio_on && s_mr && s_ch == s_prio)) {
+		prio_end();
+		s_prio_ms = 0;
+		return;
+	}
+	s_prio_ms = (uint16_t)(s_prio_ms < 60000u ? s_prio_ms + APP_TICK_MS : s_prio_ms);
+	if (!s_prio_on) {
+		if (s_prio_ms >= (RADIO_State() == RADIO_RX_OPEN ? PRIO_BUSY_MS : PRIO_IDLE_MS) && !prio_begin())
+			s_prio_ms = 0;
+		return;
+	}
+	if (!s_prio_held) {
+		if (s_prio_ms >= PRIO_SETTLE && RADIO_Carrier()) {
+			s_prio_held = true;
+			s_prio_gone = 0;
+			light_wake();
+		} else if (s_prio_ms >= PRIO_LOOK_MS)
+			prio_end();
+		return;
+	}
+	if (RADIO_Carrier())
+		s_prio_gone = 0;
+	else if ((s_prio_gone = (uint16_t)(s_prio_gone + APP_TICK_MS)) >= PRIO_HANG_MS)
+		prio_end();
+}
+
+/* ---- REPLY SIDE: after a signal heard on a side ends, PTT-A sends on that side for 5 s, 10 s or until a key (PTT-B
+ * stays B's). END BEEP: a short beep here when a signal of at least half a second ends (not while scanning). */
+static uint8_t  s_reply_side;
+static uint32_t s_reply_ms;              /* left of the reply time; 0 none */
+
+static void rx_end_tick(void)
+{
+	static bool     open;
+	static uint8_t  side;
+	static uint16_t open_ms;
+	bool now = RADIO_State() == RADIO_RX_OPEN && !RADIO_MonitorOn() && !s_prio_on && !bc_mode(&gVfo);
+
+	if (now) {
+		side = (uint8_t)(s_active ^ (s_peek ? 1u : 0u));
+		open_ms = (uint16_t)(open_ms < 60000u ? open_ms + APP_TICK_MS : open_ms);
+		open = gVfo.squelch != 0;        /* squelch 0 is open on noise: no end to mark */
+		return;
+	}
+	if (open && RADIO_State() != RADIO_TX) {
+		if (s_reply) {
+			s_reply_side = side;
+			s_reply_ms = s_reply == 1u ? 5000u : s_reply == 2u ? 10000u : 0xFFFFFFFFu;
+		}
+		if (s_end_beep && open_ms >= 500u && !SCAN_Active() && s_screen == SCREEN_MAIN)
+			RADIO_Beep(880, 60);
+	}
+	open = false;
+	open_ms = 0;
+	if (s_reply_ms && s_reply_ms != 0xFFFFFFFFu)
+		s_reply_ms = s_reply_ms > APP_TICK_MS ? s_reply_ms - APP_TICK_MS : 0u;
+}
+
+/* FEAT_REC, 32 bytes at 0xA940 after BATT_REC: 'F', PRIORITY CH (2 bytes, little-endian, FFFF OFF), REPLY SIDE,
+ * END BEEP, TONE SEEN off, then 0x5A ^ bytes 1-5. Anything else: the defaults (OFF, OFF, OFF, TONE SEEN on). */
+#define FEAT_REC (MODE_REC + 64u)
+
+static void feat_load(void)
+{
+	uint8_t r[7];
+
+	EXTFLASH_Read(FEAT_REC, r, sizeof r);
+	if (r[0] != 'F' || r[6] != (uint8_t)(0x5Au ^ r[1] ^ r[2] ^ r[3] ^ r[4] ^ r[5]))
+		return;
+	uint16_t p = (uint16_t)(r[1] | r[2] << 8);
+	s_prio = p < CHANNEL_COUNT ? (int16_t)p : -1;
+	s_reply = r[3] <= 3u ? r[3] : 0u;
+	s_end_beep = r[4] & 1u;
+	gRadioToneLook = (uint8_t)!(r[5] & 1u);
+}
+
+static void feat_save(void)
+{
+#if SETTINGS_ENABLE_SAVE
+	uint16_t p = s_prio < 0 ? 0xFFFFu : (uint16_t)s_prio;
+	uint8_t r[CHANNEL_SIZE] = { 'F', (uint8_t)p, (uint8_t)(p >> 8), s_reply, s_end_beep, (uint8_t)!gRadioToneLook }, was[7];
+	bool same = true;
+
+	r[6] = (uint8_t)(0x5Au ^ r[1] ^ r[2] ^ r[3] ^ r[4] ^ r[5]);
+	EXTFLASH_Read(FEAT_REC, was, sizeof was);
+	for (unsigned i = 0; i < sizeof was; i++)
+		same = same && was[i] == r[i];
+	if (gAppsFlashOk && !same)
+		(void)STORE_Put(FEAT_REC, r);
+#endif
+}
+
 #if SETTINGS_ENABLE_SAVE
 /* ------------------------------------------------------------------------------------------- saving
  * Only with SETTINGS_ENABLE_SAVE (store/settings.h). As soon as a change is done (the key let go, nothing typed half
@@ -4568,6 +4776,7 @@ static void save_now(void)
 {
 	s_save_due = false;
 	mode_save();                         /* BUTTON MAP's whole bytes (and the modes) in MODE_REC */
+	feat_save();                         /* PRIORITY CH, REPLY SIDE, END BEEP, TONE SEEN */
 	side_save();
 	gStock.ext[EXT_MAGIC] = EXT_MAGIC_VALUE;
 	gStock.ext[EXT_VOLUME] = gVfo.volume;
@@ -4701,6 +4910,7 @@ void APP_Init(void)
 	if (gAppsFlashOk) {
 		mode_load();
 		batcal_load();
+		feat_load();
 	}
 	if (s_xf_ok) {
 		uint8_t *cal = gScratch;         /* copied by CALIB_Set; nothing has the scratch RAM yet at power-on */
@@ -5835,8 +6045,11 @@ void APP_Tick(void)
 		}
 		go(SCREEN_MAIN);
 	}
+	/* PTT-A while the priority channel is heard (or in its hang): sent on it, the active side's own kept aside */
+	bool on_prio = ptt && s_prio_held && ptt_a && !s_ptt_here && !s_ptt_call;
 	if (ptt) {
-		dw_end();
+		if (!on_prio)
+			dw_end();
 		tscan_stop();
 	}
 	if (ptt && !s_ptt_down && (s_tail_ms || s_eot)) {   /* pressed again during the tail: start over */
@@ -5850,7 +6063,9 @@ void APP_Tick(void)
 		 * swapped in for the transmission and swapped back when it ends (s_tx_swapped). Only A/B changes the
 		 * selected side (Sean, 2026-11-24: PTT-B used to make B the selected side, and PTT-A sent on B then). */
 		uint8_t want = s_ptt_here ? s_active : ptt_a ? 0u : 1u;
-		if (s_active != want) {
+		if (ptt_a && !s_ptt_here && s_reply_ms && !on_prio)   /* REPLY SIDE: where the last signal was heard */
+			want = s_reply_side;
+		if (s_active != want && !on_prio) {
 			side_switch();
 			s_tx_swapped = !s_tx_swapped;
 		}
@@ -5983,12 +6198,20 @@ void APP_Tick(void)
 	/* shown on the main screen: paused by a key entry, a scan, a signal, the 2 s after one... (battery save looks at both
 	 * sides in turn by itself) */
 		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]
-	            || RADIO_State() == RADIO_TX || s_tail_ms || s_peek_held || DW_Waiting() || (!s_peek && RADIO_Carrier())
+	            || RADIO_State() == RADIO_TX || s_tail_ms || s_peek_held || s_prio_on || DW_Waiting() || (!s_peek && RADIO_Carrier())
 	            || sq_open || cw_shown() || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
 	if (!s_duty_on && !RADIO_OverlayOn()) /* not while broadcast FM or the APP_RF overlay owns receive */
 		dw_tick(ptt || RADIO_MonitorOn() || sq_open || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]   /* a mode keeps its side */
 		        || !(s_screen == SCREEN_MAIN || (s_screen == SCREEN_APP && dw_in_app()))
+		        || s_prio_on                 /* the priority channel is tuned: its look or its signal first */
 		        || RADIO_State() == RADIO_TX || (s_screen == SCREEN_MAIN && cw_shown()) || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
+	{
+		const Vfo_t *own = s_prio_on ? &s_prio_keep : &gVfo;   /* the active side's own, while the priority is tuned */
+		prio_tick(ptt || RADIO_MonitorOn() || !own->squelch || s_tscan || SCAN_Active() || SCAN_Holding() || s_entry_len
+		          || s_mode[s_active] || s_screen != SCREEN_MAIN || RADIO_State() == RADIO_TX || s_tail_ms || s_eot
+		          || s_tx_swapped || cw_shown() || s_duty_on || RADIO_OverlayOn() || bc_mode(own));
+	}
+	rx_end_tick();
 	if (RADIO_State() == RADIO_RX_OPEN)
 		light_wake();
 	else
@@ -6143,7 +6366,7 @@ void APP_Tick(void)
 		save_soon();
 	if (s_fm_wait && (s_fm_wait = s_fm_wait > APP_TICK_MS ? (uint16_t)(s_fm_wait - APP_TICK_MS) : 0) == 0)
 		save_soon();                     /* the FM station has settled */
-	save_tick(ptt || s_tx_swapped || s_peek || s_tscan || SCAN_Active() || s_entry_len);
+	save_tick(ptt || s_tx_swapped || s_peek || s_prio_on || s_tscan || SCAN_Active() || s_entry_len);
 #endif
 	if (s_note_ms)
 		s_note_ms = s_note_ms > APP_TICK_MS ? s_note_ms - APP_TICK_MS : 0;
@@ -6151,6 +6374,8 @@ void APP_Tick(void)
 		s_lamp_ms = 0;
 		IO_Lamp(!IO_LampIsOn());
 	}
+	if (k != KEY_INVALID)
+		s_reply_ms = 0;                  /* REPLY SIDE: a key ends it */
 	if (k != KEY_INVALID && (k != KEY_EQUALS || s_screen == SCREEN_APP) && !ptt && !s_tx_swapped) {
 		/* = is eq_tick's on the main screen; an app gets it as a key */
 		if (gStock.raw[SET_BEEP])
@@ -6314,7 +6539,7 @@ static bool is_setting(int id)           /* a menu row that is a value to change
 #if KEYTEST_ENABLE
 	case M_KEYTEST:
 #endif
-	case M_PCINST: case M_BATRST: case M_ZONE:   /* not over the link */
+	case M_PCINST: case M_BATRST: case M_ZONE: case M_PRIO:   /* not over the link */
 		return false;
 	case M_NAME:
 		return SETTINGS_ENABLE_SAVE && s_xf_ok;

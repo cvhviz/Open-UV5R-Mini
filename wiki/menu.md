@@ -51,6 +51,10 @@ main screen then shows the stations it hears.
 | TSCAN SAVE | RX+TX, RX, TX | Where the tone found goes |
 | ZONE | ALL, or a zone's name | UP, DOWN and the channel scan stay in the zone. Each side has its own |
 | SKIP TIME | SESSION, 5 MIN, 10 MIN, 15 MIN | Duration for new temporary skips; SESSION lasts until power-off or clearing skips |
+| PRIORITY | OFF, or a channel | The radio listens to this channel for a moment each second (each 3 s while it hears a signal elsewhere). A signal there is shown on the selected side until it has been gone for 2 s, and PTT-A sends on it meanwhile |
+| REPLY SIDE | OFF, 5S, 10S, UNTIL KEY | After a signal heard on a side ends, PTT-A sends on that side for this long (UNTIL KEY: until any key). PTT-B always sends on B |
+| END BEEP | OFF, ON | A short beep on this radio when a signal of at least half a second ends. Nothing is sent |
+| TONE SEEN | ON, OFF | With no RX tone set, the CTCSS or DCS of the signal heard is shown in green: in the RX row on one side, as a tag on two |
 
 Zones are groups of channels, set up in the web page's [CPS](computer.md). A channel typed by number still
 works from outside the zone. The line under the channel shows its number and the zone's name.

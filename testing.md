@@ -801,3 +801,16 @@ PC tests (`tests/radio_host.py`) and the screen preview only; not yet on a radio
 - [ ] Typing 1 1 8 0 1 0 tunes 118.010 and a known 8.33 kHz ATC frequency is heard as well as on another airband radio
 - [ ] A VFO scan on 118-137 MHz with step 8.33K stops on an active 8.33 kHz channel and shows its name
 - [ ] A channel saved on 8.33K keeps the step after a restart; stock and CHIRP see step 2.5 kHz there (as stock wrote on airband)
+
+## Priority channel, reply side, end beep, tone seen
+
+`tests/prio_emu.mjs` (priority and reply side in the emulator), `tests/radio_host.py` (tone seen) and the screen
+preview; not yet on a radio.
+
+- [ ] MENU -> SCAN -> PRIORITY on a channel, the radio on another: a signal on the priority channel is heard within about a second, shown on the selected side (its number and name), bottom line "P 0:05" ("PRI 0:05" on one side); two seconds after it ends the side is back as it was
+- [ ] While a signal is heard elsewhere, the priority channel is still checked every 3 s: say how the short gap in that audio sounds
+- [ ] PTT-A while the priority channel is shown sends on it; afterwards the radio stays there 2 s, then goes back
+- [ ] PRIORITY OFF: no more gaps; the setting is kept after a restart
+- [ ] REPLY SIDE 5S with dual watch: after a signal on B, PTT-A sends on B within 5 s, on A after; UNTIL KEY: on B until any key is pressed; PTT-B always on B
+- [ ] END BEEP ON: a short beep here when a signal ends (not for a burst under half a second, not while scanning); a second radio hears nothing of it
+- [ ] TONE SEEN: a repeater or radio sending CTCSS (and one sending DCS), received on a VFO with no RX tone: its tone shows in green in the RX row (one side) or as a green tag (two sides) within about half a second; it does not cut or pop the audio; a channel with an RX tone still opens on it as before

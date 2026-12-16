@@ -201,6 +201,24 @@ static int single_scenes(const char *dir)
 	snprintf(path, sizeof path, "%s/single_vfo.ppm", dir);
 	dump(path);
 
+	/* a tone heard on a VFO with none set: green, where the receive tone goes */
+	{
+		UiMain_t h = s;
+		h.side[0].state = UI_STATE_RX;
+		h.side[0].dbm = h.side[0].dbm_now = -85;
+		h.side[0].rx_tone[0] = h.side[0].tx_tone[0] = h.side[0].tone[0] = 0;
+		h.side[0].tone_kind = UI_TONE_NONE;
+		strcpy(h.side[0].heard, "100.0");
+		UI_MainDraw(&h, true);
+		snprintf(path, sizeof path, "%s/single_heard.ppm", dir);
+		dump(path);
+		h.single = false;
+		UI_MainDraw(&h, true);
+		snprintf(path, sizeof path, "%s/dual_heard.ppm", dir);
+		dump(path);
+		UI_MainDraw(&s, true);
+	}
+
 	/* 8.33 kHz airband: the channel's name, 118.010 (tuned to 118.00833) */
 	{
 		UiMain_t a = s;

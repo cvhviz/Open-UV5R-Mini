@@ -45,12 +45,12 @@ this radio (reason given). ROADMAP rows in brackets.
 
 | # | Feature | Status | Notes |
 | --- | --- | --- | --- |
-| 2.1 | Full Watch: VFO A, VFO B and two priority channels (`RxMode`) | partial | dual watch A/B, works on a radio [3.8]; priority channels todo |
-| 2.2 | Respond on the channel that opened, or always TX on the main VFO | todo | |
+| 2.1 | Full Watch: VFO A, VFO B and two priority channels (`RxMode`) | partial | dual watch A/B, works on a radio [3.8]; one priority channel (MENU → SCAN → PRIORITY), emulator-tested only |
+| 2.2 | Respond on the channel that opened, or always TX on the main VFO | partial | REPLY SIDE: PTT-A sends where the last signal was heard for 5 s, 10 s or until a key; emulator-tested only |
 | 2.3 | 24 named scan lists + ALL + MIX, chosen while scanning (`00`-`25`) | partial | one scan flag per channel (stock); lists need room in our channel bytes |
 | 2.4 | Long-press MENU while scanning excludes the channel; up to 64 frequency exclusions | have | scan stopped on a signal: `0` skips it (any channel, 16 frequencies), `1` takes all back; until power-off. PC-checked only |
 | 2.5 | Fast scan, about 150 frequencies per second | have | `ENABLE_FAST_SCAN`: about 4 ms a step until a level is heard; PC-checked only |
-| 2.6 | Scan display: progress, RSSI, CTCSS/DCS heard | partial | SCAN icon and frequency; the rest todo |
+| 2.6 | Scan display: progress, RSSI, CTCSS/DCS heard | partial | SCAN icon and frequency; the CTCSS/DCS heard (TONE SEEN) with no RX tone set, PC-tested only; progress todo |
 | 2.7 | Scan resume modes (`SetScn`, `ScnRev`) | have | TIME, CARRIER, SEARCH (stock setting) |
 | 2.8 | Scan state restored at start-up | todo | |
 | 2.9 | EXIT stops a scan and goes back to where it started; MENU keeps the last find | have | any key but EXIT and UP/DOWN keeps the find; PC-tested only |
