@@ -97,8 +97,7 @@ static uint8_t pill(uint8_t x, uint8_t y, const char *text, uint16_t fill)
 	return pill_on(x, y, text, fill, s_bg);
 }
 
-/* The top bar's color: the theme's bar half way to its accent, per channel of RGB565 (a clear blue on the
- * default theme), so it stands apart from the panels and follows a theme an app sets */
+/* Two colors mixed, per channel of RGB565: num/den of the way from b to a (the selected panel's tint) */
 static uint16_t mix(uint16_t b, uint16_t a, int num, int den)
 {
 	static const uint16_t MASK[3] = { 0xF800, 0x07E0, 0x001F };
@@ -115,7 +114,8 @@ static uint16_t mix(uint16_t b, uint16_t a, int num, int den)
  * theme role: the same on every theme) */
 #define COLOR_SCAN RGB565(190, 140, 255)
 
-static uint16_t bar_color(void) { return mix(COLOR_BAR, COLOR_ACCENT, 1, 2); }
+/* The top bar: the theme's bar color as it is (THEME sets it; 2026-12-16, a blue one is picked there, not mixed here) */
+static uint16_t bar_color(void) { return COLOR_BAR; }
 
 static void draw_battery(const UiMain_t *v)
 {
