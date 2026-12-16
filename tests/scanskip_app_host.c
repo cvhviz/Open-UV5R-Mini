@@ -25,6 +25,9 @@ static bool s_one, s_mr, gAppsFlashOk = true, s_wait_release;
 static int s_ch, s_screen;
 static char s_ch_name[17], message[32];
 static KEY_Code_t s_key_held = KEY_INVALID;
+static int16_t s_prio = -1;             /* PRIORITY, REPLY SIDE, END BEEP: kept in MODE_REC with the keys */
+static uint8_t s_reply, s_end_beep;
+uint8_t gRadioToneLook;                 /* TONE SEEN (radio.c) */
 static uint32_t now;
 static RadioState_t state = RADIO_RX;
 static unsigned writes, hops;
