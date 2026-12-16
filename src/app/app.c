@@ -673,13 +673,24 @@ static void since_text(UiSide_t *u, uint32_t freq, int ch)
 	*p = 0;
 }
 
+/* a VFO's frequency as text: an 8.33 kHz airband channel by its name ("118.010"); b holds 12 */
+static char *vfo_freq_text(char *b, const Vfo_t *vf)
+{
+	if (!RADIO_Air833(vf))
+		return UI_FormatFreq(b, vf->freq);
+	UI_FormatFreq(b, RADIO_Air833Name(vf->freq));
+	b[7] = 0;
+	return b;
+}
+
 static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, const char *name)
 {
 	char b[8], t[8];
 	ToneKind_t rk = TONE_Kind(vf->rx_tone), tk = TONE_Kind(vf->tx_tone);
 	uint8_t dm = gStock.raw[n ? SET_DISP_B : SET_DISP_A];   /* stock display mode: 0 name, 1 frequency, 2 number */
 
-	u->freq = vf->freq;
+	u->air833 = RADIO_Air833(vf);        /* 8.33 kHz airband: the channel's name, "118.010" */
+	u->freq = u->air833 ? RADIO_Air833Name(vf->freq) : vf->freq;
 	u->label[0] = u->big[0] = u->sub[0] = 0;
 	u->num = mr && ch >= 0 ? (uint16_t)(ch + 1) : 0u;
 	if (mr && ch >= 0) {
@@ -696,7 +707,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 		else if (dm == 0 && name[0]) {
 			/* the name is the big text, so the small line gives the number and frequency: "005 145.520" (MHz,
 			 * trailing zeros dropped down to 3 decimals; 12 characters at most) */
-			uint32_t f = vf->freq, frac = f % 100000u;
+			uint32_t f = u->freq, frac = f % 100000u;
 			char *q = u->label;
 			const char *d2 = UI_FormatDec(b, (uint32_t)ch + 1, 3);
 			int dec = 5;
@@ -773,12 +784,14 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	if (mr && ch >= 0 && dm == 0 && name[0] && !zone_of(n))
 		u->head[0] = 0;                  /* the name is large and the frequency has its own row */
 	u->tx_freq = vf->tx_freq ? vf->tx_freq : vf->freq;
+	if (u->air833)
+		u->tx_freq = RADIO_Air833Name(u->tx_freq);
 	u->rx_tone[0] = u->tx_tone[0] = 0;
 	if (rk != TONE_NONE)
 		TONE_Format(u->rx_tone, vf->rx_tone);
 	if (tk != TONE_NONE)
 		TONE_Format(u->tx_tone, vf->tx_tone);
-	u->step = (uint16_t)(RADIO_StepAt(vf->step) / (vf->mod == MOD_USB ? 25u : 1u));   /* as RADIO_Step tunes */
+	u->step = u->air833 ? 833u : (uint16_t)(RADIO_StepAt(vf->step) / (vf->mod == MOD_USB ? 25u : 1u));   /* as RADIO_Step tunes */
 	u->dbm = u->dbm_now = u->noise = 0;
 	u->fm_level = 0;
 	u->fm_on = false;
@@ -1144,9 +1157,9 @@ static void main_view(UiMain_t *v)
 			while (*d)
 				*p++ = *d++;
 			*p++ = ' ';
-			copy_text(p, o->name[0] ? o->name : UI_FormatFreq(b, o->vfo.freq), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
+			copy_text(p, o->name[0] ? o->name : vfo_freq_text(b, &o->vfo), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
 		} else
-			copy_text(p, UI_FormatFreq(b, o->vfo.freq), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
+			copy_text(p, vfo_freq_text(b, &o->vfo), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
 		v->bottom_color = COLOR_DIM;
 		/* and the noise floor of the side shown at the right, where it fits ("B CH-003 PMR3 -121DBM"): the bar
 		 * above has no number */
@@ -1997,8 +2010,7 @@ static void menu_change(int i, int dir)
 		s_name_cur = (int8_t)(s_name_te.len < 12 ? s_name_te.len : 11);
 		return;
 	case M_FREQ: {                       /* one step, on the step grid */
-		uint32_t st = RADIO_Step(), f = gVfo.freq - gVfo.freq % st;
-		f = dir > 0 ? f + st : f - st;
+		uint32_t f = RADIO_NextFreq(gVfo.freq, dir);
 		s_freq_n = 0;
 		if (f >= FREQ_MIN && f <= FREQ_MAX)
 			vfo_retune(f);
@@ -2289,13 +2301,8 @@ static void go(Screen_t s)
 
 static void freq_step(int dir)
 {
-	uint32_t st = RADIO_Step();
-	uint32_t f = gVfo.freq - gVfo.freq % st;
+	uint32_t f = RADIO_NextFreq(gVfo.freq, dir);   /* 8.33 kHz on airband with step 0 */
 
-	if (dir > 0)
-		f += st;
-	else if (f == gVfo.freq)
-		f -= st;
 	if (f > FREQ_GAP_LO && f < FREQ_GAP_HI)
 		f = dir > 0 ? FREQ_GAP_HI : FREQ_GAP_LO;
 	if (f < FREQ_MIN || f > FREQ_MAX) {
@@ -2423,6 +2430,8 @@ static void entry_finish(void)
 		changed();
 		return;
 	}
+	if (!gVfo.step && gVfo.mod != MOD_USB)   /* 8.33 kHz: a channel's name (118.010) tunes the channel */
+		f = RADIO_Air833Freq(f);
 	vfo_retune(f);
 	RADIO_Apply();
 	changed();
@@ -2595,13 +2604,14 @@ static bool scan_next(void)
 		return false;
 	}
 	uint32_t lo, hi, st = RADIO_Steps[gVfo.step], f;
+	bool air = RADIO_Air833(&gVfo);      /* 8.33 kHz airband: three channels in each 25 kHz */
 	scan_range(&lo, &hi);
 	f = gVfo.freq - gVfo.freq % st;
-	f = SCAN_Dir() > 0 ? f + st : f - st;
+	f = air ? RADIO_NextFreq(gVfo.freq, SCAN_Dir()) : SCAN_Dir() > 0 ? f + st : f - st;
 	if (f < lo || f > hi || gVfo.freq < lo || gVfo.freq > hi)
 		f = SCAN_Dir() > 0 ? lo : hi;
 	for (unsigned i = 0; i < SKIP_F && skipped(f); i++) {
-		f = SCAN_Dir() > 0 ? f + st : f - st;
+		f = air ? RADIO_NextFreq(f, SCAN_Dir()) : SCAN_Dir() > 0 ? f + st : f - st;
 		if (f < lo || f > hi)
 			f = SCAN_Dir() > 0 ? lo : hi;
 	}
@@ -6469,7 +6479,10 @@ const char *SETLIST_Option(int id, int k, char b[24])
 	case M_MEM:      return L_MEM[k];
 	case M_SCANMODE: return L_SCANMODE[k];
 	case M_TSCANSAVE: return L_TSAVE[k];
-	case M_STEP:     return fmt_step(b, (uint16_t)(RADIO_Steps[k] / (gVfo.mod == MOD_USB ? 25u : 1u)));
+	case M_STEP:                         /* 2.5 kHz is 8.33 kHz on airband (radio.h RADIO_Air833) */
+		if (!k && gVfo.mod != MOD_USB && gVfo.freq >= AIR833_LO && gVfo.freq < AIR833_HI)
+			return "8.33K";
+		return fmt_step(b, (uint16_t)(RADIO_Steps[k] / (gVfo.mod == MOD_USB ? 25u : 1u)));
 	case M_BW:       return L_BW[k];
 	case M_MOD:
 		return k < 4 ? L_MOD[k] : mode_at(k - 4, b) ? b : "";

@@ -21,7 +21,65 @@ Vfo_t gVfo;
 const uint16_t RADIO_Steps[] = { 250, 500, 625, 1000, 1250, 2000, 2500, 5000, 10000 };
 const uint8_t  RADIO_StepCount = sizeof RADIO_Steps / sizeof RADIO_Steps[0];
 uint16_t RADIO_StepAt(uint8_t i) { return RADIO_Steps[i < RADIO_StepCount ? i : 0]; }
-uint16_t RADIO_Step(void) { return gVfo.mod == MOD_USB ? (uint16_t)(RADIO_Steps[gVfo.step] / 25u) : RADIO_Steps[gVfo.step]; }
+uint16_t RADIO_Step(void)
+{
+	if (RADIO_Air833(&gVfo))
+		return 833u;
+	return gVfo.mod == MOD_USB ? (uint16_t)(RADIO_Steps[gVfo.step] / 25u) : RADIO_Steps[gVfo.step];
+}
+
+/* ---- 8.33 kHz airband (radio.h). A 25 kHz block of 2500 (10 Hz units) holds channels at 0, 833 and 1667. */
+#define AIR_BLOCK 2500u
+static const uint16_t AIR_AT[3] = { 0u, 833u, 1667u };
+
+bool RADIO_Air833(const Vfo_t *v)
+{
+	return v->step == 0 && v->mod != MOD_USB && v->freq >= AIR833_LO && v->freq < AIR833_HI;
+}
+
+uint32_t RADIO_Air833Name(uint32_t f)
+{
+	uint32_t pos = f % AIR_BLOCK, base = f - pos;
+	unsigned i = pos < 417u ? 0u : pos < 1250u ? 1u : pos < 2083u ? 2u : 3u;   /* the nearest channel */
+
+	if (i == 3u) {
+		base += AIR_BLOCK;
+		i = 0;
+	}
+	return base + (i + 1u) * 500u;       /* +5, +10, +15 kHz */
+}
+
+uint32_t RADIO_Air833Freq(uint32_t name)
+{
+	uint32_t pos = name % AIR_BLOCK, base = name - pos;
+
+	if (name < AIR833_LO || name >= AIR833_HI)
+		return name;
+	if (pos == 500u || pos == 1000u || pos == 1500u)
+		return base + AIR_AT[pos / 500u - 1u];
+	return name;
+}
+
+uint32_t RADIO_NextFreq(uint32_t f, int dir)
+{
+	if (RADIO_Air833(&gVfo)) {
+		uint32_t pos = f % AIR_BLOCK, base = f - pos;
+
+		if (dir > 0) {
+			for (unsigned i = 0; i < 3u; i++)
+				if (AIR_AT[i] > pos)
+					return base + AIR_AT[i];
+			return base + AIR_BLOCK;
+		}
+		for (unsigned i = 3u; i-- > 0u;)
+			if (AIR_AT[i] < pos)
+				return base + AIR_AT[i];
+		return base - AIR_BLOCK + AIR_AT[2];
+	}
+	uint32_t st = RADIO_Step(), g = f - f % st;
+
+	return dir > 0 ? g + st : g == f ? g - st : g;
+}
 uint8_t  RADIO_StepN(void) { return RADIO_StepCount; }
 
 static RadioState_t s_state;

@@ -62,6 +62,7 @@ typedef struct {
 	int8_t   meter;         /* 0..UI_METER_BARS bars lit; -1 = this side isn't tuned now, no meter */
 	bool     scan_skip;     /* a channel left out of the scan list: a SKIP tag (both views, where it fits) */
 	bool     ptt_id;        /* a PTT-ID will be sent on this side: an ID tag (both views, where it fits) */
+	bool     air833;        /* 8.33 kHz airband: freq and tx_freq are channel names, shown with 3 decimals ("118.010") */
 	uint8_t  mic;           /* sending with MIC METER on: 1 + the microphone level (0..UI_MIC_FULL), shown in the signal
 	                         * bar; 0 = no meter (the bar all red while sending) */
 	/* for the one-side view only */

@@ -36,7 +36,7 @@ this radio (reason given). ROADMAP rows in brackets.
 | 1.9 | SSB demodulation (USB/LSB) | partial | MODULATION → USB, receive only, as egzumer's: the chip has no sideband filter, so it is both sidebands, and LSB stations are heard with it too; PC-tested only |
 | 1.10 | AM fix (gain control for AM) | have | MENU → SYSTEM → AM FIX, on by default, after OneOfEleven's; PC-tested only |
 | 1.11 | More squelch sensitivity, better squelch and S-meter behaviour | partial | the stock thresholds today [3.4] |
-| 1.12 | More frequency steps | partial | 2.5 to 100 kHz, and in USB a 25th of that (0.1 to 4 kHz); 8.33 kHz airband todo |
+| 1.12 | More frequency steps | partial | 2.5 to 100 kHz, and in USB a 25th of that (0.1 to 4 kHz); 8.33 kHz on airband (step 0 on 118-137 MHz, channel names shown and typed); PC-tested only |
 | 1.13 | Monitor (squelch open while held) | have | `=` held by default (MENU → SYSTEM → BUTTON MAP → = HOLD); on a press it stays open until pressed again; PC-tested only |
 | 1.14 | 1750 Hz tone burst | have | `=` held while transmitting; PC-tested only |
 | 1.15 | DTMF calling, scrambler | partial | DTMF send and decode, PTT-ID have; scrambler todo (Fusion turns both off) |

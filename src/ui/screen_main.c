@@ -61,6 +61,15 @@ char *UI_FormatFreq(char *b, uint32_t f)
 	return b;
 }
 
+/* A side's frequency: an 8.33 kHz airband channel by its name, three decimals ("118.010") */
+static char *side_freq(char *b, const UiSide_t *s, uint32_t f)
+{
+	UI_FormatFreq(b, f);
+	if (s->air833 && f < 100000000u)
+		b[7] = 0;
+	return b;
+}
+
 /* ------------------------------------------------------------------------------------------- status bar */
 /* A tag: text in a filled pill, 9 pixels high, the corners rounded off; the value goes inside with its label
  * ("CT 88.5"), so a tag reads as one thing (Sean, 2026-11-24: values outside the bubbles looked odd). Returns the x
@@ -384,7 +393,7 @@ static void band_line(const char *t, unsigned n, uint8_t scale, uint8_t y0, uint
 static void draw_band(const UiSide_t *s, const char *entry, bool active)
 {
 	char b[12];
-	const char *t = entry[0] ? entry : s->big[0] ? s->big : UI_FormatFreq(b, s->freq);
+	const char *t = entry[0] ? entry : s->big[0] ? s->big : side_freq(b, s, s->freq);
 	uint16_t fg = entry[0] ? COLOR_WARN : freq_color(s, active);
 	const uint8_t left = 0;              /* the band's first column */
 	unsigned len = length(t);
@@ -486,7 +495,7 @@ static void print_right(const char *t, uint8_t x_end, uint8_t y, uint16_t fg, un
 	UI_PrintString(p, (uint8_t)(x_end - 6u * width), y, fg, s_bg, 1);
 }
 
-static void draw_freq_row(uint8_t y, const char *name, uint32_t f, bool none, const char *tone)
+static void draw_freq_row(const UiSide_t *s, uint8_t y, const char *name, uint32_t f, bool none, const char *tone)
 {
 	char b[12];
 
@@ -495,7 +504,7 @@ static void draw_freq_row(uint8_t y, const char *name, uint32_t f, bool none, co
 	if (none)
 		UI_PrintPadded("", 20, y, COLOR_TEXT, s_bg, 9);
 	else
-		UI_PrintPadded(UI_FormatFreq(b, f), 20, y, COLOR_TEXT, s_bg, 9);
+		UI_PrintPadded(side_freq(b, s, f), 20, y, COLOR_TEXT, s_bg, 9);
 	print_right(none ? "" : tone[0] ? tone : "-", LCD_WIDTH - 2u, y, tone[0] ? COLOR_INFO : COLOR_FAINT, 6);
 }
 
@@ -556,11 +565,11 @@ static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 {
 	bool no_tx = s->rx_only || s->wfm;
 
-	if (full || s->freq != o->freq || differ(s->rx_tone, o->rx_tone))
-		draw_freq_row(ROW_RX_Y, "RX", s->freq, false, s->wfm ? "" : s->rx_tone);
-	if (full || s->tx_freq != o->tx_freq || differ(s->tx_tone, o->tx_tone) || s->rx_only != o->rx_only
+	if (full || s->freq != o->freq || s->air833 != o->air833 || differ(s->rx_tone, o->rx_tone))
+		draw_freq_row(s, ROW_RX_Y, "RX", s->freq, false, s->wfm ? "" : s->rx_tone);
+	if (full || s->tx_freq != o->tx_freq || s->air833 != o->air833 || differ(s->tx_tone, o->tx_tone) || s->rx_only != o->rx_only
 	    || s->wfm != o->wfm)
-		draw_freq_row(ROW_TX_Y, "TX", s->tx_freq, no_tx, s->tx_tone);
+		draw_freq_row(s, ROW_TX_Y, "TX", s->tx_freq, no_tx, s->tx_tone);
 	if (full || s->step != o->step || s->freq != o->freq || s->tx_freq != o->tx_freq || s->rx_only != o->rx_only
 	    || s->wfm != o->wfm) {
 		char b[8];
@@ -703,7 +712,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			         : !s->dbm && s->fm_level ? COLOR_INFO : COLOR_RX);
 	}
 	if (v->single) {
-		if (full || typing || typed || active != was || s->freq != o->freq || differ(s->big, o->big)
+		if (full || typing || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
 		    || s->state != o->state)
 			draw_band(s, typing ? v->entry : "", active);
 	} else if (typing) {
@@ -713,9 +722,10 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		}
 		if (full || !typed || differ(v->entry, s_shown.entry))
 			UI_PrintString(v->entry, 10, (uint8_t)(y + big), COLOR_WARN, s_bg, 2);
-	} else if (full || typed || active != was || s->freq != o->freq || differ(s->big, o->big) || s->state != o->state) {
+	} else if (full || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
+	           || s->state != o->state) {
 		uint8_t bx = 10u;
-		const char *t = s->big[0] ? s->big : UI_FormatFreq(b, s->freq);
+		const char *t = s->big[0] ? s->big : side_freq(b, s, s->freq);
 		unsigned len = length(t);
 		if (!full && s->big[0] && UFONT_Ready() && len * UFONT_Width() > LCD_WIDTH - bx - 2u)
 			ST7735S_FillRect(bx, (uint8_t)(y + big), (uint8_t)(LCD_WIDTH - bx), 16, s_bg);   /* a wide font name before */

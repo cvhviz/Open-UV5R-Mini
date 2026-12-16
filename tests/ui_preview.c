@@ -201,6 +201,26 @@ static int single_scenes(const char *dir)
 	snprintf(path, sizeof path, "%s/single_vfo.ppm", dir);
 	dump(path);
 
+	/* 8.33 kHz airband: the channel's name, 118.010 (tuned to 118.00833) */
+	{
+		UiMain_t a = s;
+		side(&a.side[0], 11801000u, "", UI_TONE_NONE, "");
+		a.side[0].air833 = true;
+		a.side[0].tx_freq = 11801000u;
+		a.side[0].am = 1;
+		a.side[0].narrow = true;
+		a.side[0].rx_only = true;
+		a.side[0].step = 833;
+		UI_MainDraw(&a, true);
+		snprintf(path, sizeof path, "%s/single_air833.ppm", dir);
+		dump(path);
+		a.single = false;
+		UI_MainDraw(&a, true);
+		snprintf(path, sizeof path, "%s/dual_air833.ppm", dir);
+		dump(path);
+		UI_MainDraw(&s, true);
+	}
+
 	side(&s.side[0], 44200000u, "012 442.00", UI_TONE_DCS, "D023N");
 	strcpy(s.side[0].big, "CITY RPTR 70");
 	strcpy(s.side[0].head, "REPEATER");  /* the zone, after the number tag */
