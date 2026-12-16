@@ -1,9 +1,11 @@
 // PRIORITY CH and REPLY SIDE (app.c prio_tick, rx_end_tick) in the built image in the emulator. A channel on 145.000
 // is the priority one, the VFO on 146.000: a signal on 145.000 alone takes the radio there, PTT-A sends on it, and two
 // seconds after the signal ends the VFO is back. Then dual watch with B on 147.000 and REPLY SIDE 5S: after a signal on
-// B, PTT-A sends on B; after a key, on A again.
+// B, PTT-A sends on B; after a key, on A again. Last, REPLY SIDE, END BEEP and TONE SEEN are kept over power-off
+// (MODE_REC bytes 29-31).
 //   make ufw ...; node tests/prio_emu.mjs
 import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting } from '../web/lib/settings.js';
@@ -12,9 +14,9 @@ let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); return ok; };
 const events = [];
 class Emu extends LineLink {
-  constructor() {
+  constructor(ext) {
     super();
-    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--calib', '--tones'],
+    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--calib', '--tones', ...(ext ? ['--ext', ext] : [])],
                    { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (/OUTSIDE/.test(l)) check(false, l);
@@ -40,6 +42,7 @@ class Emu extends LineLink {
     check(got.value === what, `${name}: ${got.value}`);
   }
   async freq() { return /freq ([\d.]+)/.exec(await this.state())[1]; }
+  async save(f) { await this.wait(8000); this.p.stdin.write(`EXT ${f}\n`); await this.idle(5); }
   end() { this.p.stdin.write('QUIT\n'); this.p.kill(); }
 }
 
@@ -131,6 +134,16 @@ await r.idle(400);
 await r.wait(300);
 const t3 = TX();
 check(t3.length && Math.abs(kHz(Number(t3[0][4])) - 146000) <= 1, 'after a key: PTT-A sends on A: ' + (t3[0] || []).join(' '));
+await r.set('END BEEP', 'ON');
+await r.set('TONE SEEN', 'OFF');
+const FILE = 'build/tmp/prio_ext.bin';
+mkdirSync('build/tmp', { recursive: true });
+await r.save(FILE);
 r.end();
+const k = new Emu(FILE);
+await k.cmd('ping');
+for (const [n, v] of [['REPLY SIDE', '5S'], ['END BEEP', 'ON'], ['TONE SEEN', 'OFF']])
+  check((await k.row(n))?.value === v, `kept over power-off: ${n} ${v}`);
+k.end();
 console.log(bad ? `prio_emu: ${bad} FAILED` : 'prio_emu: all passed');
 process.exit(bad ? 1 : 0);
