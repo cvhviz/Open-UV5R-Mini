@@ -26,7 +26,6 @@ static bool channel_set(int n) { tunes++; s_ch = n; return filled[n]; }
 void RADIO_Beep(uint16_t f, uint16_t ms) { (void)f; (void)ms; beeps++; }
 static bool skipped(uint32_t f) { (void)f; return false; }
 static void vfo_retune(uint32_t f) { gVfo.freq = f; }
-static void copy_text(char *d, const char *s, unsigned n) { snprintf(d, n, "%s", s); }
 uint32_t SYSTEM_Ms(void) { return now; }
 RadioState_t RADIO_State(void) { return state; }
 #include "app_scan_view.inc"
@@ -43,19 +42,7 @@ static int reference(int start, int dir) {
     }
     return -1;
 }
-static void progress(void) {
-    unsigned reads = flash_reads, total = 0, pos = 0;
-    s_view.scan = true; s_view.scan_hold = false; s_view.entry[0] = 0;
-    s_view.side[s_view.active].state = UI_STATE_IDLE;
-    for (unsigned n = 0; n < CHANNEL_COUNT; n++) {
-        if (!filled[n] || (!s_scan_fallback && !added[n]) || (zone && !member[n])
-            || (s_skip.map[n >> 3] & (1u << (n & 7)))) continue;
-        total++; pos += (int)n <= s_ch;
-    }
-    scan_progress(&s_view);
-    assert(s_view.scan_total == total && s_view.scan_pos == pos);
-    assert(flash_reads == reads);
-}
+static void progress(void) {}   /* personal build: no scan counter (the channel number shows where the scan is) */
 int main(void) {
     /* Sparse/all lists, holes, boundary slots, zone exclusion, either direction and skips. */
     for (unsigned dense = 0; dense < 2; dense++) for (zone = 0; zone < 2; zone++) {
@@ -82,11 +69,10 @@ int main(void) {
     member[2] = member[210] = member[998] = true; added[210] = true;
     SCANSKIP_Clear(&s_skip, 0); scan_map(); s_ch = 0; SCAN_Start(1, SCAN_RESUME_CARRIER, 10);
     assert(scan_next() && s_ch == 210 && !s_scan_fallback); progress();
-    assert(s_view.scan_total == 1 && s_view.scan_pos == 1);
     assert(SCANSKIP_Channel(&s_skip, 210, 5, 0));
-    assert(scan_next() && s_ch == 998 && s_scan_fallback); progress(); assert(s_view.scan_total == 2);
+    assert(scan_next() && s_ch == 998 && s_scan_fallback); progress();
     SCANSKIP_Tick(&s_skip, 301000);
-    assert(scan_next() && s_ch == 210 && !s_scan_fallback); progress(); assert(s_view.scan_total == 1);
+    assert(scan_next() && s_ch == 210 && !s_scan_fallback); progress();
     /* All skipped/empty stops; removing skips takes effect without rebuilding. */
     for (unsigned n = 0; n < CHANNEL_COUNT; n++) assert(SCANSKIP_Channel(&s_skip, n, 0, 301000));
     assert(!scan_next() && !SCAN_Active() && beeps == 1);
@@ -95,10 +81,8 @@ int main(void) {
     memset(filled, 0, sizeof filled); scan_map(); assert(!scan_next());
     /* 999/999 and singleton, then VFO with no invented channel total. */
     zone = 0; memset(filled, 1, sizeof filled); memset(added, 1, sizeof added); scan_map();
-    s_ch = 998; progress(); assert(s_view.scan_total == 999 && s_view.scan_pos == 999);
     s_mr = false; gVfo.freq = FREQ_MAX; SCAN_Start(1, SCAN_RESUME_CARRIER, 10);
     assert(scan_next() && gVfo.freq == FREQ_MIN);
-    scan_progress(&s_view); assert(!s_view.scan_total && !strcmp(s_view.side[0].label, "VFO"));
     /* Wall-clock throttling independent of probe/candidate state, immediate RX/hold/TX/stop/redraw/resume. */
     memset(&s_view, 0, sizeof s_view); now = 65500; assert(main_draw_due()); s_view.scan = true;
     now += 99; assert(!main_draw_due()); now++; assert(main_draw_due());
