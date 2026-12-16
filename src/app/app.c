@@ -759,11 +759,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 				*q++ = *d3++;
 			*q++ = ' ';
 			ZONES_Name(zone_of(n) - 1u, z);
-			if (n == s_active && SCAN_Active() && !SCAN_Holding() && RADIO_State() != RADIO_RX_OPEN
-			    && RADIO_State() != RADIO_TX && !s_entry_len)
-				copy_text(u->label, z, sizeof u->label);
-			else
-				copy_text(q, z, (unsigned)(sizeof u->label - (unsigned)(q - u->label)));
+			copy_text(q, z, (unsigned)(sizeof u->label - (unsigned)(q - u->label)));
 			copy_text(u->sub, z, sizeof u->sub);
 		}
 	}
@@ -954,7 +950,6 @@ static void status_fill(void)
 	timer_text(v);
 }
 
-static void scan_progress(UiMain_t *v);
 static void scan_map(void);
 
 static void main_view(UiMain_t *v)
@@ -1070,7 +1065,6 @@ static void main_view(UiMain_t *v)
 	v->single = s_one && !gStock.raw[SET_DUAL_WATCH];
 	v->scan = SCAN_Active() || SCAN_Holding();
 	v->scan_hold = SCAN_Holding();
-	scan_progress(v);
 	v->lamp = s_lamp_mode != 0;
 	v->strobe = s_lamp_mode == 2;
 	v->warning = !CALIB_Present();
@@ -2649,29 +2643,6 @@ static void scan_map(void)
 				s_scan_map[n >> 3] |= bit;
 		}
 	}
-}
-
-/* Ordinal in the current eligible list, not an animation or a count of displayed frames.
- * Called only on a display refresh; reads RAM, never the receiver or channel/zone flash. */
-static void scan_progress(UiMain_t *v)
-{
-	v->scan_pos = v->scan_total = 0;
-	if (!v->scan || v->scan_hold || v->side[v->active].state != UI_STATE_IDLE || v->entry[0])
-		return;
-	if (s_mr) {
-		const uint8_t *map = s_scan_fallback ? s_scan_zone : s_scan_map;
-		for (unsigned i = 0; i < sizeof s_scan_map; i++) {
-			unsigned bits = map[i] & (uint8_t)~s_skip.map[i];
-			for (unsigned bit = 0; bits; bit++, bits >>= 1) {
-				if (!(bits & 1u)) continue;
-				v->scan_total++;
-				if ((int)(i * 8u + bit) <= s_ch) v->scan_pos++;
-			}
-		}
-	}
-	/* The scan panel reserves its header for the complete zone name. Normal RX restores its usual label. */
-	if (!s_mr || !zone_of(s_active))
-		copy_text(v->side[v->active].label, s_mr ? "MEMORY" : "VFO", sizeof v->side[0].label);
 }
 
 /* the next frequency or channel into gVfo; false: there is none (the scan is over) */

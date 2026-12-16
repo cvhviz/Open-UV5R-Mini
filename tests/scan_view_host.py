@@ -13,7 +13,7 @@ def function(name):
     m = re.search(r'^static [^\n]+\b' + name + r'\([^\n]*\)\n\{', app, re.M)
     assert m, name
     return app[m.start():app.index('\n}', m.end()) + 2]
-(OUT / 'app_scan_view.inc').write_text('\n'.join(function(n) for n in ('scan_map', 'scan_next', 'scan_progress', 'main_draw_due')))
+(OUT / 'app_scan_view.inc').write_text('\n'.join(function(n) for n in ('scan_map', 'scan_next', 'main_draw_due')))
 # Explicit edits/switches invalidate the snapshots; normal hops never rebuild them.
 for name in ('zone_apply', 'memory_put', 'side_load'):
     assert 'if (s_mr && SCAN_Active()) scan_map();' in function(name), name

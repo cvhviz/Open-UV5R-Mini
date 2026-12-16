@@ -97,7 +97,6 @@ typedef struct {
 	uint16_t bottom_color;
 	uint8_t  bottom_split;             /* not 0: from this character on, bottom_color2 (DTMF heard beside the RX time) */
 	uint16_t bottom_color2;
-	uint16_t scan_pos, scan_total;
 } UiMain_t;
 
 /* Draw what differs from the last call; full = everything (after another screen was shown). */
