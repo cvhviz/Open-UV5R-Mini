@@ -281,10 +281,13 @@ static uint8_t  s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO, SCOPE_BARS };
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
 static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
+static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
+static uint32_t s_spec_f, s_spec_step;
 static uint8_t  s_spec_pk[UI_SCOPE_N];   /* the peak hold, 16ths of a pixel */
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
 #define SPEC_PK_FALL       3u            /* the peak hold's fall: 16ths of a pixel each SPEC_EVERY_MS */
-#define SPEC_SPAN_RAW     60u            /* the spectrum's height: 30 dB (raw RSSI is in 0.5 dB); 50 dB left the noise flat */
+#define SPEC_SPAN_RAW     80u            /* the spectrum's height at most: 40 dB (raw RSSI is in 0.5 dB) */
+#define SPEC_SPAN_MIN     24u            /* and at least 12 dB, with nothing over the noise */
 static uint8_t s_smap[UI_SCOPE_N];
 static uint8_t s_smap_col = UI_SCOPE_N;  /* where the scan is (UI_SCOPE_N: not yet) */
 static uint8_t s_smap_end;               /* the last column of where it is (a channel can have several) */
@@ -1095,6 +1098,13 @@ static void main_view(UiMain_t *v)
 		/* scanning: the scan map, but the wave of a station it stopped on */
 		bool map = SCAN_Active() && !(wave && RADIO_State() != RADIO_RX);
 		v->scope = map ? UI_SCOPE_MAP : wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
+		v->pk_freq = 0;
+		v->pk_dbm = 0;
+		if (!wave && !map && s_spec_mark < UI_SCOPE_N && s_spec[s_spec_mark]) {
+			uint32_t f = s_spec_f + (uint32_t)((int32_t)s_spec_mark - (int32_t)(UI_SCOPE_N / 2u)) * s_spec_step;
+			v->pk_freq = RADIO_Air833(&gVfo) ? RADIO_Air833Name(f) : f;
+			v->pk_dbm = (int16_t)((int)s_spec[s_spec_mark] / 2 - 160);
+		}
 		for (unsigned i = 0; i < UI_SCOPE_N; i++) {
 			v->col[i] = bars ? s_bars[i] : wave ? s_wave[i] : s_spec_h[i];
 			v->pk[i] = wave || map ? 0u : (uint8_t)(s_spec_pk[i] / 16u);
@@ -1111,7 +1121,7 @@ static void main_view(UiMain_t *v)
 			unsigned at = s_smap_col < UI_SCOPE_N ? s_smap_end : UI_SCOPE_N - 1u;
 			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
 				uint8_t lv = s_smap[(at + 1u + i) % UI_SCOPE_N];
-				int h = lv ? ((int)lv - (int)lo + 3) * UI_SPEC_MAX * 2 / (int)SPEC_SPAN_RAW : 0;
+				int h = lv ? ((int)lv - (int)lo + 3) * UI_SPEC_MAX * 2 / 60 : 0;   /* 30 dB high */
 				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 			}
 			v->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N - 1u : UI_SCOPE_N;
@@ -5977,7 +5987,7 @@ static void app_result(AppsResult_t r)
 #define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
 #define WAVE_RANGE        24             /* the wave's height: 36 dB (1.5 dB steps) under its recent top */
 #define SPEC_EVERY_MS    100u            /* a burst of the spectrum this often while nothing is heard */
-#define SPEC_BURST         4u            /* its columns: about 15 ms off the frequency */
+#define SPEC_BURST         8u            /* its columns: about 26 ms off the frequency (4 made a sweep 1 s long) */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
 #define SPEC_QUIET_MS   1000u            /* and only once nothing has been heard for this long */
 #define SPEC_UNDER_RAW     6u            /* its bottom 3 dB under the quietest column */
@@ -6054,14 +6064,12 @@ static void wave_tick(void)
 	s_wave_lv = (uint16_t)(s_wave_lv - (s_wave_lv + 7u) / 8u);
 }
 
-static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
 static uint8_t  s_spec_pos;
 static bool     s_spec_swept;
-static uint16_t s_spec_ms, s_spec_quiet, s_spec_lo;
-static uint32_t s_spec_f, s_spec_step;
+static uint16_t s_spec_ms, s_spec_quiet, s_spec_lo, s_spec_top;   /* s_spec_top: the strongest lately (auto scale) */
 
 /* The spectrum: UI_SCOPE_N frequencies one step apart, the active side's in the middle, measured SPEC_BURST at a time
- * every SPEC_EVERY_MS through the spectrum app's probe, back on the frequency after each burst (about 15 % of the time
+ * every SPEC_EVERY_MS through the spectrum app's probe, back on the frequency after each burst (about 30 % of the time
  * away). Only while nothing at all is heard there (no carrier, tone or not, for SPEC_QUIET_MS: a burst restarts the
  * sub-tone decoder), and not while anything else has the receiver. The scale follows the noise as in the app. */
 static void spec_tick(bool want)
@@ -6074,7 +6082,7 @@ static void spec_tick(bool want)
 		s_spec_step = step;
 		s_spec_pos = 0;
 		s_spec_swept = false;
-		s_spec_lo = 0;
+		s_spec_lo = s_spec_top = 0;
 		s_spec_mark = UI_SCOPE_N;
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
 			s_spec[i] = 0, s_spec_h[i] = 0, s_spec_pk[i] = 0;
@@ -6112,12 +6120,18 @@ static void spec_tick(bool want)
 				lo = lo > SPEC_UNDER_RAW ? (uint16_t)(lo - SPEC_UNDER_RAW) : 0u;
 				s_spec_lo = s_spec_lo ? (uint16_t)((s_spec_lo + lo) / 2u) : lo;
 				s_spec_mark = best >= sum / k + 20u ? (uint8_t)m : UI_SCOPE_N;   /* 10 dB over the average */
+				/* auto scale: the strongest at once, then down an eighth of the way each sweep */
+				s_spec_top = best >= s_spec_top ? best : (uint16_t)(s_spec_top - (s_spec_top - best + 7u) / 8u);
 			}
 		}
 	}
 	RADIO_ProbeEnd();
+	/* the height: from the floor to the strongest lately, at least SPEC_SPAN_MIN (the noise not blown up) and at most
+	 * SPEC_SPAN_RAW (a strong station does not flatten the rest) */
+	int span = s_spec_top > s_spec_lo ? (int)(s_spec_top - s_spec_lo) : 0;
+	span = span < (int)SPEC_SPAN_MIN ? (int)SPEC_SPAN_MIN : span > (int)SPEC_SPAN_RAW ? (int)SPEC_SPAN_RAW : span;
 	for (unsigned j = 0; j < UI_SCOPE_N; j++) {
-		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo) * UI_SPEC_MAX / (int)SPEC_SPAN_RAW : 0;
+		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo) * UI_SPEC_MAX / span : 0;
 		s_spec_h[j] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 		/* the peak hold: up at once, down SPEC_PK_FALL 16ths of a pixel a burst (a pixel in about half a second) */
 		s_spec_pk[j] = s_spec_pk[j] > s_spec_h[j] * 16u + SPEC_PK_FALL ? (uint8_t)(s_spec_pk[j] - SPEC_PK_FALL)
