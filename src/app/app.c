@@ -285,6 +285,7 @@ static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI
 #define SPEC_SPAN_RAW     60u            /* the spectrum's height: 30 dB (raw RSSI is in 0.5 dB); 50 dB left the noise flat */
 static uint8_t s_smap[UI_SCOPE_N];
 static uint8_t s_smap_col = UI_SCOPE_N;  /* where the scan is (UI_SCOPE_N: not yet) */
+static uint8_t s_smap_end;               /* the last column of where it is (a channel can have several) */
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
 /* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17) */
@@ -1101,15 +1102,15 @@ static void main_view(UiMain_t *v)
 			for (unsigned i = 0; i < UI_SCOPE_N; i++)
 				if (s_smap[i] && s_smap[i] < lo)
 					lo = s_smap[i];
-			/* turned so that where the scan is stays in the middle: what it has just read at the left, what comes
-			 * next (from the pass before) at the right; nothing jumps back to the left edge at the end of a pass */
-			unsigned at = s_smap_col < UI_SCOPE_N ? s_smap_col : 0u;
+			/* turned so that where the scan is stays at the right edge, what it read before trailing off to the
+			 * left (the middle and the left edge: 2026-12-17, the right half was empty for a whole first pass) */
+			unsigned at = s_smap_col < UI_SCOPE_N ? s_smap_end : UI_SCOPE_N - 1u;
 			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-				uint8_t lv = s_smap[(i + at + UI_SCOPE_N - UI_SCOPE_N / 2u) % UI_SCOPE_N];
+				uint8_t lv = s_smap[(at + 1u + i) % UI_SCOPE_N];
 				int h = lv ? ((int)lv - (int)lo + 3) * UI_SPEC_MAX * 2 / (int)SPEC_SPAN_RAW : 0;
 				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 			}
-			v->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N / 2u : UI_SCOPE_N;
+			v->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N - 1u : UI_SCOPE_N;
 		}
 	}
 	v->scan = SCAN_Active() || SCAN_Holding();
@@ -2784,6 +2785,7 @@ static void smap_put(uint16_t raw)
 	for (unsigned i = c0; i < c1; i++)
 		s_smap[i] = c0 != s_smap_col || lv > s_smap[i] ? (uint8_t)lv : s_smap[i];
 	s_smap_col = (uint8_t)c0;
+	s_smap_end = (uint8_t)(c1 - 1u);
 }
 
 static void scan_hop(void)
