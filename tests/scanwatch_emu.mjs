@@ -77,7 +77,7 @@ check(await r.freq() === 133.35, 'EXIT: back where the scan began: ' + await r.f
 
 // the same with static: on a radio noise gives the scan a level hit to check every few hops, and each check came
 // straight after the last; dual watch must still get its look (DW_Due holds the next hop for it)
-r.p.stdin.write('NOISE 3\n');
+r.p.stdin.write(`NOISE ${process.env.SW_NOISE || 1}\n`);
 await r.key('#', 900);
 await r.wait(1500);
 const noisy = new Set();
