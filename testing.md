@@ -842,6 +842,8 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] WAVE while sending: the bars follow your voice (the microphone's level, REG_64)
 - [ ] SCOPE SHOWS SPECTRUM: about a second after the channel goes quiet, bars build up over about a second; a known nearby station stands up in yellow, the frequency's own column in blue; the span is at the right ("525K" at 12.5K)
 - [ ] SPECTRUM: a sweep about every half second; the height follows the strongest lately (a weak station nearby stands up, the noise stays low); a station that stands out shows as "PK 146.57000 S7" in yellow in the STEP row's place, STEP back when it goes
+- [ ] SPECTRUM and the scan map: the floor row stays put (it bobbed a pixel as the quietest column changed); it moves only when the noise moves 2 dB (spectrum) or 3 dB (map)
+- [ ] SPECTRUM: your own frequency (the middle) is a dotted blue line up to the top, its level solid
 - [ ] SPECTRUM: a gray dot over each column where it was highest lately, falling about a pixel every half second; a short call nearby stays shown for a few seconds
 - [ ] SPECTRUM keeps going after 10 s idle with BAT SAVE on (battery save waits while the spectrum is shown); the noise floor shows as a low uneven line
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
