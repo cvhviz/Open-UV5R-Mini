@@ -1,5 +1,5 @@
 // Dual watch while one side scans, in the built image in the emulator: the scan on A goes on, a signal on B is
-// heard (the radio stays on B while it lasts and 2 s after), then A's scan goes on from where it was.
+// heard (the radio stays on B while it lasts and 0.5 s after), then A's scan goes on from where it was.
 //   make ufw ...; node tests/scanwatch_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -64,7 +64,7 @@ check(onB.every(f => f === 446), 'the signal on B is heard, the radio stays ther
 const before = Math.max(...moving);
 
 r.signal(0);
-await r.wait(3500);                                // 2 s of hang, then back to A
+await r.wait(1000);                                // 0.5 s of hang while scanning (DW_SCAN_HANG_MS), then back to A
 const after = new Set();
 for (let i = 0; i < 12; i++) { after.add(await r.freq()); await r.wait(100); }
 const backA = [...after].filter(f => f !== 446);

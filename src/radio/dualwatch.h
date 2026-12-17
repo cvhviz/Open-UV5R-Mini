@@ -22,12 +22,14 @@
 #define DW_AFTER_MS  2000u
 #define DW_AFTER_TX_MS 500u
 #define DW_DUE_SLACK 20u                 /* DW_Due: a tick or two early, as the next DW_Tick adds its own */
+#define DW_SCAN_HANG_MS 500u             /* while the active side scans: back to it soon after the other side's signal ends */
 #define DW_SCAN_ACTIVE_MS 1000u          /* while the active side scans: one look a second, so the scan keeps its pace */
 
 typedef enum { DW_NONE = 0, DW_BEGIN, DW_END, DW_HELD } DwAction_t;
 
 void       DW_Reset(void);                 /* back on the active side (after dual watch was ended) */
 void       DW_SetActiveMs(uint16_t ms);    /* the time on the active side between looks (DW_ACTIVE_MS) */
+void       DW_SetHangMs(uint16_t ms);      /* how long the other side is kept after its signal ends (DW_HANG_MS) */
 void       DW_Defer(uint16_t tick_ms);     /* on the active side, not looking yet: the time counts, no look starts */
 bool       DW_Due(void);                   /* on the active side and a look is due: the next DW_Tick begins one */
 bool       DW_Peeking(void);
