@@ -11,6 +11,7 @@
 #include "radio/dtmfseq.h"
 #include "radio/scan.h"
 #include "radio/vox.h"
+#include "variant.h"
 #include "radio/tones.h"
 #include "radio/txlock.h"
 #include "board.h"
@@ -272,9 +273,23 @@ int main(void)
 	gVfo.squelch = 0;
 	at(14552000u);
 	CHECK(RADIO_State() == RADIO_RX_OPEN && amp, "squelch 0 is open");
-	at(12000000u);
-	ticks(2);
-	CHECK(af == BK4819_AF_AM, "airband is AM");
+	{
+		const uint16_t r31 = regs[0x31], r42 = regs[0x42], r2a = regs[0x2A], r2b = regs[0x2B];
+
+		at(12000000u);
+		ticks(2);
+		if (gVariantRf.air_stock)            /* NRFB: stock V0.05's airband registers, REG_47 at FM */
+			CHECK(af == BK4819_AF_FM && (regs[0x31] & 1u) && regs[0x42] == 0x6F5C && regs[0x2A] == 0x7434 &&
+			      regs[0x2B] == 0x0500, "airband is AM, stock NRFB's way");
+		else
+			CHECK(af == BK4819_AF_AM && regs[0x31] == r31 && regs[0x2B] == r2b, "airband is AM");
+		at(14552000u);
+		ticks(2);
+		CHECK(af == BK4819_AF_FM && regs[0x31] == r31 && regs[0x42] == r42 && regs[0x2A] == r2a && regs[0x2B] == r2b,
+		      "back on FM: the four registers as before");
+		at(12000000u);
+		ticks(2);
+	}
 	gVfo.squelch = 3;
 
 	/* tones: the stock encoding, the DCS word, tone squelch */
@@ -1020,7 +1035,7 @@ int main(void)
 		rssi = 60;
 		at(12000000u);
 		ticks(100);
-		CHECK(af == BK4819_AF_AM && (regs[0x7E] & 0xF000u) == 0xB000u && regs[0x73] == r73, "airband: the gain is ours, the AFC stays on");
+		CHECK(af == (gVariantRf.air_stock ? BK4819_AF_FM : BK4819_AF_AM) && (regs[0x7E] & 0xF000u) == 0xB000u && regs[0x73] == r73, "airband: the gain is ours, the AFC stays on");
 		CHECK(!narrow_filter, "airband: the channel's wide filter, as stock");
 		for (int dbm = -130; dbm <= -10; dbm += 3)
 			for (int up = 0; up < 2; up++) {
@@ -1047,7 +1062,7 @@ int main(void)
 		}
 		gRadioAmFix = false;
 		RADIO_Tick();
-		CHECK(!(regs[0x7E] & 0x8000u) && regs[0x13] == AGC13 && af == BK4819_AF_AM,
+		CHECK(!(regs[0x7E] & 0x8000u) && regs[0x13] == AGC13 && af == (gVariantRf.air_stock ? BK4819_AF_FM : BK4819_AF_AM),
 		      "AM FIX off: the chip's own gain control");
 		gRadioAmFix = true;
 		RADIO_Tick();

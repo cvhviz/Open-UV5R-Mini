@@ -38,6 +38,7 @@ const VariantRf_t gVariantRf = {
 	.dcs_i = 0x8000u,
 	.dtmf_rx = 0x87FFu,
 	.dtmf_tx = 0x87DFu,
+	.air_stock = 1,
 };
 
 /* The eight filter sets of the V0.04 stock app (the routine at 0x01E46AEE, values read out of it for each selector).
