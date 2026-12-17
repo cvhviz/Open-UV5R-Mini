@@ -284,6 +284,12 @@ static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
+/* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17) */
+static bool scope_spec_on(void)
+{
+	return !gStock.raw[SET_DUAL_WATCH] && !s_one
+	       && (s_scope_kind == SCOPE_SPEC || (s_scope_kind == SCOPE_AUTO && !s_wave_left));
+}
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
 static uint16_t s_dw_said;               /* the mode "DW PAUSED" was said for */
@@ -815,6 +821,20 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	copy_text(u->head, u->sub, sizeof u->head);   /* after the number tag, as on two sides */
 	if (mr && ch >= 0 && dm == 0 && name[0] && !zone_of(n))
 		u->head[0] = 0;                  /* the name is large and the frequency has its own row */
+	if (mr && ch >= 0 && dm == 0 && name[0] && !gStock.raw[SET_DUAL_WATCH] && !s_one) {
+		/* SCOPE VIEW has no RX row: the frequency after the number tag ("146.550"; the zone then is not shown) */
+		char f[12];
+		unsigned k = 0, e;
+		UI_FormatFreq(f, u->freq);
+		while (f[k] == ' ')
+			k++;
+		for (e = k; f[e]; e++)
+			;
+		while (e > k && f[e - 1] == '0' && (e < 2u || f[e - 4] != '.'))
+			e--;
+		f[e] = 0;
+		copy_text(u->head, f + k, sizeof u->head);
+	}
 	u->tx_freq = vf->tx_freq ? vf->tx_freq : vf->freq;
 	if (u->air833)
 		u->tx_freq = RADIO_Air833Name(u->tx_freq);
@@ -5200,7 +5220,8 @@ static void eq_tick(bool ptt)
  * (RADIO_RxSleep: REG_30 = 0, REG_37 = 0x1D00) for an off time, then awake to listen, on A and B in turn when dual
  * watch is on. A carrier keeps it listening up to DUTY_HOLD_MS so a tone can be checked; the squelch opening makes
  * sleep_tick busy, which ends the duty cycle and the radio receives as usual.
- *  - Battery save (MENU -> BAT SAVE): after BSAVE_IDLE_MS idle on the main screen, listen 100 ms, off n x 100 ms.
+ *  - Battery save (MENU -> BAT SAVE): after BSAVE_IDLE_MS idle on the main screen, listen 100 ms, off n x 100 ms;
+ *    not while SCOPE VIEW shows the spectrum (it needs the receiver awake).
  *  - Sleep, after F4HWN's SetOff (MENU -> SLEEP, or SLEEP NOW): after the set time the last 10 s blink the
  *    backlight; then the panel sleeps, the backlight is off, listen SLEEP_LISTEN_MS, off SLEEP_OFF_MS; the red
  *    LED blinks every 5 s (F4HWN blinks its red one every 2 s; AWAKE LED blinks the green one awake). A key wakes it (and is not acted on), as does PTT.
@@ -5467,7 +5488,7 @@ static void sleep_tick(bool busy)
 			return;
 		}
 	}
-	if (bs && s_screen == SCREEN_MAIN && !BCAST_On() && !s_mode_run && s_idle_sleep_ms >= BSAVE_IDLE_MS) {
+	if (bs && s_screen == SCREEN_MAIN && !BCAST_On() && !s_mode_run && !scope_spec_on() && s_idle_sleep_ms >= BSAVE_IDLE_MS) {
 		duty_start();
 		duty_tick((uint16_t)(bs * 100u), BSAVE_LISTEN_MS);
 	} else
@@ -5920,7 +5941,7 @@ static void app_result(AppsResult_t r)
 }
 
 /* ------------------------------------------------------------------------------------------- SCOPE VIEW */
-#define SCOPE_WAVE_MS   3000u            /* AUTO: the wave stays this long after a signal */
+#define SCOPE_WAVE_MS    500u            /* AUTO: the wave stays this long after a signal (3 s was the whole wave going by) */
 #define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
 #define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
 #define WAVE_RANGE        24             /* the wave's height: 36 dB (1.5 dB steps) under its recent top */
@@ -5928,7 +5949,7 @@ static void app_result(AppsResult_t r)
 #define SPEC_BURST         4u            /* its columns: about 15 ms off the frequency */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
 #define SPEC_QUIET_MS   1000u            /* and only once nothing has been heard for this long */
-#define SPEC_SPAN_RAW    100u            /* the spectrum's height: 50 dB (raw RSSI is in 0.5 dB) */
+#define SPEC_SPAN_RAW     60u            /* the spectrum's height: 30 dB (raw RSSI is in 0.5 dB); 50 dB left the noise flat */
 #define SPEC_UNDER_RAW     6u            /* its bottom 3 dB under the quietest column */
 
 /* a level in 1.5 dB steps from the BK4819's voice amplitude (REG_64), as the microphone meter: 6 dB a bit from 8 */
