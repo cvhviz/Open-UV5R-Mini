@@ -130,9 +130,9 @@ check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, NONE, NONE, NONE', 
 
 // the page: MENU, SYSTEM, BUTTON MAP; EXIT goes back to its row
 await r.key('MENU');
-for (let i = 0; i < 5; i++) await r.key('DOWN');
-await r.key('MENU');                     // SYSTEM
-for (let i = 0; i < 17; i++) await r.key('DOWN');   // MIC GAIN is the second row of SYSTEM
+for (let i = 0; i < 6; i++) await r.key('DOWN');   // DISPLAY/SOUND is before SYSTEM
+await r.key('MENU');                     // SYSTEM, on MIC GAIN
+for (let i = 0; i < 11; i++) await r.key('DOWN');   // BUTTON MAP is the twelfth row of SYSTEM
 await r.key('MENU');                     // BUTTON MAP
 for (let i = 0; i < 3; i++) await r.key('DOWN');
 await r.key('MENU');                     // LAMP PRESS: LAMP, one on
