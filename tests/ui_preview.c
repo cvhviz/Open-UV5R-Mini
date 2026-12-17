@@ -204,11 +204,14 @@ static int single_scenes(const char *dir)
 		w.pk[9] = 4;
 		w.pk[15] = 10;
 		w.pk[30] = 3;
+		w.pk_freq = 14647500u;            /* the yellow column 15: 6 steps under 146.550 */
+		w.pk_dbm = -97;
 		UI_MainDraw(&w, false);
 		snprintf(path, sizeof path, "%s/scope_spec.ppm", dir);
 		dump(path);
 		{                                /* scanning: the scan map, the scan at the right edge */
 			UiMain_t m = w;
+			m.pk_freq = 0;
 			static const uint8_t map[UI_SCOPE_N] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 1, 2, 1, 3, 1, 1, 2, 1, 1, 2, 7, 3, 1, 1, 2, 1, 1, 2, 1, 1, 9, 4, 1, 2, 3 };
 			m.scope = UI_SCOPE_MAP;
 			memcpy(m.col, map, sizeof map);
@@ -222,6 +225,7 @@ static int single_scenes(const char *dir)
 		w.side[0].big[0] = 0;            /* a repeater, by frequency */
 		strcpy(w.side[0].head, "VFO");
 		w.side[0].freq = 14667000u;
+		w.pk_freq = 0;                   /* no station stands out: the STEP row, with the offset */
 		w.side[0].tx_freq = 14607000u;
 		UI_MainDraw(&w, true);
 		snprintf(path, sizeof path, "%s/scope_spec_rpt.ppm", dir);

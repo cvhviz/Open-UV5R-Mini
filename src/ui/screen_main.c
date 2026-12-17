@@ -649,7 +649,25 @@ static void draw_scope(const UiMain_t *v, bool full)
 	full = full || v->scope != o->scope;
 	if (full || s->freq != os->freq || s->air833 != os->air833 || differ(s->rx_tone, os->rx_tone) || differ(s->heard, os->heard))
 		draw_freq_row(s, SCOPE_RX_Y, "RX", s->freq, false, s->wfm ? "" : s->rx_tone);
-	draw_step_row(s, os, SCOPE_TEXT_Y, full);
+	if (v->pk_freq) {                    /* a station on the spectrum: where and how strong, in the STEP row's place */
+		if (full || v->pk_freq != o->pk_freq || v->pk_dbm != o->pk_dbm || !o->pk_freq) {
+			char b[12], t[12];
+			if (full || !o->pk_freq) {     /* the STEP row goes */
+				ST7735S_FillRect(0, SCOPE_TEXT_Y, LCD_WIDTH, 8, s_bg);
+				UI_PrintString("PK", 2, SCOPE_TEXT_Y, COLOR_DIM, s_bg, 1);
+			}
+			UI_PrintPadded(side_freq(b, s, v->pk_freq), 20, SCOPE_TEXT_Y, COLOR_WARN, s_bg, 9);
+			*UI_FormatSignal(t, v->pk_dbm) = 0;
+			for (unsigned k = 0; t[k]; k++)
+				if (t[k] == ' ')
+					t[k] = 0;      /* "S7", not its dBm */
+			print_right(t, LCD_WIDTH - 2u, SCOPE_TEXT_Y, COLOR_TEXT, 6);
+		}
+	} else {
+		if (o->pk_freq && !full)         /* the PK row goes */
+			ST7735S_FillRect(0, SCOPE_TEXT_Y, LCD_WIDTH, 8, s_bg);
+		draw_step_row(s, os, SCOPE_TEXT_Y, full || o->pk_freq);
+	}
 	if (full)                            /* the gap at the right of the last column */
 		ST7735S_FillRect(2u + 3u * UI_SCOPE_N - 1u, SCOPE_Y, (uint8_t)(LCD_WIDTH - 1u - 3u * UI_SCOPE_N), UI_SPEC_MAX, s_bg);
 	for (unsigned i = 0; i < UI_SCOPE_N; i++)

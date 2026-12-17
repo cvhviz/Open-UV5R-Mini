@@ -65,12 +65,13 @@ check(await r.set('SCOPE SHOWS', 1) === 'SPECTRUM', 'SCOPE SHOWS: SPECTRUM');
 await r.key('EXIT'); await r.key('EXIT');
 
 r.signal(14657000);                                // 146.570: 4 steps of 12.5 kHz above
-await r.wait(4500);
+await r.wait(2500);                                // a sweep is about half a second now
 let s = await r.shot('spec');
 const hs = Array.from({ length: 42 }, (_, i) => column(s, i));
 const others = hs.filter((_, i) => Math.abs(i - 25) > 1);
 check(hs[25] >= 8 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
 check(px(s, 2 + 3 * 25, 107) === WARN, 'and is marked in yellow');
+check(count(s, WARN, 89, 97) > 40, 'its frequency in yellow in the STEP row\'s place (PK 146.57000)');
 check(await r.freq() === 146.52, 'the frequency is still 146.520 after the sweeps: ' + await r.freq());
 r.signal(14662000);                                // 146.620: 8 steps up, after battery save would have begun (10 s idle)
 await r.wait(1500);
