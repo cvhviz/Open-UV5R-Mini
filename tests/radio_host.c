@@ -584,6 +584,19 @@ int main(void)
 		for (i = 0, begins = 0; i < 99; i++)
 			begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
 		CHECK(!begins && DW_Tick(true, false, false, 10) == DW_BEGIN, "scanning: the other side looked at after 1 s");
+		DW_Tick(true, false, false, 10);     /* the look ends; checks of level hits then come every 150 ms */
+		for (i = 0; i < 25; i++)
+			ends += DW_Tick(true, false, false, 10) == DW_END;
+		CHECK(!DW_Peeking(), "the look ends");
+		for (i = 0, begins = 0; i < 130; i++) {
+			if (i % 15 < 12)
+				DW_Defer(10);                /* a level hit checked: no look starts, the time goes on */
+			else
+				begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
+			if (begins)
+				break;
+		}
+		CHECK(begins && i >= 99 && i < 99 + 15, "checks only delay the look: at the first tick after 1 s that is not a check (tick %d)", i);
 		DW_SetActiveMs(DW_ACTIVE_MS);
 		DW_Reset();
 		SCAN_Start(1, SCAN_RESUME_CARRIER, 10);
