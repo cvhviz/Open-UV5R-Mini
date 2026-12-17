@@ -601,6 +601,13 @@ static void scope_col(const UiMain_t *v, unsigned i)
 			h = UI_SPEC_MAX;
 		if (h < 1u)
 			h = 1u;                      /* the bottom row: the band's floor */
+		if (here) {                      /* where the scan is: 3 px wide, its level solid, dotted up to the top */
+			uint8_t w = x + 3u <= LCD_WIDTH ? 3u : 2u;
+			for (uint8_t y = 0; y < UI_SPEC_MAX - h; y++)
+				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + y), w, 1, y % 2u ? s_bg : COLOR_WARN);
+			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), w, h, COLOR_WARN);
+			return;
+		}
 		if (h < UI_SPEC_MAX)
 			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
 		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u || here ? c : mid ? COLOR_ACCENT : COLOR_FAINT);
