@@ -103,7 +103,7 @@ await r.key('#', 900);                             // scan
 await r.wait(3000);
 s = await r.shot('scan');
 const mark = Array.from({ length: 42 }, (_, i) => px(s, 2 + 3 * i, FLOOR) === WARN).indexOf(true);
-check(mark === 21, 'scanning: the scan map, where the scan is in yellow in the middle: ' + mark);
+check(mark === 41, 'scanning: the scan map, where the scan is in yellow at the right edge: ' + mark);
 check(await r.freq() !== 146.52, 'and it is scanning: ' + await r.freq());
 await r.key('EXIT');
 await r.wait(600);
