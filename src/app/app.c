@@ -1101,11 +1101,15 @@ static void main_view(UiMain_t *v)
 			for (unsigned i = 0; i < UI_SCOPE_N; i++)
 				if (s_smap[i] && s_smap[i] < lo)
 					lo = s_smap[i];
+			/* turned so that where the scan is stays in the middle: what it has just read at the left, what comes
+			 * next (from the pass before) at the right; nothing jumps back to the left edge at the end of a pass */
+			unsigned at = s_smap_col < UI_SCOPE_N ? s_smap_col : 0u;
 			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-				int h = s_smap[i] ? ((int)s_smap[i] - (int)lo + 3) * UI_SPEC_MAX * 2 / (int)SPEC_SPAN_RAW : 0;
+				uint8_t lv = s_smap[(i + at + UI_SCOPE_N - UI_SCOPE_N / 2u) % UI_SCOPE_N];
+				int h = lv ? ((int)lv - (int)lo + 3) * UI_SPEC_MAX * 2 / (int)SPEC_SPAN_RAW : 0;
 				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 			}
-			v->col_mark = s_smap_col;
+			v->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N / 2u : UI_SCOPE_N;
 		}
 	}
 	v->scan = SCAN_Active() || SCAN_Holding();

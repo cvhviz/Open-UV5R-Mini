@@ -844,7 +844,7 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SPECTRUM keeps going after 10 s idle with BAT SAVE on (battery save waits while the spectrum is shown); the noise floor shows as a low uneven line
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
 - [ ] SCOPE VIEW: the RX row (frequency and tone) over the STEP row ("OFS -0.600" at its right on a repeater) as SINGLE VFO has them, no WAVE/BARS/SCAN/span text, the panel under them lower than before
-- [ ] SCOPE VIEW while scanning (VFO and channels): the panel shows the levels the scan read across the scan, where it is in yellow; on a stop WAVE and BARS show the voice; the scan is no slower than in SINGLE VFO
+- [ ] SCOPE VIEW while scanning (VFO and channels): the panel shows the levels the scan read across the scan, where it is in yellow in the middle, the map sliding by (just read at the left, the last pass at the right); on a stop WAVE and BARS show the voice; the scan is no slower than in SINGLE VFO
 - [ ] SCOPE SHOWS AUTO: the spectrum while quiet, the wave while heard or sending and 0.5 s after (the spectrum back with its last picture)
 
 ## 8.33 kHz airband step

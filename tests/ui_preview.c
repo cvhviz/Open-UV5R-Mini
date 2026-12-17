@@ -203,13 +203,12 @@ static int single_scenes(const char *dir)
 		UI_MainDraw(&w, false);
 		snprintf(path, sizeof path, "%s/scope_spec.ppm", dir);
 		dump(path);
-		{                                /* scanning: the scan map, the scan in column 5 */
+		{                                /* scanning: the scan map, the scan in the middle */
 			UiMain_t m = w;
-			static const uint8_t map[UI_SCOPE_N] = { 1, 2, 1, 2, 9, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-			                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+			static const uint8_t map[UI_SCOPE_N] = { 1, 2, 1, 1, 2, 1, 3, 1, 1, 2, 1, 1, 2, 7, 3, 1, 1, 2, 1, 1, 2, 4, 2, 1, 1, 2, 1, 1, 3, 1, 9, 4, 1, 1, 2, 1, 1, 1, 2, 1, 1, 2 };
 			m.scope = UI_SCOPE_MAP;
 			memcpy(m.col, map, sizeof map);
-			m.col_mark = 5;
+			m.col_mark = UI_SCOPE_N / 2u;
 			m.scan = true;
 			UI_MainDraw(&m, true);
 			snprintf(path, sizeof path, "%s/scope_scan.ppm", dir);
