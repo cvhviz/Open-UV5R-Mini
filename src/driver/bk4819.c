@@ -593,8 +593,8 @@ uint8_t BK4819_GetNoise(void)
 
 /* REG_64: the voice amplitude (the UV-K5 firmware reads it for VOX, on the mic). What it shows on receive is not
  * known yet: the MORSE app shows it live so it can be checked on a radio. */
-/* REG_6F: what the UV-K5 community calls the AF TX/RX input amplitude (low 7 bits). What it reads on this chip, on
- * receive, is not known yet: SCOPE VIEW's wave draws it and a test build shows it with REG_64. */
+/* REG_6F: what the UV-K5 community calls the AF TX/RX input amplitude (low 7 bits). On one NRFB radio (2026-12-17) it
+ * moved with the received voice, and REG_64 did not: SCOPE VIEW's wave draws it. */
 uint16_t BK4819_GetAfLevel(void)
 {
 	return BK4819_ReadRegister(0x6F);

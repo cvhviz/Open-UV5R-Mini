@@ -47,6 +47,8 @@ class Emu extends LineLink {
 }
 const px = (s, x, y) => parseInt(s.substr((y * 128 + x) * 4, 4), 16);
 const count = (s, c, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < 128; x++) n += px(s, x, y) === c; return n; };
+// how many columns have something on row y of the panel
+const lit = (s, y) => { let n = 0; for (let i = 0; i < 42; i++) n += px(s, 2 + 3 * i, y) !== 0; return n; };
 // a spectrum column's height: lit rows from the panel's bottom (y 109) up
 const column = (s, i) => { let h = 0; while (h < 21 && px(s, 2 + 3 * i, 109 - h) !== 0) h++; return h; };
 
@@ -82,17 +84,17 @@ await r.key('EXIT'); await r.key('EXIT');
 r.signal(14652000);
 await r.wait(800);
 s = await r.shot('auto_rx');
-check(count(s, WARN, 80, 88) > 20, 'AUTO, heard: the wave, its test line in yellow');
+check(lit(s, 99) > 30 && lit(s, 109) === 0, 'AUTO, heard: the wave (its middle line, nothing on the bottom row)');
 r.signal(0);
 await r.wait(5000);
 s = await r.shot('auto_idle');
-check(count(s, WARN, 80, 88) === 0 && count(s, TEXT, 24, 56) > 100, 'AUTO, 3 s after: the spectrum again');
+check(lit(s, 109) > 30 && lit(s, 99) < 5 && count(s, TEXT, 24, 56) > 100, 'AUTO, 3 s after: the spectrum again (its bottom row)');
 
 check(await r.set('WATCH MODE', 0) === 'SINGLE VFO', 'SINGLE VFO');
 await r.key('EXIT'); await r.key('EXIT');
 await r.wait(600);
 s = await r.shot('single');
-check(count(s, WARN, 80, 88) === 0 && px(s, 2, 84) !== 0, 'SINGLE VFO: the RX/TX/STEP rows again');
+check(lit(s, 109) === 0 && px(s, 2, 84) !== 0, 'SINGLE VFO: the RX/TX/STEP rows again');
 
 r.end();
 console.log(bad ? `scope_emu: ${bad} failed` : 'scope_emu: all passed');

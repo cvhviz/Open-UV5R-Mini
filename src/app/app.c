@@ -282,10 +282,6 @@ static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
-static char     s_scope_diag[22];        /* the wave's levels as read, while one is heard (a test build's line) */
-#ifndef SCOPE_DIAG
-#define SCOPE_DIAG 1                     /* the wave's line shows REG_6F and REG_64 as read (until one is known to work) */
-#endif
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
 static uint16_t s_dw_said;               /* the mode "DW PAUSED" was said for */
@@ -1079,7 +1075,6 @@ static void main_view(UiMain_t *v)
 	copy_text(v->name, gRadioName, sizeof v->name);   /* in the top bar */
 	v->single = !gStock.raw[SET_DUAL_WATCH];   /* SINGLE VFO and SCOPE VIEW */
 	v->scope = UI_SCOPE_NONE;
-	v->scope_diag[0] = 0;
 	if (v->single && !s_one) {
 		bool wave = s_scope_kind == SCOPE_WAVE || (s_scope_kind == SCOPE_AUTO && s_wave_left);
 		v->scope = wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
@@ -1106,8 +1101,6 @@ static void main_view(UiMain_t *v)
 			}
 			p[n] = 0;
 		}
-		if (wave && SCOPE_DIAG)
-			copy_text(v->scope_diag, s_scope_diag, sizeof v->scope_diag);
 	}
 	v->scan = SCAN_Active() || SCAN_Holding();
 	v->scan_hold = SCAN_Holding();
@@ -5939,31 +5932,17 @@ static uint8_t  s_wave_hi, s_wave_top = WAVE_RANGE;
 static uint16_t s_wave_ms, s_wave_fall;
 
 /* The wave: while sending the microphone's level (REG_64), while a signal is heard REG_6F's low 7 bits taken as dB
- * (not known yet on this chip: the line over it shows both as read). Drawn WAVE_RANGE under the recent loudest, which
+ * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not). Drawn WAVE_RANGE under the recent loudest, which
  * falls back by a step every 150 ms, so any level of voice fills the panel. */
 static void wave_tick(void)
 {
 	uint8_t lv = 0;
 	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && !s_peek;
 
-	s_scope_diag[0] = 0;
 	if (tx)
 		lv = voice_steps(BK4819_GetVoiceLevel());
-	else if (rx) {
-		uint16_t af = BK4819_GetAfLevel(), vo = BK4819_GetVoiceLevel();
-		static const char hex[] = "0123456789ABCDEF";
-		char *p = s_scope_diag;
-		const char *t = "AF 6F=";
-		lv = (uint8_t)((af & 0x7Fu) * 2u / 3u);
-		while (*t)
-			*p++ = *t++;
-		for (int s = 12; s >= 0; s -= 4)
-			*p++ = hex[af >> s & 15u];
-		*p++ = ' '; *p++ = '6'; *p++ = '4'; *p++ = '=';
-		for (int s = 12; s >= 0; s -= 4)
-			*p++ = hex[vo >> s & 15u];
-		*p = 0;
-	}
+	else if (rx)
+		lv = (uint8_t)((BK4819_GetAfLevel() & 0x7Fu) * 2u / 3u);
 	if (tx || rx)
 		s_wave_left = SCOPE_WAVE_MS;
 	else if (s_wave_left)
@@ -6065,7 +6044,6 @@ static void scope_tick(void)
 
 	if (!on) {
 		s_wave_left = 0;
-		s_scope_diag[0] = 0;
 		return;
 	}
 	wave_tick();
