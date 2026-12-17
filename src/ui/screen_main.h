@@ -12,8 +12,8 @@
  *
  * With `single` set only the active side is shown, on the whole screen (WATCH MODE SINGLE VFO):
  *
- *   y 14      badge, the channel number in a tag as on two sides, the zone after it; the S reading at the right as on
- *             two sides ("S9+10", "TX")
+ *   y 14      badge, the channel number in a tag as on two sides, the zone after it; at the right only the time since
+ *             something was last heard (no icon)
  *   y 24-55   the name or the frequency, three times the font where it fits (a frequency as "146.52" with "000"
  *             small after it), else twice; a long name on two lines
  *   y 58      the signal bar, wide, with S-units and dBm (TX and the power while transmitting); while nothing is
