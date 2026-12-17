@@ -1106,25 +1106,6 @@ static void main_view(UiMain_t *v)
 				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 			}
 			v->col_mark = s_smap_col;
-			copy_text(v->scope_right, "SCAN", sizeof v->scope_right);
-		} else if (wave)
-			copy_text(v->scope_right, bars ? "BARS" : "WAVE", sizeof v->scope_right);
-		else {                           /* the span: "525K", "1.05M" */
-			unsigned k = v->side[v->active].step * UI_SCOPE_N / 100u, n = 0;
-			char *p = v->scope_right;
-			if (k >= 1000u) {
-				p[n++] = (char)('0' + k / 1000u % 10u);
-				p[n++] = '.';
-				p[n++] = (char)('0' + k / 100u % 10u);
-				p[n++] = (char)('0' + k / 10u % 10u);
-				p[n++] = 'M';
-			} else {
-				if (k >= 100u) p[n++] = (char)('0' + k / 100u);
-				if (k >= 10u) p[n++] = (char)('0' + k / 10u % 10u);
-				p[n++] = (char)('0' + k % 10u);
-				p[n++] = 'K';
-			}
-			p[n] = 0;
 		}
 	}
 	v->scan = SCAN_Active() || SCAN_Holding();
