@@ -49,8 +49,9 @@ const px = (s, x, y) => parseInt(s.substr((y * 128 + x) * 4, 4), 16);
 const count = (s, c, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < 128; x++) n += px(s, x, y) === c; return n; };
 // how many columns have something on row y of the panel
 const lit = (s, y) => { let n = 0; for (let i = 0; i < 42; i++) n += px(s, 2 + 3 * i, y) !== 0; return n; };
-// a spectrum column's height: lit rows from the panel's bottom (y 109) up
-const column = (s, i) => { let h = 0; while (h < 21 && px(s, 2 + 3 * i, 109 - h) !== 0) h++; return h; };
+// a spectrum column's height: lit rows from the panel's bottom (y 108) up
+const column = (s, i) => { let h = 0; while (h < 11 && px(s, 2 + 3 * i, 108 - h) !== 0) h++; return h; };
+const MID = 103, FLOOR = 108;                      // the wave's middle row, the spectrum's bottom row
 
 const r = new Emu();
 await r.state();
@@ -68,13 +69,13 @@ await r.wait(4500);
 let s = await r.shot('spec');
 const hs = Array.from({ length: 42 }, (_, i) => column(s, i));
 const others = hs.filter((_, i) => Math.abs(i - 25) > 1);
-check(hs[25] >= 10 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
-check(px(s, 2 + 3 * 25, 108) === WARN, 'and is marked in yellow');
+check(hs[25] >= 8 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
+check(px(s, 2 + 3 * 25, 107) === WARN, 'and is marked in yellow');
 check(await r.freq() === 146.52, 'the frequency is still 146.520 after the sweeps: ' + await r.freq());
 r.signal(14662000);                                // 146.620: 8 steps up, after battery save would have begun (10 s idle)
 await r.wait(12000);
 s = await r.shot('spec_late');
-check(column(s, 29) >= 10, 'past 10 s idle the sweep goes on (battery save waits): column 29 = ' + column(s, 29));
+check(column(s, 29) >= 8, 'past 10 s idle the sweep goes on (battery save waits): column 29 = ' + column(s, 29));
 
 r.signal(14652000);                                // on the frequency itself
 await r.wait(500);
@@ -88,17 +89,29 @@ await r.key('EXIT'); await r.key('EXIT');
 r.signal(14652000);
 await r.wait(800);
 s = await r.shot('auto_rx');
-check(lit(s, 99) > 30 && lit(s, 109) === 0, 'AUTO, heard: the wave (its middle line, nothing on the bottom row)');
+check(lit(s, MID) > 30 && lit(s, FLOOR) === 0, 'AUTO, heard: the wave (its middle line, nothing on the bottom row)');
 r.signal(0);
 await r.wait(1000);
 s = await r.shot('auto_idle');
-check(lit(s, 109) > 30 && lit(s, 99) < 5 && count(s, TEXT, 24, 56) > 100, 'AUTO, 1 s after: the spectrum again (its bottom row)');
+check(lit(s, FLOOR) > 30 && lit(s, MID) < 5 && count(s, TEXT, 24, 56) > 100, 'AUTO, 1 s after: the spectrum again (its bottom row)');
 
+check(count(s, TEXT, 80, 88) > 40, 'the RX row over the panel');
+r.signal(0);
+check(await r.set('SCOPE SHOWS', 1) === 'SPECTRUM', 'SCOPE SHOWS: SPECTRUM');
+await r.key('EXIT'); await r.key('EXIT');
+await r.key('#', 900);                             // scan
+await r.wait(3000);
+s = await r.shot('scan');
+const mark = Array.from({ length: 42 }, (_, i) => px(s, 2 + 3 * i, FLOOR) === WARN).indexOf(true);
+check(mark >= 3 && mark <= 6, 'scanning: the scan map, the scan marked in yellow near 146 MHz (column 4-5): ' + mark);
+check(await r.freq() !== 146.52, 'and it is scanning: ' + await r.freq());
+await r.key('EXIT');
+await r.wait(600);
 check(await r.set('WATCH MODE', 0) === 'SINGLE VFO', 'SINGLE VFO');
 await r.key('EXIT'); await r.key('EXIT');
 await r.wait(600);
 s = await r.shot('single');
-check(lit(s, 109) === 0 && px(s, 2, 84) !== 0, 'SINGLE VFO: the RX/TX/STEP rows again');
+check(lit(s, FLOOR) === 0 && px(s, 2, 84) !== 0, 'SINGLE VFO: the RX/TX/STEP rows again');
 
 r.end();
 console.log(bad ? `scope_emu: ${bad} failed` : 'scope_emu: all passed');

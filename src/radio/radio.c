@@ -809,6 +809,9 @@ bool RADIO_ProbeWatch(void)
 #define HIT_OVER_NOISE 8u                 /* 4 dB */
 #define HIT_SURE       24u                /* 12 dB over the open level */
 static uint16_t s_hit_noise;              /* the average of the looks lately, 8ths; 0 = none yet */
+static uint16_t s_hit_last;               /* the last look's raw RSSI (SCOPE VIEW's scan map) */
+
+uint16_t RADIO_ProbeLast(void) { return s_hit_last; }
 
 bool RADIO_ProbeHit(void)
 {
@@ -817,6 +820,7 @@ bool RADIO_ProbeHit(void)
 
 	sq_levels(&o, &c);
 	r = RADIO_ProbeRssi(gVfo.freq, 3200);
+	s_hit_last = r;
 	s_hit_noise = s_hit_noise ? (uint16_t)(s_hit_noise - noise + r) : (uint16_t)(r * 8u);
 	return r + 4u >= o && (!noise || r >= noise + HIT_OVER_NOISE || r >= o + HIT_SURE);
 }

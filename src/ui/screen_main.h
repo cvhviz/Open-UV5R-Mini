@@ -23,11 +23,14 @@
  *   y 81-106  RX and TX frequency, each with its tone; the step and the repeater offset
  *   y 116     the bottom line as on both sides; when it has nothing, the other side in gray ("B 446.00625")
  *
- * SCOPE VIEW (`single` and `scope` set): the one-side view down to the tags, then in place of the RX/TX/STEP rows
- *   y 80      a line of text: at the left the transmit frequency when it differs ("TX 146.07000"), else the step; at
+ * SCOPE VIEW (`single` and `scope` set): the one-side view down to the tags, then in place of the TX and STEP rows
+ *   y 80      the RX row as one side has it, with its tone
+ *   y 89      a line of text: at the left the transmit frequency when it differs ("TX 146.07000"), else the step; at
  *             the right what the panel shows (scope_right)
- *   y 89-109  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right; BARS:
- *             jumping in place, tallest in the middle; mirrored about y 99), or the spectrum around the frequency (its own column in the accent color, the strongest in yellow)
+ *   y 98-108  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right; BARS:
+ *             jumping in place, tallest in the middle; mirrored about y 103), or the spectrum around the frequency (its
+ *             own column in the accent color, the strongest in yellow); while scanning the scan map (UI_SCOPE_MAP:
+ *             the levels read across the scan, where the scan is in yellow)
  *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
@@ -45,9 +48,9 @@ enum { UI_TONE_NONE = 0, UI_TONE_CTCSS = 1, UI_TONE_DCS = 2 };
 #define UI_METER_BARS 7
 #define UI_NUM_NONE   0xFFFFu   /* UiSide_t.num: no number tag (broadcast FM's station name) */
 #define UI_SCOPE_N    42   /* SCOPE VIEW: the panel's columns */
-#define UI_WAVE_MAX   10   /* a wave column's half height (0 = quiet: a dot on the middle line) */
-#define UI_SPEC_MAX   21   /* a spectrum column's height */
-enum { UI_SCOPE_NONE = 0, UI_SCOPE_WAVE = 1, UI_SCOPE_SPEC = 2 };
+#define UI_WAVE_MAX    5   /* a wave column's half height (0 = quiet: a dot on the middle line) */
+#define UI_SPEC_MAX   11   /* a spectrum column's height */
+enum { UI_SCOPE_NONE = 0, UI_SCOPE_WAVE = 1, UI_SCOPE_SPEC = 2, UI_SCOPE_MAP = 3 };   /* MAP: scanning */
 #define UI_MIC_FULL   48   /* UiSide_t.mic: the microphone level at the top of the bar (quarter steps of 6 dB) */
 
 typedef struct {
