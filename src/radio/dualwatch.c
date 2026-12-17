@@ -6,6 +6,7 @@ static uint32_t s_ms, s_wait, s_hang = DW_HANG_MS;   /* how long to stay: on the
 static uint16_t s_active_ms = DW_ACTIVE_MS;
 
 void DW_SetActiveMs(uint16_t ms) { s_active_ms = ms; }
+void DW_Defer(uint16_t tick_ms) { if (!s_peek && s_ms < 60000u) s_ms += tick_ms; }
 
 /* the pause after a signal outlives it: a key or a menu doesn't end it early */
 void DW_Reset(void) { s_peek = s_held = false; s_ms = 0; }

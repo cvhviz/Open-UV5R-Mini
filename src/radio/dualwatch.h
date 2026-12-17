@@ -27,6 +27,7 @@ typedef enum { DW_NONE = 0, DW_BEGIN, DW_END, DW_HELD } DwAction_t;
 
 void       DW_Reset(void);                 /* back on the active side (after dual watch was ended) */
 void       DW_SetActiveMs(uint16_t ms);    /* the time on the active side between looks (DW_ACTIVE_MS) */
+void       DW_Defer(uint16_t tick_ms);     /* on the active side, not looking yet: the time counts, no look starts */
 bool       DW_Peeking(void);
 bool       DW_Held(void);                  /* peeking and the other side has a signal */
 void       DW_Pause(void);                 /* transmitting on the active side: stay DW_AFTER_TX_MS once it ends */
