@@ -747,6 +747,18 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			ST7735S_FillRect(EDGE_W, (uint8_t)(y + big), LCD_WIDTH - EDGE_W, 16, s_bg);
 			UFONT_Print(t, bx, (uint8_t)(y + big + (14u - UFONT_Height()) / 2u), freq_color(s, active), s_bg,
 			            (uint8_t)len);
+		} else if (!s->big[0] && len >= 7 && len <= 9 && t[3] == '.') {
+			/* a frequency as on the one-side view: "146.52" large, "000" small on its baseline (an 8.33 kHz
+			 * airband name "118.01" and "0") */
+			const uint8_t ty = (uint8_t)(y + big), sx = (uint8_t)(bx + 72u), sw = (uint8_t)(6u * (len - 6u));
+			char mhz[7] = { t[0], t[1], t[2], t[3], t[4], t[5], 0 };
+			char small[4] = { t[6], len > 7 ? t[7] : 0, len > 8 ? t[8] : 0, 0 };
+			ST7735S_FillRect(EDGE_W, ty, (uint8_t)(bx - EDGE_W), 16, s_bg);
+			ST7735S_FillRect(sx, ty, (uint8_t)(LCD_WIDTH - sx), 7, s_bg);
+			ST7735S_FillRect(sx, (uint8_t)(ty + 15u), (uint8_t)(LCD_WIDTH - sx), 1, s_bg);
+			ST7735S_FillRect((uint8_t)(sx + sw), (uint8_t)(ty + 7u), (uint8_t)(LCD_WIDTH - sx - sw), 8, s_bg);
+			UI_PrintString(mhz, bx, ty, freq_color(s, active), s_bg, 2);
+			UI_PrintString(small, sx, (uint8_t)(ty + 7u), freq_color(s, active), s_bg, 1);
 		} else if (len <= 9) {                  /* large, 9 characters */
 			char p[10];
 			unsigned i = 0;
