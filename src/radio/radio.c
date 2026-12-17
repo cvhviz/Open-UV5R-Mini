@@ -277,6 +277,19 @@ static void rx_squelch_reset(void)
 
 static BK4819_AF_t am_af(void);
 
+/* The receive audio level, REG_48, as stock V0.05 sets it (SetAF, 0x01E40A9E): (g << 4 | 0xB00F) & 0xB3FF, g the
+ * radio's calibrated AF gain, 0xF213 for a wide channel and 0xF214 for a narrow one (the copies at RAM 0x6B15/0x6B16;
+ * the rows from 0xF210 land at 0x6B12, 0x01E490C4). The knob after the chip sets the loudness; there is no VOLUME
+ * setting. Without a calibration, the old fixed level of the VFO's volume. */
+static void rx_level(bool narrow)
+{
+	if (CALIB_Present())
+		BK4819_WriteRegister(BK4819_REG_48,
+			(uint16_t)(((uint16_t)CALIB_Byte(narrow ? 0x214 : 0x213) << 4 | 0xB00Fu) & 0xB3FFu));
+	else
+		BK4819_SetVolume(gVfo.volume);
+}
+
 static void audio(bool open)
 {
 	if (s_mute_ms || s_parked)
@@ -425,7 +438,7 @@ void RADIO_Apply(void)
 	demod(demod_of());
 	if (s_demod == D_USB)
 		BK4819_WriteRegister(0x43, 0x3658);   /* 3 kHz, 6.25 kHz mode, audio to 2.5 kHz */
-	BK4819_SetVolume(gVfo.volume);
+	rx_level(gVfo.narrow);
 	front_end(band_of(gVfo.freq), false);
 	BK4819_SetPa(0, 0);
 	gVfo.tx_tone = TONE_Normalise(gVfo.tx_tone);
@@ -594,7 +607,7 @@ void RADIO_ProbeListen(uint32_t f)
 	front_end(s_probe_band, false);
 	BK4819_SetFrequency(f);
 	BK4819_SetFilterBandwidth(false);
-	BK4819_SetVolume(gVfo.volume);
+	rx_level(false);
 	BK4819_CssOff();
 	BK4819_RxOn();
 	s_rx_asleep = false;
@@ -1369,7 +1382,7 @@ static void pitch_off(void)
 	s_cw_tx.pitch = false;
 	BK4819_TxTonesOff();
 	BK4819_TxMonitor(false);
-	BK4819_SetVolume(gVfo.volume);
+	rx_level(gVfo.narrow);
 	IO_Amp(AUDIO_TONE, false);
 }
 
@@ -1537,7 +1550,7 @@ void RADIO_TxToneOff(void)
 	BK4819_TxTonesOff();
 	if (s_txbk) {
 		BK4819_TxMonitor(false);
-		BK4819_SetVolume(gVfo.volume);
+		rx_level(gVfo.narrow);
 		IO_Amp(AUDIO_TONE, false);
 	} else {
 		if (s_txmon && gRadioToneHook)
