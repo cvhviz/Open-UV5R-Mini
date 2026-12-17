@@ -1,0 +1,99 @@
+// WATCH MODE SCOPE VIEW in the built image in the emulator: one side with a panel under its tags. SPECTRUM: a signal
+// 4 steps above the frequency stands up in its column (the middle one is the frequency's own), and a signal on the
+// frequency itself still opens the squelch at once (the sweep stops for it). AUTO: the wave while it is heard.
+//   make ufw ...; node tests/scope_emu.mjs
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { writeFileSync } from 'node:fs';
+import { LineLink } from '../web/lib/remote.js';
+import { readConf, readSection, putSetting } from '../web/lib/settings.js';
+
+let bad = 0;
+const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
+const RX = 0x06EA, WARN = 0xFE40, TEXT = 0xFFFF;   // the default theme's receive, yellow and text colors (RGB565)
+class Emu extends LineLink {
+  constructor() {
+    super();
+    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--lcd'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    createInterface({ input: this.p.stdout }).on('line', l => {
+      if (/OUTSIDE/.test(l)) check(false, l);
+      else if (l.startsWith('#lcd ')) { const x = l.split(' ')[2]; if (x !== 'same') this.lcd = x; }
+      else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
+    });
+  }
+  async write(b) { this.p.stdin.write(new TextDecoder().decode(b).replace(/\r\n/, '\n') + '\n\n'); }
+  cmd(c) { return super.cmd(c, 300000); }
+  async state() { return (await this.cmd('state'))[0]; }
+  async freq() { return Number(/freq ([\d.]+)/.exec(await this.state())[1]); }
+  async up() { return Number(/up_ms (\d+)/.exec(await this.state())[1]); }
+  async idle(n) { for (let i = 0; i < n; i++) await this.cmd('ping'); }
+  async wait(ms) { const t = await this.up(); while (await this.up() - t < ms) await this.idle(10); }
+  async key(k, ms = 70) { await this.cmd(`key ${k} ${ms}`); await this.wait(ms + 150); }
+  async set(name, k) {
+    for (const s of (await readConf(this)).sections) {
+      const row = (await readSection(this, s.id)).find(x => x.name === name);
+      if (row) return (await putSetting(this, row.id, k)).value;
+    }
+  }
+  async shot(name) {
+    this.p.stdin.write('LCD\n');
+    await this.idle(3);
+    if (this.lcd) this.last = this.lcd;
+    writeFileSync(`build/ui/scope_${name}.hex`, this.last);
+    return this.last;
+  }
+  signal(f) { this.p.stdin.write(`RX ${f}\n`); }
+  end() { this.p.stdin.write('QUIT\n'); this.p.kill(); }
+}
+const px = (s, x, y) => parseInt(s.substr((y * 128 + x) * 4, 4), 16);
+const count = (s, c, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < 128; x++) n += px(s, x, y) === c; return n; };
+// a spectrum column's height: lit rows from the panel's bottom (y 109) up
+const column = (s, i) => { let h = 0; while (h < 21 && px(s, 2 + 3 * i, 109 - h) !== 0) h++; return h; };
+
+const r = new Emu();
+await r.state();
+await r.wait(3000);
+for (let i = 0; i < 4 && !(await r.state()).includes('screen MAIN'); i++) await r.key('EXIT');
+for (const c of '146520') await r.key(c);
+await r.wait(1700);
+check(await r.freq() === 146.52, 'A on 146.520: ' + await r.freq());
+check(await r.set('WATCH MODE', 1) === 'SCOPE VIEW', 'WATCH MODE: SCOPE VIEW');
+check(await r.set('SCOPE SHOWS', 1) === 'SPECTRUM', 'SCOPE SHOWS: SPECTRUM');
+await r.key('EXIT'); await r.key('EXIT');
+
+r.signal(14657000);                                // 146.570: 4 steps of 12.5 kHz above
+await r.wait(4500);
+let s = await r.shot('spec');
+const hs = Array.from({ length: 42 }, (_, i) => column(s, i));
+const others = hs.filter((_, i) => Math.abs(i - 25) > 1);
+check(hs[25] >= 10 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
+check(px(s, 2 + 3 * 25, 108) === WARN, 'and is marked in yellow');
+check(await r.freq() === 146.52, 'the frequency is still 146.520 after the sweeps: ' + await r.freq());
+
+r.signal(14652000);                                // on the frequency itself
+await r.wait(500);
+s = await r.shot('open');
+check(count(s, RX, 24, 56) > 100, 'a signal on 146.520 opens it within 0.5 s (the frequency in green)');
+r.signal(0);
+await r.wait(1500);
+
+check(await r.set('SCOPE SHOWS', 2) === 'AUTO', 'SCOPE SHOWS: AUTO');
+await r.key('EXIT'); await r.key('EXIT');
+r.signal(14652000);
+await r.wait(800);
+s = await r.shot('auto_rx');
+check(count(s, WARN, 80, 88) > 20, 'AUTO, heard: the wave, its test line in yellow');
+r.signal(0);
+await r.wait(5000);
+s = await r.shot('auto_idle');
+check(count(s, WARN, 80, 88) === 0 && count(s, TEXT, 24, 56) > 100, 'AUTO, 3 s after: the spectrum again');
+
+check(await r.set('WATCH MODE', 0) === 'SINGLE VFO', 'SINGLE VFO');
+await r.key('EXIT'); await r.key('EXIT');
+await r.wait(600);
+s = await r.shot('single');
+check(count(s, WARN, 80, 88) === 0 && px(s, 2, 84) !== 0, 'SINGLE VFO: the RX/TX/STEP rows again');
+
+r.end();
+console.log(bad ? `scope_emu: ${bad} failed` : 'scope_emu: all passed');
+process.exit(bad ? 1 : 0);

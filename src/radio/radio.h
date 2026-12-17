@@ -58,6 +58,7 @@ void         RADIO_Tick(void);             /* every 10 ms: squelch */
 bool         RADIO_ToneHeard(void);        /* the receive tone is heard (true with no receive tone) */
 uint16_t     RADIO_ToneSeen(void);         /* with no receive tone set: the CTCSS or DCS heard on this signal (TONE_ value), 0 none yet */
 extern uint8_t gRadioToneLook;             /* TONE SEEN: look for it (app.c, MENU -> SCAN) */
+bool         RADIO_Beeping(void);          /* a beep or a tone is playing (RADIO_Beep) */
 bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches */
 char         RADIO_DtmfPoll(void);         /* a DTMF character heard, or 0 */
 bool         RADIO_CwKey(bool tone, uint16_t level, uint16_t *raw);   /* CW keyed on receive (radio/morse.h) */

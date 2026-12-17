@@ -112,6 +112,7 @@ void     BK4819_TxPrepare(bool pll_only);          /* start the synthesizer with
 void     BK4819_Beep(uint16_t hz);
 uint8_t  BK4819_GetNoise(void);
 uint16_t BK4819_GetVoiceLevel(void);         /* REG_64 */
+uint16_t BK4819_GetAfLevel(void);            /* REG_6F: the UV-K5 community's "AF TX/RX level", not checked on this chip */
 bool     BK4819_SquelchOpen(void);   /* REG_0C bit 1: the chip's squelch is open */
 
 #endif

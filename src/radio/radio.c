@@ -876,6 +876,8 @@ static void squelch_levels(void)
  * 2026-11-22: with dual watch on, the other side never received). Not the RSSI against the REG_78 threshold: our
  * software RSSI compare was already wrong on a radio (squelch_levels), so it may have held dual watch on the active
  * side for ever. With squelch 0 the audio is always open, so only the chip's squelch counts. */
+bool RADIO_Beeping(void) { return s_beep_ms != 0; }
+
 bool RADIO_Carrier(void)
 {
 	if (s_state == RADIO_TX || s_rx_asleep || s_probe || s_settle)

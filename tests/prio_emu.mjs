@@ -50,7 +50,7 @@ const r = new Emu();
 await r.state();
 await r.wait(3000);
 await r.home();
-await r.set('WATCH MODE', 'SINGLE WATCH');
+await r.set('WATCH MODE', 'SCOPE VIEW');
 const tune = async f => { for (const c of f) await r.key(c); await r.wait(1700); };
 const save = async () => {                  // MENU, CHANNEL, SAVE CH (13th), the first free one
   await r.key('MENU');

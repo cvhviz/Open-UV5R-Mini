@@ -103,7 +103,7 @@ await r.is('mode APRS', 'and comes back');
 await r.set('WATCH MODE', 'DUAL WATCH');               // the side with a mode keeps the receiver (Sean: no voice with it on)
 await r.wait(4500);
 await r.is('mode APRS', 'with dual watch on, the mode still runs');
-await r.set('WATCH MODE', 'SINGLE WATCH');
+await r.set('WATCH MODE', 'SCOPE VIEW');
 await r.set('MODULATION', 'FM');
 await r.wait(1500);
 await r.is('mode APRS', 'FM again: APRS stops', false);
