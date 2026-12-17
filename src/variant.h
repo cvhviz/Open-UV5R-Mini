@@ -44,6 +44,7 @@ typedef struct {
 	uint16_t dcs_i;
 	uint16_t dtmf_rx;   /* REG_24 with the DTMF decoder on, receiving */
 	uint16_t dtmf_tx;   /* REG_24 for the tones sent while transmitting */
+	uint8_t air_stock;  /* AM the way stock NRFB V0.05 does its airband (radio.c, air()); 0 = the UV-K5 way */
 } VariantRf_t;
 
 extern const VariantRf_t gVariantRf;

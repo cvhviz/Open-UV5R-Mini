@@ -275,12 +275,14 @@ static void rx_squelch_reset(void)
 	s_cut = false;
 }
 
+static BK4819_AF_t am_af(void);
+
 static void audio(bool open)
 {
 	if (s_mute_ms || s_parked)
 		open = false;
 	BK4819_SetAF(open && !s_cut ?
-		(s_overlay || gVfo.mod == MOD_USB ? BK4819_AF_BB2 : RADIO_IsAm() ? BK4819_AF_AM : BK4819_AF_FM) :
+		(s_overlay || gVfo.mod == MOD_USB ? BK4819_AF_BB2 : RADIO_IsAm() ? am_af() : BK4819_AF_FM) :
 		BK4819_AF_MUTE);
 	IO_Amp(AUDIO_RX, open);
 	IO_LedRx(open);
@@ -307,6 +309,34 @@ static const struct { uint16_t reg; int16_t db; } GAIN[] = {
 #define AM_LEVEL ((-89 + 160) * 2)
 static uint8_t s_gain, s_gain_hold, s_demod;
 
+/* AM as stock NRFB V0.05 receives its airband (108-136 MHz; the routine at 0x01E4D880, called from 0x01E50CD2): REG_31
+ * bit 0 on, REG_42 0x6F5C, REG_2A 0x7434, REG_2B 0x0500 (the receive 300 Hz high-pass and de-emphasis off), with
+ * REG_47 left at FM. Stock's values elsewhere are 0x6B5A, 0x7400 and 0; ours puts back what was there. REG_31 bit 0,
+ * REG_42 and REG_2A are not in any BK4819 notes we have. */
+static void air(bool on)
+{
+	static uint16_t was[3];
+	static bool now;
+
+	if (!gVariantRf.air_stock || on == now)
+		return;
+	if (on) {
+		was[0] = BK4819_ReadRegister(0x42);
+		was[1] = BK4819_ReadRegister(0x2A);
+		was[2] = BK4819_ReadRegister(0x2B);
+	}
+	BK4819_WriteRegister(0x31, (uint16_t)((BK4819_ReadRegister(0x31) & ~1u) | (on ? 1u : 0)));
+	BK4819_WriteRegister(0x42, on ? 0x6F5C : was[0]);
+	BK4819_WriteRegister(0x2A, on ? 0x7434 : was[1]);
+	BK4819_WriteRegister(0x2B, on ? 0x0500 : was[2]);
+	now = on;
+}
+
+static BK4819_AF_t am_af(void)
+{
+	return gVariantRf.air_stock ? BK4819_AF_FM : BK4819_AF_AM;
+}
+
 static uint8_t demod_of(void)
 {
 	return s_overlay || gVfo.mod == MOD_USB ? D_USB : !RADIO_IsAm() ? D_FM : gRadioAmFix ? D_FIX : D_AM;
@@ -329,6 +359,7 @@ static void demod(uint8_t m)
 		s_gain = 2;
 		s_gain_hold = 0;
 	}
+	air(m == D_AM || m == D_FIX);
 	s_demod = m;
 }
 
