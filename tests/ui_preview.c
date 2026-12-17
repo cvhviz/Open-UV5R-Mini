@@ -181,12 +181,9 @@ static int single_scenes(const char *dir)
 	/* SCOPE VIEW: the voice going by under a station heard, then the spectrum while nothing is */
 	{
 		UiMain_t w = s;
-		static const uint8_t talk[UI_SCOPE_N] = { 0, 0, 1, 3, 6, 8, 5, 9, 4, 2, 0, 0, 2, 5, 7, 10, 6, 3, 7, 4, 1, 0,
-		                                          0, 1, 4, 6, 3, 8, 9, 5, 2, 6, 4, 2, 0, 0, 0, 3, 5, 7, 4, 2 };
-		static const uint8_t bars[UI_SCOPE_N] = { 1, 2, 3, 2, 3, 4, 5, 5, 6, 4, 6, 5, 6, 6, 7, 6, 6, 8, 7, 8, 8, 8, 7, 8, 6, 6, 8, 6, 7, 6, 7, 4, 6, 6, 4, 4, 5,
-		                                          4, 2, 2, 2, 1 };
-		static const uint8_t band[UI_SCOPE_N] = { 2, 3, 2, 2, 4, 3, 2, 2, 3, 2, 2, 3, 2, 4, 9, 15, 9, 3, 2, 2, 2, 3,
-		                                          5, 3, 2, 2, 3, 2, 2, 2, 3, 2, 2, 3, 2, 2, 4, 2, 3, 2, 2, 3 };
+		static const uint8_t talk[UI_SCOPE_N] = { 0, 0, 1, 2, 3, 4, 3, 5, 2, 1, 0, 0, 1, 3, 4, 5, 3, 2, 4, 2, 1, 0, 0, 1, 2, 3, 2, 4, 5, 3, 1, 3, 2, 1, 0, 0, 0, 2, 3, 4, 2, 1 };
+		static const uint8_t bars[UI_SCOPE_N] = { 1, 1, 1, 1, 1, 2, 2, 2, 3, 2, 3, 2, 3, 3, 3, 3, 3, 4, 3, 4, 4, 4, 3, 4, 3, 3, 4, 3, 3, 3, 3, 2, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1 };
+		static const uint8_t band[UI_SCOPE_N] = { 1, 2, 1, 1, 2, 2, 1, 1, 2, 1, 1, 2, 1, 2, 5, 8, 5, 2, 1, 1, 1, 2, 3, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 2, 1, 1, 2 };
 		w.scope = UI_SCOPE_WAVE;
 		memcpy(w.col, talk, sizeof talk);
 		w.col_mark = UI_SCOPE_N;
@@ -209,6 +206,20 @@ static int single_scenes(const char *dir)
 		UI_MainDraw(&w, false);
 		snprintf(path, sizeof path, "%s/scope_spec.ppm", dir);
 		dump(path);
+		{                                /* scanning: the scan map, the scan in column 5 */
+			UiMain_t m = w;
+			static const uint8_t map[UI_SCOPE_N] = { 1, 2, 1, 2, 9, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			                                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+			m.scope = UI_SCOPE_MAP;
+			memcpy(m.col, map, sizeof map);
+			m.col_mark = 5;
+			m.scan = true;
+			strcpy(m.scope_right, "SCAN");
+			UI_MainDraw(&m, true);
+			snprintf(path, sizeof path, "%s/scope_scan.ppm", dir);
+			dump(path);
+			UI_MainDraw(&w, true);
+		}
 		w.side[0].big[0] = 0;            /* a repeater, by frequency */
 		strcpy(w.side[0].head, "VFO");
 		w.side[0].freq = 14667000u;

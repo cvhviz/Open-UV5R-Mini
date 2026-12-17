@@ -28,8 +28,9 @@
 #define ROW_STEP_Y    99u
 #define SIGNAL_Y      58u
 #define SIGNAL_SEGS   42                 /* x 2 to 126, the whole row */
-#define SCOPE_TEXT_Y  80u                /* SCOPE VIEW: the line over the panel */
-#define SCOPE_Y       89u                /* the panel: y 89-109 (the line at y 111 is the bottom text's) */
+#define SCOPE_RX_Y    80u                /* SCOPE VIEW: the RX row as one side has it */
+#define SCOPE_TEXT_Y  89u                /* the line over the panel */
+#define SCOPE_Y       98u                /* the panel: y 98-108 (the line at y 111 is the bottom text's) */
 #define SCOPE_MID     (SCOPE_Y + UI_WAVE_MAX)
 
 static UiMain_t s_shown;
@@ -593,14 +594,16 @@ static void scope_col(const UiMain_t *v, unsigned i)
 		}
 		ST7735S_FillRect(x, (uint8_t)(SCOPE_MID - h), 2, (uint8_t)(2u * h + 1u), h ? c : COLOR_FAINT);
 	} else {
-		uint16_t c = i == v->col_mark ? COLOR_WARN : i == UI_SCOPE_N / 2u ? COLOR_ACCENT : COLOR_RX;
+		/* the spectrum: its own frequency in the middle; the scan map: where the scan is, in yellow down to the floor */
+		bool mid = v->scope == UI_SCOPE_SPEC && i == UI_SCOPE_N / 2u, here = v->scope == UI_SCOPE_MAP && i == v->col_mark;
+		uint16_t c = i == v->col_mark ? COLOR_WARN : mid ? COLOR_ACCENT : COLOR_RX;
 		if (h > UI_SPEC_MAX)
 			h = UI_SPEC_MAX;
 		if (h < 1u)
 			h = 1u;                      /* the bottom row: the band's floor */
 		if (h < UI_SPEC_MAX)
 			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
-		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u ? c : i == UI_SCOPE_N / 2u ? COLOR_ACCENT : COLOR_FAINT);
+		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u || here ? c : mid ? COLOR_ACCENT : COLOR_FAINT);
 	}
 }
 
@@ -610,6 +613,8 @@ static void draw_scope(const UiMain_t *v, bool full)
 	const UiSide_t *s = &v->side[v->active], *os = &o->side[o->active];
 
 	full = full || v->scope != o->scope;
+	if (full || s->freq != os->freq || s->air833 != os->air833 || differ(s->rx_tone, os->rx_tone) || differ(s->heard, os->heard))
+		draw_freq_row(s, SCOPE_RX_Y, "RX", s->freq, false, s->wfm ? "" : s->rx_tone);
 	/* the transmit frequency when it is not the receive one, else the step */
 	if (full || s->tx_freq != os->tx_freq || s->freq != os->freq || s->step != os->step
 	              || s->rx_only != os->rx_only || s->wfm != os->wfm || s->air833 != os->air833) {
@@ -857,7 +862,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	    || differ(s->mode, o->mode)
 	    || s->shift != o->shift || s->tone_kind != o->tone_kind || differ(s->tone, o->tone) || differ(s->heard, o->heard)
 	    || s->scan_skip != o->scan_skip || s->ptt_id != o->ptt_id || s->rx_only != o->rx_only)
-		draw_tags(s, (uint8_t)(y + tags), active, !v->single || v->scope);   /* SCOPE VIEW: tones there too */
+		draw_tags(s, (uint8_t)(y + tags), active, !v->single);
 	if (v->single) {
 		if (wipe) {                      /* the signal bar's gaps and the rows' gaps: just before they are drawn */
 			ST7735S_FillRect(0, SIGNAL_Y, LCD_WIDTH, SINGLE_Y + SINGLE_TAGS - SIGNAL_Y, s_bg);

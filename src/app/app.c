@@ -282,6 +282,9 @@ enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO, SCOPE_BARS };
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
 static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
+#define SPEC_SPAN_RAW     60u            /* the spectrum's height: 30 dB (raw RSSI is in 0.5 dB); 50 dB left the noise flat */
+static uint8_t s_smap[UI_SCOPE_N];
+static uint8_t s_smap_col = UI_SCOPE_N;  /* where the scan is (UI_SCOPE_N: not yet) */
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
 /* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17) */
@@ -821,20 +824,6 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	copy_text(u->head, u->sub, sizeof u->head);   /* after the number tag, as on two sides */
 	if (mr && ch >= 0 && dm == 0 && name[0] && !zone_of(n))
 		u->head[0] = 0;                  /* the name is large and the frequency has its own row */
-	if (mr && ch >= 0 && dm == 0 && name[0] && !gStock.raw[SET_DUAL_WATCH] && !s_one) {
-		/* SCOPE VIEW has no RX row: the frequency after the number tag ("146.550"; the zone then is not shown) */
-		char f[12];
-		unsigned k = 0, e;
-		UI_FormatFreq(f, u->freq);
-		while (f[k] == ' ')
-			k++;
-		for (e = k; f[e]; e++)
-			;
-		while (e > k && f[e - 1] == '0' && (e < 2u || f[e - 4] != '.'))
-			e--;
-		f[e] = 0;
-		copy_text(u->head, f + k, sizeof u->head);
-	}
 	u->tx_freq = vf->tx_freq ? vf->tx_freq : vf->freq;
 	if (u->air833)
 		u->tx_freq = RADIO_Air833Name(u->tx_freq);
@@ -1100,12 +1089,25 @@ static void main_view(UiMain_t *v)
 	if (v->single && !s_one) {
 		bool bars = s_scope_kind == SCOPE_BARS;
 		bool wave = bars || s_scope_kind == SCOPE_WAVE || (s_scope_kind == SCOPE_AUTO && s_wave_left);
-		v->scope = wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
+		/* scanning: the scan map, but the wave of a station it stopped on */
+		bool map = SCAN_Active() && !(wave && RADIO_State() != RADIO_RX);
+		v->scope = map ? UI_SCOPE_MAP : wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
 			v->col[i] = bars ? s_bars[i] : wave ? s_wave[i] : s_spec_h[i];
 		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
 		v->col_tx = RADIO_State() == RADIO_TX;
-		if (wave)
+		if (map) {
+			unsigned lo = 255;
+			for (unsigned i = 0; i < UI_SCOPE_N; i++)
+				if (s_smap[i] && s_smap[i] < lo)
+					lo = s_smap[i];
+			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+				int h = s_smap[i] ? ((int)s_smap[i] - (int)lo + 3) * UI_SPEC_MAX * 2 / (int)SPEC_SPAN_RAW : 0;
+				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
+			}
+			v->col_mark = s_smap_col;
+			copy_text(v->scope_right, "SCAN", sizeof v->scope_right);
+		} else if (wave)
 			copy_text(v->scope_right, bars ? "BARS" : "WAVE", sizeof v->scope_right);
 		else {                           /* the span: "525K", "1.05M" */
 			unsigned k = v->side[v->active].step * UI_SCOPE_N / 100u, n = 0;
@@ -2764,6 +2766,43 @@ static bool scan_next(void)
 	return true;
 }
 
+/* SCOPE VIEW while scanning: the level each look read, across the scan (a VFO scan: the receive range without its
+ * gap, about 26 MHz a column; channels: the scan's channels in order, a column or more each). A column keeps the
+ * strongest look since the scan came into it, until it comes round again. Levels in 1 dB (raw / 2). */
+
+static void smap_put(uint16_t raw)
+{
+	unsigned c0, c1, lv = raw / 2u > 255u ? 255u : raw / 2u;
+
+	if (s_mr) {
+		const uint8_t *want = s_scan_fallback ? s_scan_zone : s_scan_map;
+		unsigned k = 0, n = 0;
+		for (unsigned i = 0; i < CHANNEL_COUNT; i++)
+			if ((want[i >> 3] & ~s_skip.map[i >> 3]) >> (i & 7u) & 1u) {
+				k += i < (unsigned)s_ch;
+				n++;
+			}
+		if (!n)
+			return;
+		c0 = k * UI_SCOPE_N / n;
+		c1 = (k + 1u) * UI_SCOPE_N / n;
+	} else {
+		uint32_t f = gVfo.freq, lo = (FREQ_GAP_LO - FREQ_MIN) / 1000u;
+		uint32_t pos = f <= FREQ_GAP_LO ? (f - FREQ_MIN) / 1000u : lo + (f - FREQ_GAP_HI) / 1000u;
+		c0 = pos * UI_SCOPE_N / (lo + (FREQ_MAX - FREQ_GAP_HI) / 1000u + 1u);
+		c1 = c0 + 1u;
+	}
+	if (c0 >= UI_SCOPE_N)
+		c0 = UI_SCOPE_N - 1u;
+	if (c1 <= c0)
+		c1 = c0 + 1u;
+	if (c1 > UI_SCOPE_N)
+		c1 = UI_SCOPE_N;
+	for (unsigned i = c0; i < c1; i++)
+		s_smap[i] = c0 != s_smap_col || lv > s_smap[i] ? (uint8_t)lv : s_smap[i];
+	s_smap_col = (uint8_t)c0;
+}
+
 static void scan_hop(void)
 {
 	s_scan_wait = 0;
@@ -2777,7 +2816,12 @@ static void scan_hop(void)
 		s_sweep = true;
 	}
 	for (int i = 0; i < SWEEP_N && s_sweep; i++) {
-		if (!scan_next() || bc_mode(&gVfo) || RADIO_ProbeHit()) {
+		bool stop = !scan_next() || bc_mode(&gVfo);
+		if (!stop) {
+			stop = RADIO_ProbeHit();
+			smap_put(RADIO_ProbeLast());
+		}
+		if (stop) {
 			sweep_end();                 /* tuned in full: the squelch decides */
 			SCAN_Found(!bc_mode(&gVfo) && gVfo.mod != MOD_USB && !RADIO_IsAm());
 		}
@@ -2837,6 +2881,9 @@ static void scan_start(int dir)
 			scan_map();
 		s_scan_from = gVfo.freq;
 		s_scan_from_ch = s_mr ? s_ch : -1;
+		for (unsigned i = 0; i < UI_SCOPE_N; i++)
+			s_smap[i] = 0;
+		s_smap_col = UI_SCOPE_N;
 	}
 
 	SCAN_Start(dir, (ScanResume_t)(m <= 2 ? m : 1), APP_TICK_MS);
@@ -5949,7 +5996,6 @@ static void app_result(AppsResult_t r)
 #define SPEC_BURST         4u            /* its columns: about 15 ms off the frequency */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
 #define SPEC_QUIET_MS   1000u            /* and only once nothing has been heard for this long */
-#define SPEC_SPAN_RAW     60u            /* the spectrum's height: 30 dB (raw RSSI is in 0.5 dB); 50 dB left the noise flat */
 #define SPEC_UNDER_RAW     6u            /* its bottom 3 dB under the quietest column */
 
 /* a level in 1.5 dB steps from the BK4819's voice amplitude (REG_64), as the microphone meter: 6 dB a bit from 8 */
