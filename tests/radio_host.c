@@ -1020,7 +1020,8 @@ int main(void)
 		rssi = 60;
 		at(12000000u);
 		ticks(100);
-		CHECK(af == BK4819_AF_AM && (regs[0x7E] & 0xF000u) == 0xB000u && (regs[0x73] & 0x10u), "airband: the gain is ours");
+		CHECK(af == BK4819_AF_AM && (regs[0x7E] & 0xF000u) == 0xB000u && regs[0x73] == r73, "airband: the gain is ours, the AFC stays on");
+		CHECK(!narrow_filter, "airband: the channel's wide filter, as stock");
 		for (int dbm = -130; dbm <= -10; dbm += 3)
 			for (int up = 0; up < 2; up++) {
 				rssi = 60;

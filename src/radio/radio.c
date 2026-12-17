@@ -291,6 +291,8 @@ static void audio(bool open)
  * OneOfEleven's); the code is ours. Stock has AM without any of it, and no USB.
  *
  * USB: the IF at 0 (REG_3D), no AFC (REG_73 bit 4), the narrowest filter. There is no sideband filter: both sidebands are heard.
+ * AM keeps the AFC on and takes the channel's filter (wide unless set narrow), as stock NRFB V0.05 keeps both on its
+ * airband (it receives there with the FM demodulator; it never selects AM).
  * AM FIX: the AM demodulator distorts above about -89 dBm, and the chip's own gain control doesn't look after that. So
  * it is stopped (REG_7E bit 15, its place 3), and that place's gain (REG_13) is set here, every 10 ms. */
 bool gRadioAmFix;
@@ -320,7 +322,7 @@ static void demod(uint8_t m)
 		r3d = BK4819_ReadRegister(0x3D);
 	if (m == D_USB || s_demod == D_USB)
 		BK4819_WriteRegister(0x3D, m == D_USB ? 0 : r3d);
-	BK4819_WriteRegister(0x73, (uint16_t)((BK4819_ReadRegister(0x73) & ~0x10u) | (m ? 0x10u : 0)));
+	BK4819_WriteRegister(0x73, (uint16_t)((BK4819_ReadRegister(0x73) & ~0x10u) | (m == D_USB ? 0x10u : 0)));   /* AFC off for USB only: stock NRFB keeps it on */
 	if (m == D_FIX || s_demod == D_FIX) {
 		BK4819_WriteRegister(0x7E, (uint16_t)((BK4819_ReadRegister(0x7E) & 0x0FFFu) | (m == D_FIX ? 0xB000u : 0x3000u)));
 		BK4819_WriteRegister(0x13, m == D_FIX ? 0x03BE : gVariantRf.agc13);   /* the table's usual gain; the init's */
@@ -388,7 +390,7 @@ void RADIO_Apply(void)
 		IO_Amp(AUDIO_BEEP, false);
 	}
 	BK4819_SetFrequency(rx_freq());
-	BK4819_SetFilterBandwidth(s_overlay || gVfo.narrow || RADIO_IsAm());
+	BK4819_SetFilterBandwidth(s_overlay || gVfo.narrow);
 	demod(demod_of());
 	if (s_demod == D_USB)
 		BK4819_WriteRegister(0x43, 0x3658);   /* 3 kHz, 6.25 kHz mode, audio to 2.5 kHz */
@@ -560,7 +562,7 @@ void RADIO_ProbeListen(uint32_t f)
 	s_probe_band = band_of(f);
 	front_end(s_probe_band, false);
 	BK4819_SetFrequency(f);
-	BK4819_SetFilterBandwidth(am);
+	BK4819_SetFilterBandwidth(false);
 	BK4819_SetVolume(gVfo.volume);
 	BK4819_CssOff();
 	BK4819_RxOn();
@@ -651,7 +653,7 @@ static bool peek_open(void)
 	uint16_t bw = BK4819_ReadRegister(0x43);
 	unsigned run = 0;
 
-	BK4819_SetFilterBandwidth(gVfo.narrow || RADIO_IsAm());
+	BK4819_SetFilterBandwidth(gVfo.narrow);
 	squelch_levels();
 	SYSTEM_DelayUs(15000);
 	for (unsigned n = 0; n < 9u && run < 4u; n++) {
@@ -718,7 +720,7 @@ bool RADIO_ProbeWatch(void)
 		front_end(band_of(gVfo.freq), false);
 		s_probe_band = band_of(gVfo.freq);
 		BK4819_SetFrequency(gVfo.freq);
-		BK4819_SetFilterBandwidth(gVfo.narrow || RADIO_IsAm());
+		BK4819_SetFilterBandwidth(gVfo.narrow);
 		css_set(tone);
 		BK4819_RxOn();
 		s_rx_asleep = false;
@@ -1173,7 +1175,7 @@ static bool cw_receive_gap(void)
 	BK4819_WriteRegister(BK4819_REG_40, s_cw_tx.r40);
 	BK4819_WriteRegister(BK4819_REG_50, s_cw_tx.r50);
 	BK4819_SetFrequency(rx_freq());
-	BK4819_SetFilterBandwidth(s_overlay || gVfo.narrow || RADIO_IsAm());
+	BK4819_SetFilterBandwidth(s_overlay || gVfo.narrow);
 	demod(demod_of());
 	if (s_demod == D_USB)
 		BK4819_WriteRegister(0x43, 0x3658);
