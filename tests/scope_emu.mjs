@@ -73,7 +73,13 @@ check(hs[25] >= 8 && Math.max(...others) <= 3, 'the signal stands up in column 2
 check(px(s, 2 + 3 * 25, 107) === WARN, 'and is marked in yellow');
 check(await r.freq() === 146.52, 'the frequency is still 146.520 after the sweeps: ' + await r.freq());
 r.signal(14662000);                                // 146.620: 8 steps up, after battery save would have begun (10 s idle)
-await r.wait(12000);
+await r.wait(1500);
+s = await r.shot('spec_peak');
+const DIM = 0x94D4;
+let dot = -1;
+for (let y = 98; y < 108; y++) if (px(s, 2 + 3 * 25, y) === DIM) dot = y;
+check(dot >= 98 && column(s, 25) < 108 - dot, 'the peak hold: a gray dot over column 25 after the signal left it (row ' + dot + ', column ' + column(s, 25) + ')');
+await r.wait(10500);
 s = await r.shot('spec_late');
 check(column(s, 29) >= 8, 'past 10 s idle the sweep goes on (battery save waits): column 29 = ' + column(s, 29));
 

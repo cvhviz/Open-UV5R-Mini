@@ -611,6 +611,8 @@ static void scope_col(const UiMain_t *v, unsigned i)
 		if (h < UI_SPEC_MAX)
 			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
 		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u || here ? c : mid ? COLOR_ACCENT : COLOR_FAINT);
+		if (v->scope == UI_SCOPE_SPEC && v->pk[i] > h && v->pk[i] <= UI_SPEC_MAX)   /* the peak hold: a gray dot where it was lately */
+			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - v->pk[i]), 2, 1, COLOR_DIM);
 	}
 }
 
@@ -651,7 +653,7 @@ static void draw_scope(const UiMain_t *v, bool full)
 	if (full)                            /* the gap at the right of the last column */
 		ST7735S_FillRect(2u + 3u * UI_SCOPE_N - 1u, SCOPE_Y, (uint8_t)(LCD_WIDTH - 1u - 3u * UI_SCOPE_N), UI_SPEC_MAX, s_bg);
 	for (unsigned i = 0; i < UI_SCOPE_N; i++)
-		if (full || v->col[i] != o->col[i] || (v->col_mark != o->col_mark && (i == v->col_mark || i == o->col_mark)))
+		if (full || v->col[i] != o->col[i] || v->pk[i] != o->pk[i] || (v->col_mark != o->col_mark && (i == v->col_mark || i == o->col_mark)))
 			scope_col(v, i);
 }
 

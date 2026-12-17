@@ -281,7 +281,9 @@ static uint8_t  s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO, SCOPE_BARS };
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
 static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
+static uint8_t  s_spec_pk[UI_SCOPE_N];   /* the peak hold, 16ths of a pixel */
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
+#define SPEC_PK_FALL       3u            /* the peak hold's fall: 16ths of a pixel each SPEC_EVERY_MS */
 #define SPEC_SPAN_RAW     60u            /* the spectrum's height: 30 dB (raw RSSI is in 0.5 dB); 50 dB left the noise flat */
 static uint8_t s_smap[UI_SCOPE_N];
 static uint8_t s_smap_col = UI_SCOPE_N;  /* where the scan is (UI_SCOPE_N: not yet) */
@@ -1093,8 +1095,10 @@ static void main_view(UiMain_t *v)
 		/* scanning: the scan map, but the wave of a station it stopped on */
 		bool map = SCAN_Active() && !(wave && RADIO_State() != RADIO_RX);
 		v->scope = map ? UI_SCOPE_MAP : wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
-		for (unsigned i = 0; i < UI_SCOPE_N; i++)
+		for (unsigned i = 0; i < UI_SCOPE_N; i++) {
 			v->col[i] = bars ? s_bars[i] : wave ? s_wave[i] : s_spec_h[i];
+			v->pk[i] = wave || map ? 0u : (uint8_t)(s_spec_pk[i] / 16u);
+		}
 		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
 		v->col_tx = RADIO_State() == RADIO_TX;
 		if (map) {
@@ -6073,7 +6077,7 @@ static void spec_tick(bool want)
 		s_spec_lo = 0;
 		s_spec_mark = UI_SCOPE_N;
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
-			s_spec[i] = 0, s_spec_h[i] = 0;
+			s_spec[i] = 0, s_spec_h[i] = 0, s_spec_pk[i] = 0;
 	}
 	s_spec_quiet = busy || s_peek ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
 	if (!want || busy || s_spec_quiet < SPEC_QUIET_MS || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
@@ -6115,6 +6119,9 @@ static void spec_tick(bool want)
 	for (unsigned j = 0; j < UI_SCOPE_N; j++) {
 		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo) * UI_SPEC_MAX / (int)SPEC_SPAN_RAW : 0;
 		s_spec_h[j] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
+		/* the peak hold: up at once, down SPEC_PK_FALL 16ths of a pixel a burst (a pixel in about half a second) */
+		s_spec_pk[j] = s_spec_pk[j] > s_spec_h[j] * 16u + SPEC_PK_FALL ? (uint8_t)(s_spec_pk[j] - SPEC_PK_FALL)
+		                                                               : (uint8_t)(s_spec_h[j] * 16u);
 	}
 }
 

@@ -112,6 +112,7 @@ typedef struct {
 	/* SCOPE VIEW (with single): UI_SCOPE_WAVE or UI_SCOPE_SPEC in the panel under the tags; UI_SCOPE_NONE = the
 	 * RX/TX/STEP rows */
 	uint8_t  scope;
+	uint8_t  pk[UI_SCOPE_N];           /* the spectrum's peak hold: the highest a column was lately (0 = none) */
 	uint8_t  col[UI_SCOPE_N];          /* wave: half heights 0..UI_WAVE_MAX (going by: oldest first); spectrum: 0..UI_SPEC_MAX */
 	uint8_t  col_mark;                 /* spectrum: the strongest column, in yellow; UI_SCOPE_N = none */
 	bool     col_tx;                   /* wave: the microphone's level (sending) */

@@ -200,6 +200,10 @@ static int single_scenes(const char *dir)
 		w.scope = UI_SCOPE_SPEC;
 		memcpy(w.col, band, sizeof band);
 		w.col_mark = 15;
+		w.pk[8] = 6;                     /* the peak hold: a station there a moment ago, and above the strongest */
+		w.pk[9] = 4;
+		w.pk[15] = 10;
+		w.pk[30] = 3;
 		UI_MainDraw(&w, false);
 		snprintf(path, sizeof path, "%s/scope_spec.ppm", dir);
 		dump(path);
