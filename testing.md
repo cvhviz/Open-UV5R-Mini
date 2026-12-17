@@ -827,7 +827,7 @@ transmitter. Try with a second radio listening. Emulator: `node tests/tone_emu.m
 - [ ] The bottom line shows the other side in gray ("B CH-003 PMR3"); the TX timer, DTMF and notices still take its place
 - [ ] Frequency entry, A/B and a name in an installed font look right; nothing is left behind when the view changes
 
-## WATCH MODE SCOPE VIEW (in place of SINGLE WATCH), and tick marks on the meters
+## WATCH MODE SCOPE VIEW (in place of SINGLE WATCH)
 
 Personal build (local branch personal/scope-view). Screen previews (`tests/ui_preview.py`, scope_*) and the emulator
 (`tests/scope_emu.mjs`) only; not yet on a radio.
@@ -840,7 +840,6 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SCOPE SHOWS SPECTRUM: about a second after the channel goes quiet, bars build up over about a second; a known nearby station stands up in yellow, the frequency's own column in blue; the span is at the right ("525K" at 12.5K)
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
 - [ ] SCOPE SHOWS AUTO: the spectrum while quiet, the wave while heard or sending and 3 s after
-- [ ] Tick marks over the signal bar (SINGLE VFO, SCOPE VIEW) and over each side's bar while it shows (DUAL WATCH), at -120 to -60 dBm, brighter at -110, -90, -70
 
 ## 8.33 kHz airband step
 

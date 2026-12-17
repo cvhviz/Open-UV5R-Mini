@@ -256,18 +256,6 @@ static void draw_mic_bar(uint8_t x, uint8_t y, uint8_t h, int n, uint8_t mic)
 	}
 }
 
-/* Tick marks over a bar of n segments from x (-130 to -50 dBm), in the rows just above it (y is the bar's top):
- * every 10 dBm, at -110, -90 and -70 brighter and, with two rows, taller. */
-static void draw_ticks(uint8_t x, uint8_t y, int n, uint8_t rows, uint16_t bg)
-{
-	ST7735S_FillRect(x, (uint8_t)(y - rows), (uint8_t)(3 * n - 1), rows, bg);
-	for (int d = -120; d <= -60; d += 10) {
-		bool major = d == -110 || d == -90 || d == -70;
-		uint8_t tx = (uint8_t)(x + (d + 130) * (3 * n - 1) / 80), h = major ? rows : 1u;
-		ST7735S_FillRect(tx, (uint8_t)(y - h), 1, h, major ? COLOR_DIM : mix(bg, COLOR_DIM, 1, 2));
-	}
-}
-
 static int bar_lit(int dbm, int n)
 {
 	int lit = (dbm + 130) * n / 80;
@@ -790,12 +778,10 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		int lit = s->state == UI_STATE_TX ? DUAL_SEGS : s->dbm_now ? bar_lit(s->dbm_now, DUAL_SEGS)
 		        : s->dbm ? bar_lit(s->dbm, DUAL_SEGS) : s->fm_level ? s->fm_level * DUAL_SEGS / 60
 		        : s->meter > 0 ? s->meter * DUAL_SEGS / UI_METER_BARS : 0;
-		bool bar = !(s->state == UI_STATE_IDLE && s->meter <= 0), had = !(o->state == UI_STATE_IDLE && o->meter <= 0);
+		bool bar = !(s->state == UI_STATE_IDLE && s->meter <= 0);
 		if (!bar)
-			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y - 1u), 3 * DUAL_SEGS - 1, 4, s_bg);
-		else if (full || !had)               /* the tick marks with the bar, in the row over it */
-			draw_ticks(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), DUAL_SEGS, 1, s_bg);
-		if (bar && s->state == UI_STATE_TX && s->mic)   /* sending: the microphone's level */
+			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3 * DUAL_SEGS - 1, 3, s_bg);
+		else if (s->state == UI_STATE_TX && s->mic)   /* sending: the microphone's level */
 			draw_mic_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, s->mic);
 		else if (bar)
 			draw_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, lit, s->state == UI_STATE_TX ? COLOR_TX
@@ -885,8 +871,6 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			ST7735S_FillRect(0, SIGNAL_Y, LCD_WIDTH, SINGLE_Y + SINGLE_TAGS - SIGNAL_Y, s_bg);
 			ST7735S_FillRect(0, SINGLE_Y + SINGLE_TAGS + 9u, LCD_WIDTH, ROW_STEP_Y + 8u - SINGLE_Y - SINGLE_TAGS - 9u, s_bg);
 		}
-		if (full)                        /* the signal bar's tick marks, in the 2 rows over it */
-			draw_ticks(2, SIGNAL_Y, SIGNAL_SEGS, 2, s_bg);
 		if (v->scope) {
 			if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
 			    || s->fm_level != o->fm_level || s->mic != o->mic)
