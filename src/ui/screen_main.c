@@ -857,7 +857,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	    || differ(s->mode, o->mode)
 	    || s->shift != o->shift || s->tone_kind != o->tone_kind || differ(s->tone, o->tone) || differ(s->heard, o->heard)
 	    || s->scan_skip != o->scan_skip || s->ptt_id != o->ptt_id || s->rx_only != o->rx_only)
-		draw_tags(s, (uint8_t)(y + tags), active, !v->single);
+		draw_tags(s, (uint8_t)(y + tags), active, !v->single || v->scope);   /* SCOPE VIEW: tones there too */
 	if (v->single) {
 		if (wipe) {                      /* the signal bar's gaps and the rows' gaps: just before they are drawn */
 			ST7735S_FillRect(0, SIGNAL_Y, LCD_WIDTH, SINGLE_Y + SINGLE_TAGS - SIGNAL_Y, s_bg);

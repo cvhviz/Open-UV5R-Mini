@@ -71,6 +71,10 @@ const others = hs.filter((_, i) => Math.abs(i - 25) > 1);
 check(hs[25] >= 10 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
 check(px(s, 2 + 3 * 25, 108) === WARN, 'and is marked in yellow');
 check(await r.freq() === 146.52, 'the frequency is still 146.520 after the sweeps: ' + await r.freq());
+r.signal(14662000);                                // 146.620: 8 steps up, after battery save would have begun (10 s idle)
+await r.wait(12000);
+s = await r.shot('spec_late');
+check(column(s, 29) >= 10, 'past 10 s idle the sweep goes on (battery save waits): column 29 = ' + column(s, 29));
 
 r.signal(14652000);                                // on the frequency itself
 await r.wait(500);
@@ -86,9 +90,9 @@ await r.wait(800);
 s = await r.shot('auto_rx');
 check(lit(s, 99) > 30 && lit(s, 109) === 0, 'AUTO, heard: the wave (its middle line, nothing on the bottom row)');
 r.signal(0);
-await r.wait(5000);
+await r.wait(1000);
 s = await r.shot('auto_idle');
-check(lit(s, 109) > 30 && lit(s, 99) < 5 && count(s, TEXT, 24, 56) > 100, 'AUTO, 3 s after: the spectrum again (its bottom row)');
+check(lit(s, 109) > 30 && lit(s, 99) < 5 && count(s, TEXT, 24, 56) > 100, 'AUTO, 1 s after: the spectrum again (its bottom row)');
 
 check(await r.set('WATCH MODE', 0) === 'SINGLE VFO', 'SINGLE VFO');
 await r.key('EXIT'); await r.key('EXIT');
