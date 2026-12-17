@@ -578,6 +578,22 @@ int main(void)
 		for (i = 0, begins = 0; i < 49; i++)
 			begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
 		CHECK(!begins && DW_Tick(true, false, false, 10) == DW_BEGIN, "0.5 s after a transmission");
+		/* while the active side scans: a look once a second; a scan checking a level hit says so */
+		DW_Reset();
+		DW_SetActiveMs(DW_SCAN_ACTIVE_MS);
+		for (i = 0, begins = 0; i < 99; i++)
+			begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
+		CHECK(!begins && DW_Tick(true, false, false, 10) == DW_BEGIN, "scanning: the other side looked at after 1 s");
+		DW_SetActiveMs(DW_ACTIVE_MS);
+		DW_Reset();
+		SCAN_Start(1, SCAN_RESUME_CARRIER, 10);
+		CHECK(SCAN_Active() && !SCAN_Checking(), "a moving scan is not checking");
+		SCAN_Found(false);
+		CHECK(SCAN_Checking() && !SCAN_Holding(), "a level hit is checked");
+		SCAN_Skip();
+		CHECK(!SCAN_Checking(), "and not after a skip");
+		SCAN_Stop();
+		CHECK(!SCAN_Checking(), "nor once stopped");
 		DW_HoldOther();
 		for (i = 0, ends = 0; i < 49; i++)
 			ends += DW_Tick(true, false, false, 10) == DW_END;

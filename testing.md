@@ -135,6 +135,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 
 - [ ] Dual watch: 2 s on a side after a signal, half a second after a transmission
 - [ ] The DW tag goes away while dual watch is paused and comes back
+- [ ] Dual watch while one side scans: the other side is looked at once a second, a signal there is heard and held 2 s after it ends, then the scan goes on from where it was; a stop on a signal on the scanning side keeps it there
 - \[x\] Dual watch while an app is open
 - [ ] Fast scan: faster, stops on a signal, doesn't skip weak ones
 - [ ] Issue 23: fast scan in VFO on VHF at the default squelch runs quickly again and still stops on weak signals, NRF and NRFB

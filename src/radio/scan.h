@@ -28,6 +28,7 @@ void         SCAN_SetTick(uint16_t tick_ms);   /* the time since the last SCAN_T
 void         SCAN_Stop(void);
 bool         SCAN_Active(void);
 bool         SCAN_Holding(void);          /* stopped on a signal */
+bool         SCAN_Checking(void);         /* moving, but a level hit is being checked before the next hop */
 int          SCAN_Dir(void);
 void SCAN_SetDir(int dir);     /* the way it goes, without a new start: a stop on a signal stays until SCAN_Skip */
 void         SCAN_Skip(void);             /* not holding any more: the caller hops */

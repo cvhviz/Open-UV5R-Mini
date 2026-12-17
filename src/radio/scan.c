@@ -23,6 +23,7 @@ void SCAN_SetTick(uint16_t tick_ms) { s_tick = tick_ms ? tick_ms : 1u; }
 void SCAN_Stop(void) { s_on = s_hold = false; }
 bool SCAN_Active(void) { return s_on; }
 bool SCAN_Holding(void) { return s_on && s_hold; }
+bool SCAN_Checking(void) { return s_on && !s_hold && s_dwell > SCAN_DWELL_MS; }
 int  SCAN_Dir(void) { return s_dir; }
 void SCAN_Skip(void) { s_hold = false; s_ms = 0; s_dwell = SCAN_DWELL_MS; }
 void SCAN_Found(bool fm) { s_ms = 0; s_dwell = fm ? SCAN_PROBE_MS : SCAN_CHECK_MS; }
