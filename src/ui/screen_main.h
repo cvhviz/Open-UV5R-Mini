@@ -29,8 +29,6 @@
  *   y 89-109  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right, mirrored about
  *             y 99), or the spectrum around the frequency (its own column in the accent color, the strongest in yellow)
  *
- * The signal bars have tick marks every 10 dBm, taller at -110, -90 and -70 (above the bar).
- *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
  * The app fills a UiMain_t with what should be on screen and calls UI_MainDraw; only what changed is drawn again
