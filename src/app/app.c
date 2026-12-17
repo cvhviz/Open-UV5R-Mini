@@ -6189,6 +6189,7 @@ void APP_Tick(void)
 	bool scanning = SCAN_Active();
 	bool scan_dw = scanning && SCAN_Holding();
 	DW_SetActiveMs(SCAN_Active() ? DW_SCAN_ACTIVE_MS : DW_ACTIVE_MS);
+	DW_SetHangMs(SCAN_Active() ? DW_SCAN_HANG_MS : DW_HANG_MS);   /* scanning: the scan goes on soon after */
 	/* shown on the main screen: paused by a key entry, a scan, a signal, the 2 s after one... (battery save looks at both
 	 * sides in turn by itself) */
 		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || s_mode[s_active]

@@ -588,6 +588,19 @@ int main(void)
 		CHECK(DW_Due() && !DW_Peeking(), "due at 980 ms: the scan holds its next hop for it");
 		begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
 		CHECK(!begins && DW_Tick(true, false, false, 10) == DW_BEGIN, "scanning: the other side looked at after 1 s");
+		{                                    /* scanning: the other side kept 0.5 s after its signal ends, not 2 s */
+			DW_SetHangMs(DW_SCAN_HANG_MS);
+			for (i = 0; i < 5; i++)
+				DW_Tick(true, false, true, 10);
+			CHECK(DW_Held(), "scanning: the other side's signal holds it");
+			for (i = 0, ends = 0; i < 49; i++)
+				ends += DW_Tick(true, false, false, 10) == DW_END;
+			CHECK(!ends && DW_Tick(true, false, false, 10) == DW_END, "scanning: back 0.5 s after it goes");
+			DW_SetHangMs(DW_HANG_MS);
+			DW_Reset();
+			for (i = 0; i < 100; i++)
+				DW_Tick(true, false, false, 10);
+		}
 		DW_Tick(true, false, false, 10);     /* the look ends; checks of level hits then come every 150 ms */
 		for (i = 0; i < 25; i++)
 			ends += DW_Tick(true, false, false, 10) == DW_END;

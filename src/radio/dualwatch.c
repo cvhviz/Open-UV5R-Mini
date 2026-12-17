@@ -3,9 +3,10 @@
 
 static bool s_peek, s_held, s_after;       /* s_after: the active side had a signal or transmitted */
 static uint32_t s_ms, s_wait, s_hang = DW_HANG_MS;   /* how long to stay: on the active side, on the other */
-static uint16_t s_active_ms = DW_ACTIVE_MS;
+static uint16_t s_active_ms = DW_ACTIVE_MS, s_hang_ms = DW_HANG_MS;
 
 void DW_SetActiveMs(uint16_t ms) { s_active_ms = ms; }
+void DW_SetHangMs(uint16_t ms) { s_hang_ms = ms; }
 void DW_Defer(uint16_t tick_ms) { if (!s_peek && s_ms < 60000u) s_ms += tick_ms; }
 bool DW_Due(void) { return !s_peek && s_ms + DW_DUE_SLACK >= (s_after ? s_wait : s_active_ms); }
 
@@ -35,7 +36,7 @@ DwAction_t DW_Tick(bool enabled, bool busy, bool open, uint16_t tick_ms)
 			s_peek = true;
 			s_held = false;
 			s_ms = 0;
-			s_hang = DW_HANG_MS;
+			s_hang = s_hang_ms;
 			return DW_BEGIN;
 		}
 		return DW_NONE;
@@ -46,7 +47,7 @@ DwAction_t DW_Tick(bool enabled, bool busy, bool open, uint16_t tick_ms)
 		bool first = !s_held;
 		s_held = true;
 		s_ms = 0;
-		s_hang = DW_HANG_MS;
+		s_hang = s_hang_ms;
 		return first ? DW_HELD : DW_NONE;
 	}
 	if (s_ms >= (s_held ? s_hang : DW_PEEK_MS)) {
