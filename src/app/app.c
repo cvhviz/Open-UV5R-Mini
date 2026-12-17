@@ -273,12 +273,14 @@ static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UN
 static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
 static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25 bit 0) */
 /* WATCH MODE SCOPE VIEW (2026-12-17, in place of SINGLE WATCH): the active side as on SINGLE VFO, and under its tags a
- * panel (ui/screen_main.h) that SCOPE SHOWS: 0 WAVE, the voice's level going by (received or sent); 1 SPECTRUM, the
+ * panel (ui/screen_main.h) that SCOPE SHOWS: 0 WAVE, the voice's level going by (received or sent); 3 BARS, the same as
+ * bars jumping in place; 1 SPECTRUM, the
  * band around the frequency while nothing is heard; 2 AUTO, the spectrum, and the wave while a signal is heard or
  * sent and SCOPE_WAVE_MS after. Kept in MODE_REC 25 bits 1-2. */
 static uint8_t  s_scope_kind;
-enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO };
+enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO, SCOPE_BARS };
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
+static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
@@ -386,7 +388,7 @@ static void mode_load(void)
 		uint8_t v[2];
 		EXTFLASH_Read(MODE_REC + 25u, v, sizeof v);
 		s_one = v[1] == 'V' && (v[0] & 1u);
-		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) <= SCOPE_AUTO ? v[0] >> 1 & 3u : SCOPE_WAVE;
+		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) <= SCOPE_BARS ? v[0] >> 1 & 3u : SCOPE_WAVE;
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -1076,14 +1078,15 @@ static void main_view(UiMain_t *v)
 	v->single = !gStock.raw[SET_DUAL_WATCH];   /* SINGLE VFO and SCOPE VIEW */
 	v->scope = UI_SCOPE_NONE;
 	if (v->single && !s_one) {
-		bool wave = s_scope_kind == SCOPE_WAVE || (s_scope_kind == SCOPE_AUTO && s_wave_left);
+		bool bars = s_scope_kind == SCOPE_BARS;
+		bool wave = bars || s_scope_kind == SCOPE_WAVE || (s_scope_kind == SCOPE_AUTO && s_wave_left);
 		v->scope = wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
-			v->col[i] = wave ? s_wave[i] : s_spec_h[i];
+			v->col[i] = bars ? s_bars[i] : wave ? s_wave[i] : s_spec_h[i];
 		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
 		v->col_tx = RADIO_State() == RADIO_TX;
 		if (wave)
-			copy_text(v->scope_right, "WAVE", sizeof v->scope_right);
+			copy_text(v->scope_right, bars ? "BARS" : "WAVE", sizeof v->scope_right);
 		else {                           /* the span: "525K", "1.05M" */
 			unsigned k = v->side[v->active].step * UI_SCOPE_N / 100u, n = 0;
 			char *p = v->scope_right;
@@ -1339,7 +1342,7 @@ static const char *const L_ONOFF[] = { "OFF", "ON" };
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
 static const char *const L_WATCH[] = { "SINGLE VFO", "SCOPE VIEW", "DUAL WATCH" };
-static const char *const L_SCOPE[] = { "WAVE", "SPECTRUM", "AUTO" };   /* SCOPE SHOWS (s_scope_kind) */
+static const char *const L_SCOPE[] = { "WAVE", "SPECTRUM", "AUTO", "BARS" };   /* SCOPE SHOWS (s_scope_kind) */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
 /* stock's 0-4, then ours: 30 s to 5 min. CHIRP lists only stock's and shows a longer one as Always On (it writes the
@@ -1433,7 +1436,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("END BEEP",   &s_end_beep,        2, L_ONOFF),           /* row 36: a beep here when a signal heard ends */
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
-	CHOICES("SCOPE SHOWS", &s_scope_kind,     3, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel */
+	CHOICES("SCOPE SHOWS", &s_scope_kind,     4, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1459,7 +1462,8 @@ static const SetItem_t SET_ITEMS[] = {
 #define M_BTNMAP   (M_TASKS + 1)         /* the BUTTON MAP page */
 #define M_ABOUT    (M_BTNMAP + 1)
 #define M_PRIO     (M_ABOUT + 1)         /* PRIORITY CH: OFF or a channel (s_prio) */
-#define M_NORMAL   (M_PRIO + 1)          /* the normal menu: items 1..M_NORMAL */
+#define M_DISPPG   (M_PRIO + 1)          /* the DISPLAY & SOUND page */
+#define M_NORMAL   (M_DISPPG + 1)        /* the normal menu: items 1..M_NORMAL */
 /* Hidden items, after the normal ones: shown only when the radio was switched on with = held (the update mode's key
  * without PTT-A), which opens the menu at the first of them. They go again when the menu is left. */
 #define M_REGION   M_NORMAL
@@ -1478,15 +1482,17 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
                                   M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
 static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_TSCAN, M_TSCANSAVE, M_ZONE, SI(34),
-                                    M_PRIO, SI(35), SI(36), SI(37), SI(39) };
+                                    M_PRIO, SI(35), SI(37) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
-static const uint8_t SEC_SYS[] = { SI(31), SI(1), SI(0), SI(38), SI(15), SI(16), M_BATT, M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
+static const uint8_t SEC_SYS[] = { SI(31), M_DISPPG, M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
                                    SI(14), M_NAME, M_BTNMAP, M_TASKS,
 #if KEYTEST_ENABLE
                                    M_KEYTEST,
 #endif
                                    M_REGION, M_TXLOCK, M_PCINST, M_BATRST };
 #define HIDDEN_N 4                       /* the hidden items at the end of SEC_SYS */
+/* DISPLAY & SOUND, a page of SYSTEM's as BUTTON MAP is (2026-12-17): the screen's settings, then the beeps */
+static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(15), SI(16), M_BATT, SI(39), SI(1), SI(36) };
 static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(25), SI(26), SI(27) };
 
 /* APPS and BLUETOOTH: one row per app found in flash (module/loader.h); menu ids M_APP0 + n, the radio apps first,
@@ -1512,12 +1518,14 @@ static const Section_t SECTIONS[] = {
 	{ "APPS",      0, 0, 0 },
 	{ "BLUETOOTH", 0, 0, 1 },
 	{ "SYSTEM",   SEC_SYS,  sizeof SEC_SYS, 0 },     /* the hidden items are at its end */
-	{ "BUTTON MAP", SEC_KEYS, sizeof SEC_KEYS, 0 },  /* a page of SYSTEM's, not on the first one */
+	{ "DISPLAY/SOUND", SEC_DISP, sizeof SEC_DISP, 0 },   /* pages of SYSTEM's, not on the first one */
+	{ "BUTTON MAP", SEC_KEYS, sizeof SEC_KEYS, 0 },
 };
 #define SEC_COUNT ((int)(sizeof SECTIONS / sizeof SECTIONS[0]))
 #define SEC_MAP    (SEC_COUNT - 1)       /* BUTTON MAP */
-#define SEC_SYSTEM (SEC_COUNT - 2)
-#define SEC_TOP    SEC_MAP               /* how many are on the first page, before ABOUT */
+#define SEC_DISP_PG (SEC_COUNT - 2)      /* DISPLAY & SOUND */
+#define SEC_SYSTEM (SEC_COUNT - 3)
+#define SEC_TOP    SEC_DISP_PG           /* how many are on the first page, before ABOUT */
 static int8_t  s_menu_sec = -1;          /* the section open; -1 = the first page */
 static uint8_t s_menu_page_sel;          /* the first page's selected row (SEC_TOP = ABOUT) */
 static bool    s_menu_del;               /* an app is about to be deleted: MENU does it (EXIT held on it) */
@@ -1587,6 +1595,7 @@ static const char *menu_name(int i)
 	case M_ABOUT:   return "ABOUT";
 	case M_TASKS:   return "TASK MANAGER";
 	case M_BTNMAP:  return "BUTTON MAP";
+	case M_DISPPG:  return "DISPLAY/SOUND";
 	case M_REGION:  return "REGION";
 	case M_TXLOCK:  return "TX LOCK";
 	case M_PCINST:  return "PC INSTALL";
@@ -1927,7 +1936,7 @@ static const char *menu_value(int i, char *b)
 #else
 	case M_CHSAVE: case M_CHDEL: case M_SCANADD: return "NO SAVE";
 #endif
-	case M_SLEEPNOW: case M_BTNMAP: return "PRESS MENU";
+	case M_SLEEPNOW: case M_BTNMAP: case M_DISPPG: return "PRESS MENU";
 	case M_NAME:
 		return s_menu_edit ? s_name_buf : gRadioName;
 	case M_PRIO: {                       /* "OFF", or the channel's number and name: "005 TOWER" */
@@ -3725,6 +3734,9 @@ static void menu_enter(void)
 	case M_BTNMAP:
 		menu_open(SEC_MAP, M_EQ_PRESS);
 		return;
+	case M_DISPPG:
+		menu_open(SEC_DISP_PG, SI(0));
+		return;
 	case M_BATRST:
 		s_menu_rst = true;
 		return;
@@ -4014,6 +4026,8 @@ static void key_menu(KEY_Code_t k)
 			s_freq_n = 0;
 		} else if (s_menu_sec == SEC_MAP)
 			menu_open(SEC_SYSTEM, M_BTNMAP);
+		else if (s_menu_sec == SEC_DISP_PG)
+			menu_open(SEC_SYSTEM, M_DISPPG);
 		else {
 			s_menu_page_sel = (uint8_t)s_menu_sec;
 			s_menu_sec = -1;
@@ -5908,6 +5922,7 @@ static void app_result(AppsResult_t r)
 /* ------------------------------------------------------------------------------------------- SCOPE VIEW */
 #define SCOPE_WAVE_MS   3000u            /* AUTO: the wave stays this long after a signal */
 #define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
+#define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
 #define WAVE_RANGE        24             /* the wave's height: 36 dB (1.5 dB steps) under its recent top */
 #define SPEC_EVERY_MS    100u            /* a burst of the spectrum this often while nothing is heard */
 #define SPEC_BURST         4u            /* its columns: about 15 ms off the frequency */
@@ -5928,15 +5943,19 @@ static uint8_t voice_steps(uint16_t a)
 	return (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));
 }
 
-static uint8_t  s_wave_hi, s_wave_top = WAVE_RANGE;
-static uint16_t s_wave_ms, s_wave_fall;
+static uint8_t  s_wave_top = WAVE_RANGE, s_wave_hi;
+static uint16_t s_wave_ms, s_bars_ms, s_wave_fall, s_wave_lv;   /* s_wave_lv: BARS' level, 16ths of UI_WAVE_MAX's pixels */
+static uint32_t s_wave_rng = 1u;
 
-/* The wave: while sending the microphone's level (REG_64), while a signal is heard REG_6F's low 7 bits taken as dB
- * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not). Drawn WAVE_RANGE under the recent loudest, which
- * falls back by a step every 150 ms, so any level of voice fills the panel. */
+/* The voice's level: while sending the microphone's (REG_64), while a signal is heard REG_6F's low 7 bits taken as dB
+ * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not), WAVE_RANGE under the
+ * recent loudest, which falls back by a step every 150 ms, so any level of voice fills the panel.
+ * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
+ * BARS: the level rises at once and falls by an eighth every WAVE_FRAME_MS; the bars show it tallest in the middle and
+ * a fifth of it at the ends, each a random 60-100 % of its share every frame so they move. */
 static void wave_tick(void)
 {
-	uint8_t lv = 0;
+	uint8_t lv = 0, c;
 	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && !s_peek;
 
 	if (tx)
@@ -5955,10 +5974,13 @@ static void wave_tick(void)
 			s_wave_top--;
 	}
 	{
-		int h = ((int)lv - (s_wave_top - WAVE_RANGE)) * UI_WAVE_MAX / WAVE_RANGE;
-		uint8_t c = !lv || h < 0 ? 0u : h > UI_WAVE_MAX ? UI_WAVE_MAX : (uint8_t)h;
+		int h = lv ? ((int)lv - (s_wave_top - WAVE_RANGE)) * UI_WAVE_MAX * 16 / WAVE_RANGE : 0;
+		uint16_t h16 = h < 0 ? 0u : h > UI_WAVE_MAX * 16 ? UI_WAVE_MAX * 16u : (uint16_t)h;
+		c = (uint8_t)(h16 / 16u);
 		if (c > s_wave_hi)
 			s_wave_hi = c;
+		if (h16 > s_wave_lv)
+			s_wave_lv = h16;
 	}
 	if ((s_wave_ms += APP_TICK_MS) >= WAVE_COL_MS) {
 		s_wave_ms = 0;
@@ -5967,6 +5989,18 @@ static void wave_tick(void)
 		s_wave[UI_SCOPE_N - 1u] = s_wave_hi;
 		s_wave_hi = 0;
 	}
+	if (s_scope_kind != SCOPE_BARS || (s_bars_ms += APP_TICK_MS) < WAVE_FRAME_MS)
+		return;
+	s_bars_ms = 0;
+	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+		int k = 2 * (int)i - (UI_SCOPE_N - 1);                               /* -41..41: from the middle */
+		uint32_t bell = 256u - (uint32_t)(k * k) * 205u / (uint32_t)((UI_SCOPE_N - 1) * (UI_SCOPE_N - 1));
+		uint32_t jit;
+		s_wave_rng = s_wave_rng * 1103515245u + 12345u;
+		jit = 154u + (s_wave_rng >> 16) % 103u;                            /* 60-100 % */
+		s_bars[i] = (uint8_t)(((uint32_t)s_wave_lv * bell * jit + (8u << 16)) >> 20);
+	}
+	s_wave_lv = (uint16_t)(s_wave_lv - (s_wave_lv + 7u) / 8u);
 }
 
 static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
@@ -6721,7 +6755,7 @@ static const Extra_t EXTRA[] = {
 static bool is_setting(int id)           /* a menu row that is a value to change, now */
 {
 	switch (id) {
-	case M_SCAN: case M_TSCAN: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_TASKS: case M_BTNMAP: case M_ABOUT:
+	case M_SCAN: case M_TSCAN: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_TASKS: case M_BTNMAP: case M_DISPPG: case M_ABOUT:
 #if KEYTEST_ENABLE
 	case M_KEYTEST:
 #endif

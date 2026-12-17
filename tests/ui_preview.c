@@ -183,6 +183,8 @@ static int single_scenes(const char *dir)
 		UiMain_t w = s;
 		static const uint8_t talk[UI_SCOPE_N] = { 0, 0, 1, 3, 6, 8, 5, 9, 4, 2, 0, 0, 2, 5, 7, 10, 6, 3, 7, 4, 1, 0,
 		                                          0, 1, 4, 6, 3, 8, 9, 5, 2, 6, 4, 2, 0, 0, 0, 3, 5, 7, 4, 2 };
+		static const uint8_t bars[UI_SCOPE_N] = { 1, 2, 3, 2, 3, 4, 5, 5, 6, 4, 6, 5, 6, 6, 7, 6, 6, 8, 7, 8, 8, 8, 7, 8, 6, 6, 8, 6, 7, 6, 7, 4, 6, 6, 4, 4, 5,
+		                                          4, 2, 2, 2, 1 };
 		static const uint8_t band[UI_SCOPE_N] = { 2, 3, 2, 2, 4, 3, 2, 2, 3, 2, 2, 3, 2, 4, 9, 15, 9, 3, 2, 2, 2, 3,
 		                                          5, 3, 2, 2, 3, 2, 2, 2, 3, 2, 2, 3, 2, 2, 4, 2, 3, 2, 2, 3 };
 		w.scope = UI_SCOPE_WAVE;
@@ -191,6 +193,11 @@ static int single_scenes(const char *dir)
 		strcpy(w.scope_right, "WAVE");
 		UI_MainDraw(&w, true);
 		snprintf(path, sizeof path, "%s/scope_wave.ppm", dir);
+		dump(path);
+		memcpy(w.col, bars, sizeof bars);   /* BARS: the same level jumping in place */
+		strcpy(w.scope_right, "BARS");
+		UI_MainDraw(&w, false);
+		snprintf(path, sizeof path, "%s/scope_bars.ppm", dir);
 		dump(path);
 		w.side[0].state = UI_STATE_IDLE;
 		w.side[0].dbm = 0;
