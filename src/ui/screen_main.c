@@ -414,14 +414,14 @@ static void draw_band(const UiSide_t *s, const char *entry, bool active)
 		UFONT_Print(t, x, ty, fg, s_bg, (uint8_t)len);
 		return;
 	}
-	if (!entry[0] && !s->big[0] && len == 9 && t[3] == '.') {
-		/* "146.52" large, "000" small on its baseline */
-		const uint8_t x = 1, ty = BAND_Y + 4, sx = x + 108, sy = ty + 14;
-		char small[4] = { t[6], t[7], t[8], 0 };
+	if (!entry[0] && !s->big[0] && len >= 7 && len <= 9 && t[3] == '.') {
+		/* "146.52" large, "000" small on its baseline; an 8.33 kHz airband name "118.01" and "0" the same way */
+		const uint8_t x = 1, ty = BAND_Y + 4, sx = x + 108, sy = ty + 14, sw = (uint8_t)(6u * (len - 6u));
+		char small[4] = { t[6], len > 7 ? t[7] : 0, len > 8 ? t[8] : 0, 0 };
 		clear_around(BAND_Y, BAND_H, 0, x, ty, 127, 24);
 		ST7735S_FillRect(sx, ty, (uint8_t)(LCD_WIDTH - sx), 14, s_bg);
 		ST7735S_FillRect(sx, (uint8_t)(sy + 8), (uint8_t)(LCD_WIDTH - sx), (uint8_t)(ty + 24 - sy - 8), s_bg);
-		ST7735S_FillRect((uint8_t)(sx + 18), sy, (uint8_t)(LCD_WIDTH - sx - 18), 8, s_bg);
+		ST7735S_FillRect((uint8_t)(sx + sw), sy, (uint8_t)(LCD_WIDTH - sx - sw), 8, s_bg);
 		char mhz[7] = { t[0], t[1], t[2], t[3], t[4], t[5], 0 };
 		UI_PrintString(mhz, x, ty, fg, s_bg, 3);
 		UI_PrintString(small, sx, sy, fg, s_bg, 1);
