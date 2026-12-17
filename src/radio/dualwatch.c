@@ -3,6 +3,9 @@
 
 static bool s_peek, s_held, s_after;       /* s_after: the active side had a signal or transmitted */
 static uint32_t s_ms, s_wait, s_hang = DW_HANG_MS;   /* how long to stay: on the active side, on the other */
+static uint16_t s_active_ms = DW_ACTIVE_MS;
+
+void DW_SetActiveMs(uint16_t ms) { s_active_ms = ms; }
 
 /* the pause after a signal outlives it: a key or a menu doesn't end it early */
 void DW_Reset(void) { s_peek = s_held = false; s_ms = 0; }
@@ -25,7 +28,7 @@ DwAction_t DW_Tick(bool enabled, bool busy, bool open, uint16_t tick_ms)
 			s_after = true;
 			s_ms = 0;
 			s_wait = DW_AFTER_MS;
-		} else if (s_ms >= (s_after ? s_wait : DW_ACTIVE_MS)) {
+		} else if (s_ms >= (s_after ? s_wait : s_active_ms)) {
 			s_after = false;
 			s_peek = true;
 			s_held = false;

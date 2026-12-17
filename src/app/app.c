@@ -4587,6 +4587,7 @@ static void dw_begin(void)
 {
 	Vfo_t keep = gVfo;
 
+	sweep_end();                         /* a moving scan: the receiver back from its sweep, gVfo where it got to */
 	side_save();
 	gVfo = s_side[s_active ^ 1u].vfo;
 	gVfo.volume = keep.volume;            /* one volume for both, as stock; the squelch is the other side's own */
@@ -6175,19 +6176,25 @@ void APP_Tick(void)
 	 * A side at squelch 0 that isn't the active one is not jumped to either: it would be noise every time (Sean,
 	 * 2026-12-16). The active side's own squelch: during a peek gVfo holds the other side's. */
 	bool sq_open = !(s_peek ? s_side[s_active].vfo.squelch : gVfo.squelch) || !s_side[s_active ^ 1u].vfo.squelch;
+	/* A moving scan lets dual watch look at the other side once a second (the scan waits meanwhile, scan_tick); one
+	 * stopped on a signal, or checking a level hit, keeps it away. */
+	bool scan_dw = SCAN_Active() && (SCAN_Holding() || SCAN_Checking());
+	DW_SetActiveMs(SCAN_Active() ? DW_SCAN_ACTIVE_MS : DW_ACTIVE_MS);
 	/* shown on the main screen: paused by a key entry, a scan, a signal, the 2 s after one... (battery save looks at both
 	 * sides in turn by itself) */
-		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]
+		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || s_mode[s_active]
 	            || RADIO_State() == RADIO_TX || s_tail_ms || s_peek_held || s_prio_on || DW_Waiting() || (!s_peek && RADIO_Carrier())
 	            || sq_open || cw_shown() || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
 	{
 		/* what keeps both dual watch's and the priority channel's looks away; a mode keeps its side */
 		bool held = ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]
 		            || RADIO_State() == RADIO_TX;
+		bool dw_held = ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || s_mode[s_active]
+		               || RADIO_State() == RADIO_TX;
 		const Vfo_t *own = s_prio_on ? &s_side[s_active].vfo : &gVfo;   /* the active side's own, while the priority is tuned */
 
 		if (!s_duty_on && !RADIO_OverlayOn()) /* not while broadcast FM or the APP_RF overlay owns receive */
-			dw_tick(held || sq_open || !(s_screen == SCREEN_MAIN || (s_screen == SCREEN_APP && dw_in_app()))
+			dw_tick(dw_held || sq_open || !(s_screen == SCREEN_MAIN || (s_screen == SCREEN_APP && dw_in_app()))
 			        || s_prio_on                 /* the priority channel is tuned: its look or its signal first */
 			        || (s_screen == SCREEN_MAIN && cw_shown()) || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
 		prio_tick(held || !own->squelch || SCAN_Holding() || s_screen != SCREEN_MAIN || s_tail_ms || s_eot || s_tx_swapped
@@ -6203,7 +6210,7 @@ void APP_Tick(void)
 		light_wake();
 	if (ptt)
 		SCAN_Stop();
-	else
+	else if (!s_peek)                    /* dual watch is looking at the other side: the scan waits where it is */
 		scan_tick();
 	if (!SCAN_Active())
 		sweep_end();
