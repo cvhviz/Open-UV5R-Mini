@@ -291,6 +291,35 @@ static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI
 static uint8_t s_smap[UI_SCOPE_N];
 static uint8_t s_smap_col = UI_SCOPE_N;  /* where the scan is (UI_SCOPE_N: not yet) */
 static uint8_t s_smap_end;               /* the last column of where it is (a channel can have several) */
+static uint8_t s_smap_lo;                /* the map's floor (dB), moved only past SMAP_FLOOR_HYST */
+#define SMAP_FLOOR_HYST    3u            /* the map's floor moves only when the noise moves this far (dB) */
+#define SPEC_FLOOR_HYST    4u            /* the spectrum's floor: 2 dB (the quietest column moved it each sweep) */
+#define SPEC_NOISE_RAW     2u            /* the noise up to 1 dB over the typical stays on the floor row */
+
+/* n_of_4 quarters of the way up the non-zero columns of w (16-bit) or b (bytes), 0 with none: a floor that one quiet
+ * or loud column does not move */
+static uint16_t scope_rank(const uint16_t *w, const uint8_t *b, unsigned n_of_4)
+{
+	uint16_t v[UI_SCOPE_N];
+	unsigned k = 0;
+
+	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+		uint16_t x = w ? w[i] : b[i];
+		if (x) {
+			unsigned j = k++;
+			for (; j && v[j - 1u] > x; j--)
+				v[j] = v[j - 1u];
+			v[j] = x;
+		}
+	}
+	return k ? v[(k - 1u) * n_of_4 / 4u] : 0u;
+}
+
+/* move a floor to where the noise is, only when it is more than hyst away (so it does not bob a pixel) */
+static uint16_t floor_follow(uint16_t cur, uint16_t now, uint16_t hyst)
+{
+	return !cur || now >= cur + hyst || now + hyst <= cur ? now : cur;
+}
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
 /* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17) */
@@ -1112,16 +1141,13 @@ static void main_view(UiMain_t *v)
 		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
 		v->col_tx = RADIO_State() == RADIO_TX;
 		if (map) {
-			unsigned lo = 255;
-			for (unsigned i = 0; i < UI_SCOPE_N; i++)
-				if (s_smap[i] && s_smap[i] < lo)
-					lo = s_smap[i];
+			unsigned lo = s_smap_lo;
 			/* turned so that where the scan is stays at the right edge, what it read before trailing off to the
 			 * left (the middle and the left edge: 2026-12-17, the right half was empty for a whole first pass) */
 			unsigned at = s_smap_col < UI_SCOPE_N ? s_smap_end : UI_SCOPE_N - 1u;
 			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
 				uint8_t lv = s_smap[(at + 1u + i) % UI_SCOPE_N];
-				int h = lv ? ((int)lv - (int)lo + 3) * UI_SPEC_MAX * 2 / 60 : 0;   /* 30 dB high */
+				int h = lv ? ((int)lv - (int)lo) * UI_SPEC_MAX * 2 / 60 : 0;   /* 30 dB high, the floor row up to 2.7 dB */
 				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 			}
 			v->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N - 1u : UI_SCOPE_N;
@@ -2800,6 +2826,7 @@ static void smap_put(uint16_t raw)
 		s_smap[i] = c0 != s_smap_col || lv > s_smap[i] ? (uint8_t)lv : s_smap[i];
 	s_smap_col = (uint8_t)c0;
 	s_smap_end = (uint8_t)(c1 - 1u);
+	s_smap_lo = (uint8_t)floor_follow(s_smap_lo, scope_rank(0, s_smap, 1u), SMAP_FLOOR_HYST);   /* the quietest quarter */
 }
 
 static void scan_hop(void)
@@ -2883,6 +2910,7 @@ static void scan_start(int dir)
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
 			s_smap[i] = 0;
 		s_smap_col = UI_SCOPE_N;
+		s_smap_lo = 0;
 	}
 
 	SCAN_Start(dir, (ScanResume_t)(m <= 2 ? m : 1), APP_TICK_MS);
@@ -5990,7 +6018,6 @@ static void app_result(AppsResult_t r)
 #define SPEC_BURST         8u            /* its columns: about 26 ms off the frequency (4 made a sweep 1 s long) */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
 #define SPEC_QUIET_MS   1000u            /* and only once nothing has been heard for this long */
-#define SPEC_UNDER_RAW     6u            /* its bottom 3 dB under the quietest column */
 
 /* a level in 1.5 dB steps from the BK4819's voice amplitude (REG_64), as the microphone meter: 6 dB a bit from 8 */
 static uint8_t voice_steps(uint16_t a)
@@ -6071,7 +6098,8 @@ static uint16_t s_spec_ms, s_spec_quiet, s_spec_lo, s_spec_top;   /* s_spec_top:
 /* The spectrum: UI_SCOPE_N frequencies one step apart, the active side's in the middle, measured SPEC_BURST at a time
  * every SPEC_EVERY_MS through the spectrum app's probe, back on the frequency after each burst (about 30 % of the time
  * away). Only while nothing at all is heard there (no carrier, tone or not, for SPEC_QUIET_MS: a burst restarts the
- * sub-tone decoder), and not while anything else has the receiver. The scale follows the noise as in the app. */
+ * sub-tone decoder), and not while anything else has the receiver. The floor is the typical column, moved only past SPEC_FLOOR_HYST (2026-12-17: it
+ * bobbed a pixel as the quietest column changed). */
 static void spec_tick(bool want)
 {
 	uint32_t step = RADIO_Air833(&gVfo) ? 833u : RADIO_StepAt(gVfo.step);
@@ -6103,22 +6131,21 @@ static void spec_tick(bool want)
 		/* as the app: a rise shows at once, a fall halves the gap each sweep */
 		s_spec[i] = r >= s_spec[i] || !s_spec_swept ? r : (uint16_t)((s_spec[i] + r) / 2u);
 		if (++s_spec_pos >= UI_SCOPE_N) {
-			uint16_t lo = 0xFFFFu, best = 0;
+			uint16_t best = 0;
 			uint32_t sum = 0;
 			unsigned k = 0, m = 0;
 			s_spec_pos = 0;
 			s_spec_swept = true;
 			for (unsigned j = 0; j < UI_SCOPE_N; j++)
 				if (s_spec[j]) {
-					lo = s_spec[j] < lo ? s_spec[j] : lo;
 					sum += s_spec[j];
 					k++;
 					if (s_spec[j] > best)
 						best = s_spec[j], m = j;
 				}
 			if (k) {
-				lo = lo > SPEC_UNDER_RAW ? (uint16_t)(lo - SPEC_UNDER_RAW) : 0u;
-				s_spec_lo = s_spec_lo ? (uint16_t)((s_spec_lo + lo) / 2u) : lo;
+				/* the floor: the typical column (the middle one), moved only past SPEC_FLOOR_HYST */
+				s_spec_lo = floor_follow(s_spec_lo, scope_rank(s_spec, 0, 2u), SPEC_FLOOR_HYST);
 				s_spec_mark = best >= sum / k + 20u ? (uint8_t)m : UI_SCOPE_N;   /* 10 dB over the average */
 				/* auto scale: the strongest at once, then down an eighth of the way each sweep */
 				s_spec_top = best >= s_spec_top ? best : (uint16_t)(s_spec_top - (s_spec_top - best + 7u) / 8u);
@@ -6131,7 +6158,7 @@ static void spec_tick(bool want)
 	int span = s_spec_top > s_spec_lo ? (int)(s_spec_top - s_spec_lo) : 0;
 	span = span < (int)SPEC_SPAN_MIN ? (int)SPEC_SPAN_MIN : span > (int)SPEC_SPAN_RAW ? (int)SPEC_SPAN_RAW : span;
 	for (unsigned j = 0; j < UI_SCOPE_N; j++) {
-		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo) * UI_SPEC_MAX / span : 0;
+		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo - (int)SPEC_NOISE_RAW) * UI_SPEC_MAX / span : 0;
 		s_spec_h[j] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 		/* the peak hold: up at once, down SPEC_PK_FALL 16ths of a pixel a burst (a pixel in about half a second) */
 		s_spec_pk[j] = s_spec_pk[j] > s_spec_h[j] * 16u + SPEC_PK_FALL ? (uint8_t)(s_spec_pk[j] - SPEC_PK_FALL)

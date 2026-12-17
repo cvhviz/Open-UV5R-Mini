@@ -579,7 +579,7 @@ static void draw_signal(const UiSide_t *s)
 
 /* SCOPE VIEW's panel: one column. A wave column is mirrored about the middle line (0: a dot on it), green, yellow from
  * two thirds of the height, red from five sixths, as the microphone's bar; a spectrum column stands on the bottom row,
- * the frequency's own (the middle) in the accent color, the strongest in yellow. */
+ * the frequency's own (the middle) in the accent color, dotted up to the top, the strongest in yellow. */
 static void scope_col(const UiMain_t *v, unsigned i)
 {
 	uint8_t x = (uint8_t)(2u + 3u * i), h = v->col[i];
@@ -608,7 +608,10 @@ static void scope_col(const UiMain_t *v, unsigned i)
 			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), w, h, COLOR_WARN);
 			return;
 		}
-		if (h < UI_SPEC_MAX)
+		if (mid && i != v->col_mark) {   /* the frequency's own: dotted up to the top, so it is found at a glance */
+			for (uint8_t y = 0; y < UI_SPEC_MAX - h; y++)
+				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + y), 2, 1, y % 2u ? s_bg : COLOR_ACCENT);
+		} else if (h < UI_SPEC_MAX)
 			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
 		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u || here ? c : mid ? COLOR_ACCENT : COLOR_FAINT);
 		if (v->scope == UI_SCOPE_SPEC && v->pk[i] > h && v->pk[i] <= UI_SPEC_MAX)   /* the peak hold: a gray dot where it was lately */
