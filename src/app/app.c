@@ -2730,7 +2730,9 @@ static void scan_tick(void)
 		s_scan_wait = (uint16_t)(s_scan_wait + APP_TICK_MS);
 	else {
 		SCAN_SetTick(APP_TICK_MS);
-		if (SCAN_Tick(RADIO_State() == RADIO_RX_OPEN) == SCAN_HOP)
+		/* a look at the other side is due: the next hop waits for it, else a hop's sweep can find the next level hit
+		 * at once and its check would put the look off again, for as long as noise gives hits (on a radio) */
+		if (SCAN_Tick(RADIO_State() == RADIO_RX_OPEN) == SCAN_HOP && !(s_dw_runs && DW_Due()))
 			scan_hop();
 	}
 }

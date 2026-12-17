@@ -291,6 +291,9 @@ def main():
             if line.startswith('RX '):       # RX 1: a strong signal at the BK4819, RX 0: none, RX f: on f (10 Hz) only
                 signal[0] = int(line[3:])
                 line = ''
+            if line.startswith('NOISE '):    # NOISE n: one RSSI read in n is a spike (static), the squelch stays shut; 0 = none
+                noise[0] = int(line[6:])
+                line = ''
             if line.startswith('BATT '):     # BATT 694: the battery's ADC result, 10.875 mV a step. BATT 540 3000 600: 540 for 3000 looks, then 600
                 batt = [int(x) for x in line[5:].split()] + [0, 0]
                 def adc(base, b=batt):
@@ -425,6 +428,8 @@ def main():
                 print('#mark %d' % u[0], flush=True)
         m.observe[sysm['sleep_tick' if 'sleep_tick' in sysm else 'BATTERY_Level']] = status
         signal = [0]
+        noise = [0]
+        noise_rng = __import__('random').Random(7)
         fsk, air, dtmf = [], [], []
 
         def fsk_there():
@@ -438,6 +443,8 @@ def main():
             if c.R[0] in (0x0C, 0x67):
                 f = bk.get(0x38, 0) | bk.get(0x39, 0) << 16
                 heard = bk.get(0x30, 0) and signal[0] in (1, f)
+                if not heard and c.R[0] == 0x67 and noise[0] and noise_rng.randrange(noise[0]) == 0:
+                    return ret(noise_rng.randrange(150, 176))   # a spike of static: over the squelch's level, no squelch
                 return ret({0x0C: 2, 0x67: 180}[c.R[0]] if heard else {0x0C: 0, 0x67: 60}[c.R[0]])
             if c.R[0] == 0x5F and fsk:
                 b, n = fsk
