@@ -74,6 +74,23 @@ check(Math.min(...backA) >= before - 1, 'from where it was (about ' + before + '
 await r.key('EXIT');
 await r.wait(1500);
 check(await r.freq() === 133.35, 'EXIT: back where the scan began: ' + await r.freq());
+
+// the same with static: on a radio noise gives the scan a level hit to check every few hops, and each check came
+// straight after the last; dual watch must still get its look (DW_Due holds the next hop for it)
+r.p.stdin.write('NOISE 3\n');
+await r.key('#', 900);
+await r.wait(1500);
+const noisy = new Set();
+for (let i = 0; i < 12; i++) { noisy.add(await r.freq()); await r.wait(100); }
+check([...noisy].filter(f => f !== 446).length >= 2, 'with static, A still scans: ' + [...noisy].join(' '));
+r.signal(44600000);
+await r.wait(2500);
+const onB2 = [];
+for (let i = 0; i < 8; i++) { onB2.push(await r.freq()); await r.wait(150); }
+check(onB2.every(f => f === 446), 'with static, the signal on B is heard: ' + onB2.join(' '));
+r.signal(0);
+r.p.stdin.write('NOISE 0\n');
+await r.key('EXIT');
 r.end();
 console.log(bad ? bad + ' FAILED' : 'scanwatch_emu: all passed');
 process.exit(bad ? 1 : 0);

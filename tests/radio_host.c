@@ -581,8 +581,12 @@ int main(void)
 		/* while the active side scans: a look once a second; a scan checking a level hit says so */
 		DW_Reset();
 		DW_SetActiveMs(DW_SCAN_ACTIVE_MS);
-		for (i = 0, begins = 0; i < 99; i++)
+		for (i = 0, begins = 0; i < 97; i++)
 			begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
+		CHECK(!DW_Due(), "a look is not due at 970 ms");
+		begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
+		CHECK(DW_Due() && !DW_Peeking(), "due at 980 ms: the scan holds its next hop for it");
+		begins += DW_Tick(true, false, false, 10) == DW_BEGIN;
 		CHECK(!begins && DW_Tick(true, false, false, 10) == DW_BEGIN, "scanning: the other side looked at after 1 s");
 		DW_Tick(true, false, false, 10);     /* the look ends; checks of level hits then come every 150 ms */
 		for (i = 0; i < 25; i++)
