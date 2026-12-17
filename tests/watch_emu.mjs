@@ -51,21 +51,21 @@ class Emu extends LineLink {
 
 const r = new Emu();
 await r.cmd('ping');
-check(await r.mode(1) === 'SINGLE WATCH', 'SINGLE WATCH');
-// side B on another frequency, then A selected again
+check(await r.mode(1) === 'SCOPE VIEW', 'SCOPE VIEW');
+// side B on another frequency: one side is shown, so A/B exchanges the sides' channels and A is tuned twice
 await r.key('AB');
 for (const c of '446000') await r.key(c);
 await r.wait(1700);
 check(await r.freq() === '446.000', 'B on 446.000');
 await r.key('AB');
 check(await r.freq() === '145.520', 'A on 145.520');
-const both = await r.shot('both');
+const scope = await r.shot('scope');
 // one side: always A, so that PTT-A sends on what is shown; A/B exchanges the two sides' channels
 const badge = hex => [...Array(9).keys()].map(y => hex.slice(((14 + y) * 128 + 2) * 4, ((14 + y) * 128 + 11) * 4)).join('');
 check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO');
 const oneA = await r.shot('one_a');
 const badgeA = badge(r.last);
-check(oneA !== both, 'one side is drawn differently');
+check(oneA !== scope, 'SINGLE VFO is drawn differently from SCOPE VIEW');
 await r.key('AB');
 const oneB = await r.shot('one_b');
 check(oneB !== oneA && await r.freq() === '446.000', 'A/B: the other channel shown (446.000)');
@@ -73,7 +73,7 @@ check(badge(r.last) === badgeA, 'still side A (the A badge)');
 await r.key('AB');
 check(await r.shot('one_a2') === oneA && await r.freq() === '145.520', 'A/B back: the first channel again, on A');
 // B selected on two sides, then SINGLE VFO: B's channel moves to A and is shown there
-check(await r.mode(1) === 'SINGLE WATCH', 'SINGLE WATCH, B selected');
+check(await r.mode(2) === 'DUAL WATCH', 'DUAL WATCH, B selected');
 await r.key('AB');
 check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO again');
 await r.shot('one_from_b');
@@ -81,7 +81,8 @@ check(await r.freq() === '446.000' && badge(r.last) === badgeA, "B's channel (44
 await r.key('AB');
 check(await r.shot('one_a3') === oneA, 'A/B: 145.520 on A again');
 check(await r.mode(2) === 'DUAL WATCH', 'DUAL WATCH');
-check(await r.shot('dual') === both, 'dual watch shows both sides');
+const both = await r.shot('dual');
+check(both !== oneA && both !== scope, 'dual watch shows both sides');
 // a signal on both sides: the side heard gets its bar across the panel (rows 31-33 of the panel, x 4 on), no edge at
 // x 0, and the bottom line says how strong it is
 const px = (hex, x, y) => hex.slice((y * 128 + x) * 4, (y * 128 + x) * 4 + 4);

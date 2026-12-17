@@ -271,7 +271,21 @@ static uint8_t  s_skip_time;             /* 0 session, 1/2/3 = 5/10/15 minutes; 
 static int16_t  s_prio = -1;             /* PRIORITY CH: the channel (0-based) listened to now and then; -1 OFF */
 static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UNTIL KEY */
 static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
-static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25) */
+static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25 bit 0) */
+/* WATCH MODE SCOPE VIEW (2026-12-17, in place of SINGLE WATCH): the active side as on SINGLE VFO, and under its tags a
+ * panel (ui/screen_main.h) that SCOPE SHOWS: 0 WAVE, the voice's level going by (received or sent); 1 SPECTRUM, the
+ * band around the frequency while nothing is heard; 2 AUTO, the spectrum, and the wave while a signal is heard or
+ * sent and SCOPE_WAVE_MS after. Kept in MODE_REC 25 bits 1-2. */
+static uint8_t  s_scope_kind;
+enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO };
+static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
+static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
+static uint8_t  s_spec_mark = UI_SCOPE_N;
+static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
+static char     s_scope_diag[22];        /* the wave's levels as read, while one is heard (a test build's line) */
+#ifndef SCOPE_DIAG
+#define SCOPE_DIAG 1                     /* the wave's line shows REG_6F and REG_64 as read (until one is known to work) */
+#endif
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
 static uint16_t s_dw_said;               /* the mode "DW PAUSED" was said for */
@@ -375,7 +389,8 @@ static void mode_load(void)
 	{
 		uint8_t v[2];
 		EXTFLASH_Read(MODE_REC + 25u, v, sizeof v);
-		s_one = v[1] == 'V' && v[0] == 1u;
+		s_one = v[1] == 'V' && (v[0] & 1u);
+		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) <= SCOPE_AUTO ? v[0] >> 1 & 3u : SCOPE_WAVE;
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -1062,7 +1077,38 @@ static void main_view(UiMain_t *v)
 
 	v->dual_watch = s_dw_runs;           /* gone while it is paused (Sean, 2026-11-28) */
 	copy_text(v->name, gRadioName, sizeof v->name);   /* in the top bar */
-	v->single = s_one && !gStock.raw[SET_DUAL_WATCH];
+	v->single = !gStock.raw[SET_DUAL_WATCH];   /* SINGLE VFO and SCOPE VIEW */
+	v->scope = UI_SCOPE_NONE;
+	v->scope_diag[0] = 0;
+	if (v->single && !s_one) {
+		bool wave = s_scope_kind == SCOPE_WAVE || (s_scope_kind == SCOPE_AUTO && s_wave_left);
+		v->scope = wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
+		for (unsigned i = 0; i < UI_SCOPE_N; i++)
+			v->col[i] = wave ? s_wave[i] : s_spec_h[i];
+		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
+		v->col_tx = RADIO_State() == RADIO_TX;
+		if (wave)
+			copy_text(v->scope_right, "WAVE", sizeof v->scope_right);
+		else {                           /* the span: "525K", "1.05M" */
+			unsigned k = v->side[v->active].step * UI_SCOPE_N / 100u, n = 0;
+			char *p = v->scope_right;
+			if (k >= 1000u) {
+				p[n++] = (char)('0' + k / 1000u % 10u);
+				p[n++] = '.';
+				p[n++] = (char)('0' + k / 100u % 10u);
+				p[n++] = (char)('0' + k / 10u % 10u);
+				p[n++] = 'M';
+			} else {
+				if (k >= 100u) p[n++] = (char)('0' + k / 100u);
+				if (k >= 10u) p[n++] = (char)('0' + k / 10u % 10u);
+				p[n++] = (char)('0' + k % 10u);
+				p[n++] = 'K';
+			}
+			p[n] = 0;
+		}
+		if (wave && SCOPE_DIAG)
+			copy_text(v->scope_diag, s_scope_diag, sizeof v->scope_diag);
+	}
 	v->scan = SCAN_Active() || SCAN_Holding();
 	v->scan_hold = SCAN_Holding();
 	v->lamp = s_lamp_mode != 0;
@@ -1296,9 +1342,11 @@ typedef struct {
 static void mode_save(void);
 static unsigned watch_mode(void);
 static const char *const L_ONOFF[] = { "OFF", "ON" };
-/* WATCH MODE: the stock setting says whether both sides are watched, s_one whether only one is shown. A system or a
+/* WATCH MODE: the stock setting says whether both sides are watched; without it one side is shown, s_one SINGLE VFO,
+ * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
-static const char *const L_WATCH[] = { "SINGLE VFO", "SINGLE WATCH", "DUAL WATCH" };
+static const char *const L_WATCH[] = { "SINGLE VFO", "SCOPE VIEW", "DUAL WATCH" };
+static const char *const L_SCOPE[] = { "WAVE", "SPECTRUM", "AUTO" };   /* SCOPE SHOWS (s_scope_kind) */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
 /* stock's 0-4, then ours: 30 s to 5 min. CHIRP lists only stock's and shows a longer one as Always On (it writes the
@@ -1392,6 +1440,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("END BEEP",   &s_end_beep,        2, L_ONOFF),           /* row 36: a beep here when a signal heard ends */
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
+	CHOICES("SCOPE SHOWS", &s_scope_kind,     3, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1436,7 +1485,7 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
                                   M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
 static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_TSCAN, M_TSCANSAVE, M_ZONE, SI(34),
-                                    M_PRIO, SI(35), SI(36), SI(37) };
+                                    M_PRIO, SI(35), SI(36), SI(37), SI(39) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
 static const uint8_t SEC_SYS[] = { SI(31), SI(1), SI(0), SI(38), SI(15), SI(16), M_BATT, M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
                                    SI(14), M_NAME, M_BTNMAP, M_TASKS,
@@ -1573,7 +1622,7 @@ static void mode_save(void)
 	for (unsigned i = 0; i < K_COUNT; i++)
 		r[17u + i] = s_key_sub[i];       /* which of the app's shortcuts */
 	r[17u + K_COUNT] = 'S';
-	r[25] = s_one;
+	r[25] = (uint8_t)(s_one | s_scope_kind << 1);
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
@@ -2143,7 +2192,7 @@ static void menu_change(int i, int dir)
 	case M_AB:
 		/* one side shown: A is always the side shown; A/B brings the other side's channel onto it (sides_exchange).
 		 * B shown (a radio saved that way, or a PTT-B transmission): A again, which holds the other channel */
-		if (s_one && !gStock.raw[SET_DUAL_WATCH] && s_active == 0u)
+		if (!gStock.raw[SET_DUAL_WATCH] && s_active == 0u)   /* SINGLE VFO and SCOPE VIEW */
 			sides_exchange();
 		else
 			side_switch();
@@ -2152,7 +2201,7 @@ static void menu_change(int i, int dir)
 		unsigned m = (watch_mode() + 3u + (unsigned)(dir ? dir : 1)) % 3u;
 		gStock.raw[SET_DUAL_WATCH] = m == 2u;
 		s_one = m == 0u;
-		if (s_one && s_active)               /* the side shown becomes A, as PTT-A sends on it */
+		if (m != 2u && s_active)             /* one side shown: it becomes A, as PTT-A sends on it */
 			sides_exchange();
 		mode_save();
 		s_redraw = true;
@@ -5863,6 +5912,166 @@ static void app_result(AppsResult_t r)
 	}
 }
 
+/* ------------------------------------------------------------------------------------------- SCOPE VIEW */
+#define SCOPE_WAVE_MS   3000u            /* AUTO: the wave stays this long after a signal */
+#define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
+#define WAVE_RANGE        24             /* the wave's height: 36 dB (1.5 dB steps) under its recent top */
+#define SPEC_EVERY_MS    100u            /* a burst of the spectrum this often while nothing is heard */
+#define SPEC_BURST         4u            /* its columns: about 15 ms off the frequency */
+#define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
+#define SPEC_QUIET_MS   1000u            /* and only once nothing has been heard for this long */
+#define SPEC_SPAN_RAW    100u            /* the spectrum's height: 50 dB (raw RSSI is in 0.5 dB) */
+#define SPEC_UNDER_RAW     6u            /* its bottom 3 dB under the quietest column */
+
+/* a level in 1.5 dB steps from the BK4819's voice amplitude (REG_64), as the microphone meter: 6 dB a bit from 8 */
+static uint8_t voice_steps(uint16_t a)
+{
+	unsigned b = 4;
+
+	if (a < 8u)
+		return 0;
+	while (b < 15u && (a >> b))
+		b++;
+	return (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));
+}
+
+static uint8_t  s_wave_hi, s_wave_top = WAVE_RANGE;
+static uint16_t s_wave_ms, s_wave_fall;
+
+/* The wave: while sending the microphone's level (REG_64), while a signal is heard REG_6F's low 7 bits taken as dB
+ * (not known yet on this chip: the line over it shows both as read). Drawn WAVE_RANGE under the recent loudest, which
+ * falls back by a step every 150 ms, so any level of voice fills the panel. */
+static void wave_tick(void)
+{
+	uint8_t lv = 0;
+	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && !s_peek;
+
+	s_scope_diag[0] = 0;
+	if (tx)
+		lv = voice_steps(BK4819_GetVoiceLevel());
+	else if (rx) {
+		uint16_t af = BK4819_GetAfLevel(), vo = BK4819_GetVoiceLevel();
+		static const char hex[] = "0123456789ABCDEF";
+		char *p = s_scope_diag;
+		const char *t = "AF 6F=";
+		lv = (uint8_t)((af & 0x7Fu) * 2u / 3u);
+		while (*t)
+			*p++ = *t++;
+		for (int s = 12; s >= 0; s -= 4)
+			*p++ = hex[af >> s & 15u];
+		*p++ = ' '; *p++ = '6'; *p++ = '4'; *p++ = '=';
+		for (int s = 12; s >= 0; s -= 4)
+			*p++ = hex[vo >> s & 15u];
+		*p = 0;
+	}
+	if (tx || rx)
+		s_wave_left = SCOPE_WAVE_MS;
+	else if (s_wave_left)
+		s_wave_left = s_wave_left > APP_TICK_MS ? (uint16_t)(s_wave_left - APP_TICK_MS) : 0u;
+	if (lv > s_wave_top)
+		s_wave_top = lv;
+	else if ((s_wave_fall += APP_TICK_MS) >= 150u) {
+		s_wave_fall = 0;
+		if (s_wave_top > WAVE_RANGE)
+			s_wave_top--;
+	}
+	{
+		int h = ((int)lv - (s_wave_top - WAVE_RANGE)) * UI_WAVE_MAX / WAVE_RANGE;
+		uint8_t c = !lv || h < 0 ? 0u : h > UI_WAVE_MAX ? UI_WAVE_MAX : (uint8_t)h;
+		if (c > s_wave_hi)
+			s_wave_hi = c;
+	}
+	if ((s_wave_ms += APP_TICK_MS) >= WAVE_COL_MS) {
+		s_wave_ms = 0;
+		for (unsigned i = 0; i + 1u < UI_SCOPE_N; i++)
+			s_wave[i] = s_wave[i + 1u];
+		s_wave[UI_SCOPE_N - 1u] = s_wave_hi;
+		s_wave_hi = 0;
+	}
+}
+
+static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
+static uint8_t  s_spec_pos;
+static bool     s_spec_swept;
+static uint16_t s_spec_ms, s_spec_quiet, s_spec_lo;
+static uint32_t s_spec_f, s_spec_step;
+
+/* The spectrum: UI_SCOPE_N frequencies one step apart, the active side's in the middle, measured SPEC_BURST at a time
+ * every SPEC_EVERY_MS through the spectrum app's probe, back on the frequency after each burst (about 15 % of the time
+ * away). Only while nothing at all is heard there (no carrier, tone or not, for SPEC_QUIET_MS: a burst restarts the
+ * sub-tone decoder), and not while anything else has the receiver. The scale follows the noise as in the app. */
+static void spec_tick(bool want)
+{
+	uint32_t step = RADIO_Air833(&gVfo) ? 833u : RADIO_StepAt(gVfo.step);
+	bool busy = RADIO_State() != RADIO_RX || RADIO_Carrier() || RADIO_MonitorOn();
+
+	if (gVfo.freq != s_spec_f || step != s_spec_step) {
+		s_spec_f = gVfo.freq;
+		s_spec_step = step;
+		s_spec_pos = 0;
+		s_spec_swept = false;
+		s_spec_lo = 0;
+		s_spec_mark = UI_SCOPE_N;
+		for (unsigned i = 0; i < UI_SCOPE_N; i++)
+			s_spec[i] = 0, s_spec_h[i] = 0;
+	}
+	s_spec_quiet = busy || s_peek ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
+	if (!want || busy || s_spec_quiet < SPEC_QUIET_MS || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
+	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_peek || s_prio_on || s_entry_len || s_mode[s_active]
+	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app)
+		return;
+	if ((s_spec_ms += APP_TICK_MS) < SPEC_EVERY_MS)
+		return;
+	s_spec_ms = 0;
+	RADIO_ProbeBegin();
+	for (unsigned n = 0; n < SPEC_BURST; n++) {
+		uint8_t i = s_spec_pos;
+		int32_t f = (int32_t)s_spec_f + ((int32_t)i - (int32_t)(UI_SCOPE_N / 2u)) * (int32_t)step;
+		uint16_t r = f > 0 && FREQ_OK((uint32_t)f) ? RADIO_ProbeRssi((uint32_t)f, SPEC_SETTLE_US) : 0u;
+		/* as the app: a rise shows at once, a fall halves the gap each sweep */
+		s_spec[i] = r >= s_spec[i] || !s_spec_swept ? r : (uint16_t)((s_spec[i] + r) / 2u);
+		if (++s_spec_pos >= UI_SCOPE_N) {
+			uint16_t lo = 0xFFFFu, best = 0;
+			uint32_t sum = 0;
+			unsigned k = 0, m = 0;
+			s_spec_pos = 0;
+			s_spec_swept = true;
+			for (unsigned j = 0; j < UI_SCOPE_N; j++)
+				if (s_spec[j]) {
+					lo = s_spec[j] < lo ? s_spec[j] : lo;
+					sum += s_spec[j];
+					k++;
+					if (s_spec[j] > best)
+						best = s_spec[j], m = j;
+				}
+			if (k) {
+				lo = lo > SPEC_UNDER_RAW ? (uint16_t)(lo - SPEC_UNDER_RAW) : 0u;
+				s_spec_lo = s_spec_lo ? (uint16_t)((s_spec_lo + lo) / 2u) : lo;
+				s_spec_mark = best >= sum / k + 20u ? (uint8_t)m : UI_SCOPE_N;   /* 10 dB over the average */
+			}
+		}
+	}
+	RADIO_ProbeEnd();
+	for (unsigned j = 0; j < UI_SCOPE_N; j++) {
+		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo) * UI_SPEC_MAX / (int)SPEC_SPAN_RAW : 0;
+		s_spec_h[j] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
+	}
+}
+
+/* every tick: what SCOPE VIEW's panel shows, while it is on the main screen */
+static void scope_tick(void)
+{
+	bool on = s_screen == SCREEN_MAIN && !gStock.raw[SET_DUAL_WATCH] && !s_one;
+
+	if (!on) {
+		s_wave_left = 0;
+		s_scope_diag[0] = 0;
+		return;
+	}
+	wave_tick();
+	spec_tick(s_scope_kind == SCOPE_SPEC || (s_scope_kind == SCOPE_AUTO && !s_wave_left));
+}
+
 void APP_Tick(void)
 {
 	KEY_Code_t k;
@@ -6225,6 +6434,7 @@ void APP_Tick(void)
 		scan_tick();
 	if (!SCAN_Active())
 		sweep_end();
+	scope_tick();
 
 	/* battery about once a second, never while transmitting (the voltage sags) */
 	if (RADIO_State() == RADIO_TX) {

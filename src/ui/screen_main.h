@@ -23,6 +23,14 @@
  *   y 81-106  RX and TX frequency, each with its tone; the step and the repeater offset
  *   y 116     the bottom line as on both sides; when it has nothing, the other side in gray ("B 446.00625")
  *
+ * SCOPE VIEW (`single` and `scope` set): the one-side view down to the tags, then in place of the RX/TX/STEP rows
+ *   y 80      a line of text: at the left the transmit frequency when it differs ("TX 146.07000"), else the step; at
+ *             the right what the panel shows (scope_right)
+ *   y 89-109  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right, mirrored about
+ *             y 99), or the spectrum around the frequency (its own column in the accent color, the strongest in yellow)
+ *
+ * The signal bars have tick marks every 10 dBm, taller at -110, -90 and -70 (above the bar).
+ *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
  * The app fills a UiMain_t with what should be on screen and calls UI_MainDraw; only what changed is drawn again
@@ -38,6 +46,10 @@ enum { UI_TONE_NONE = 0, UI_TONE_CTCSS = 1, UI_TONE_DCS = 2 };
 
 #define UI_METER_BARS 7
 #define UI_NUM_NONE   0xFFFFu   /* UiSide_t.num: no number tag (broadcast FM's station name) */
+#define UI_SCOPE_N    42   /* SCOPE VIEW: the panel's columns */
+#define UI_WAVE_MAX   10   /* a wave column's half height (0 = quiet: a dot on the middle line) */
+#define UI_SPEC_MAX   21   /* a spectrum column's height */
+enum { UI_SCOPE_NONE = 0, UI_SCOPE_WAVE = 1, UI_SCOPE_SPEC = 2 };
 #define UI_MIC_FULL   48   /* UiSide_t.mic: the microphone level at the top of the bar (quarter steps of 6 dB) */
 
 typedef struct {
@@ -84,7 +96,7 @@ typedef struct {
 typedef struct {
 	UiSide_t side[2];       /* 0 = A, 1 = B */
 	uint8_t  active;        /* the side keys act on */
-	bool     single;        /* WATCH MODE SINGLE VFO: only the active side is drawn, with more room */
+	bool     single;        /* WATCH MODE SINGLE VFO or SCOPE VIEW: only the active side is drawn, with more room */
 	char     entry[10];     /* typed digits, shown large on the active side; "" when not typing */
 	char     name[13];      /* the radio's name, in the middle of the top bar (store/name.h) */
 	uint8_t  fkey;          /* UI_F_ (ui/status.h) */
@@ -97,6 +109,14 @@ typedef struct {
 	uint16_t bottom_color;
 	uint8_t  bottom_split;             /* not 0: from this character on, bottom_color2 (DTMF heard beside the RX time) */
 	uint16_t bottom_color2;
+	/* SCOPE VIEW (with single): UI_SCOPE_WAVE or UI_SCOPE_SPEC in the panel under the tags; UI_SCOPE_NONE = the
+	 * RX/TX/STEP rows */
+	uint8_t  scope;
+	uint8_t  col[UI_SCOPE_N];          /* wave: half heights 0..UI_WAVE_MAX, oldest first; spectrum: 0..UI_SPEC_MAX */
+	uint8_t  col_mark;                 /* spectrum: the strongest column, in yellow; UI_SCOPE_N = none */
+	bool     col_tx;                   /* wave: the microphone's level (sending) */
+	char     scope_right[9];           /* at the right of the line over the panel: "WAVE", the spectrum's span "525K" */
+	char     scope_diag[22];           /* test builds: the line over the panel shows this instead ("" = the normal line) */
 } UiMain_t;
 
 /* Draw what differs from the last call; full = everything (after another screen was shown). */

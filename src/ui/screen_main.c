@@ -28,6 +28,9 @@
 #define ROW_STEP_Y    99u
 #define SIGNAL_Y      58u
 #define SIGNAL_SEGS   42                 /* x 2 to 126, the whole row */
+#define SCOPE_TEXT_Y  80u                /* SCOPE VIEW: the line over the panel */
+#define SCOPE_Y       89u                /* the panel: y 89-109 (the line at y 111 is the bottom text's) */
+#define SCOPE_MID     (SCOPE_Y + UI_WAVE_MAX)
 
 static UiMain_t s_shown;
 /* The background of what draw_side draws: the screen's, or on two sides the selected side's faint tint (panel_tint) */
@@ -250,6 +253,18 @@ static void draw_mic_bar(uint8_t x, uint8_t y, uint8_t h, int n, uint8_t mic)
 	for (int i = 0; i < n; i++) {
 		uint16_t c = i >= lit ? COLOR_FAINT : i * 6 >= n * 5 ? COLOR_TX : i * 3 >= n * 2 ? COLOR_WARN : COLOR_RX;
 		ST7735S_FillRect((uint8_t)(x + 3 * i), y, 2, h, c);
+	}
+}
+
+/* Tick marks over a bar of n segments from x (-130 to -50 dBm), in the rows just above it (y is the bar's top):
+ * every 10 dBm, at -110, -90 and -70 brighter and, with two rows, taller. */
+static void draw_ticks(uint8_t x, uint8_t y, int n, uint8_t rows, uint16_t bg)
+{
+	ST7735S_FillRect(x, (uint8_t)(y - rows), (uint8_t)(3 * n - 1), rows, bg);
+	for (int d = -120; d <= -60; d += 10) {
+		bool major = d == -110 || d == -90 || d == -70;
+		uint8_t tx = (uint8_t)(x + (d + 130) * (3 * n - 1) / 80), h = major ? rows : 1u;
+		ST7735S_FillRect(tx, (uint8_t)(y - h), 1, h, major ? COLOR_DIM : mix(bg, COLOR_DIM, 1, 2));
 	}
 }
 
@@ -573,6 +588,69 @@ static void draw_signal(const UiSide_t *s)
 	draw_bar(2, SIGNAL_Y, 7, SIGNAL_SEGS, lit, c);
 }
 
+/* SCOPE VIEW's panel: one column. A wave column is mirrored about the middle line (0: a dot on it), green, yellow from
+ * two thirds of the height, red from five sixths, as the microphone's bar; a spectrum column stands on the bottom row,
+ * the frequency's own (the middle) in the accent color, the strongest in yellow. */
+static void scope_col(const UiMain_t *v, unsigned i)
+{
+	uint8_t x = (uint8_t)(2u + 3u * i), h = v->col[i];
+
+	if (v->scope == UI_SCOPE_WAVE) {
+		uint16_t c = h * 6u >= UI_WAVE_MAX * 5u ? COLOR_TX : h * 3u >= UI_WAVE_MAX * 2u ? COLOR_WARN : COLOR_RX;
+		if (h > UI_WAVE_MAX)
+			h = UI_WAVE_MAX;
+		if (h < UI_WAVE_MAX) {
+			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_WAVE_MAX - h), s_bg);
+			ST7735S_FillRect(x, (uint8_t)(SCOPE_MID + h + 1u), 2, (uint8_t)(UI_WAVE_MAX - h), s_bg);
+		}
+		ST7735S_FillRect(x, (uint8_t)(SCOPE_MID - h), 2, (uint8_t)(2u * h + 1u), h ? c : COLOR_FAINT);
+	} else {
+		uint16_t c = i == v->col_mark ? COLOR_WARN : i == UI_SCOPE_N / 2u ? COLOR_ACCENT : COLOR_RX;
+		if (h > UI_SPEC_MAX)
+			h = UI_SPEC_MAX;
+		if (h < 1u)
+			h = 1u;                      /* the bottom row: the band's floor */
+		if (h < UI_SPEC_MAX)
+			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
+		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u ? c : i == UI_SCOPE_N / 2u ? COLOR_ACCENT : COLOR_FAINT);
+	}
+}
+
+static void draw_scope(const UiMain_t *v, bool full)
+{
+	const UiMain_t *o = &s_shown;
+	const UiSide_t *s = &v->side[v->active], *os = &o->side[o->active];
+	bool diag = v->scope_diag[0], was_diag = o->scope_diag[0];
+
+	full = full || v->scope != o->scope;
+	if (diag && (full || differ(v->scope_diag, o->scope_diag)))
+		UI_PrintPadded(v->scope_diag, 2, SCOPE_TEXT_Y, COLOR_WARN, s_bg, 21);
+	/* the transmit frequency when it is not the receive one, else the step */
+	if (!diag && (full || was_diag || s->tx_freq != os->tx_freq || s->freq != os->freq || s->step != os->step
+	              || s->rx_only != os->rx_only || s->wfm != os->wfm || s->air833 != os->air833)) {
+		char t[14], b[12];
+		bool tx = !s->rx_only && !s->wfm && s->tx_freq && s->tx_freq != s->freq;
+		unsigned k = 0;
+		const char *p = tx ? "TX " : "STEP ";
+		while (*p)
+			t[k++] = *p++;
+		p = tx ? side_freq(b, s, s->tx_freq) : s->step ? (fmt_step(b, s->step), b) : "-";
+		while (*p == ' ')
+			p++;
+		while (*p && k < sizeof t - 1u)
+			t[k++] = *p++;
+		t[k] = 0;
+		UI_PrintPadded(t, 2, SCOPE_TEXT_Y, COLOR_ACCENT, s_bg, 13);
+	}
+	if (!diag && (full || was_diag || differ(v->scope_right, o->scope_right)))
+		print_right(v->scope_right, LCD_WIDTH - 2u, SCOPE_TEXT_Y, COLOR_DIM, 8);
+	if (full)                            /* the gap at the right of the last column */
+		ST7735S_FillRect(2u + 3u * UI_SCOPE_N - 1u, SCOPE_Y, (uint8_t)(LCD_WIDTH - 1u - 3u * UI_SCOPE_N), UI_SPEC_MAX, s_bg);
+	for (unsigned i = 0; i < UI_SCOPE_N; i++)
+		if (full || v->col[i] != o->col[i] || (v->col_mark != o->col_mark && (i == v->col_mark || i == o->col_mark)))
+			scope_col(v, i);
+}
+
 static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 {
 	bool no_tx = s->rx_only || s->wfm;
@@ -715,11 +793,14 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		int lit = s->state == UI_STATE_TX ? DUAL_SEGS : s->dbm_now ? bar_lit(s->dbm_now, DUAL_SEGS)
 		        : s->dbm ? bar_lit(s->dbm, DUAL_SEGS) : s->fm_level ? s->fm_level * DUAL_SEGS / 60
 		        : s->meter > 0 ? s->meter * DUAL_SEGS / UI_METER_BARS : 0;
-		if (s->state == UI_STATE_IDLE && s->meter <= 0)
-			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3 * DUAL_SEGS - 1, 3, s_bg);
-		else if (s->state == UI_STATE_TX && s->mic)   /* sending: the microphone's level */
+		bool bar = !(s->state == UI_STATE_IDLE && s->meter <= 0), had = !(o->state == UI_STATE_IDLE && o->meter <= 0);
+		if (!bar)
+			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y - 1u), 3 * DUAL_SEGS - 1, 4, s_bg);
+		else if (full || !had)               /* the tick marks with the bar, in the row over it */
+			draw_ticks(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), DUAL_SEGS, 1, s_bg);
+		if (bar && s->state == UI_STATE_TX && s->mic)   /* sending: the microphone's level */
 			draw_mic_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, s->mic);
-		else
+		else if (bar)
 			draw_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, lit, s->state == UI_STATE_TX ? COLOR_TX
 			         : !s->dbm && s->fm_level ? COLOR_INFO : COLOR_RX);
 	}
@@ -807,7 +888,15 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			ST7735S_FillRect(0, SIGNAL_Y, LCD_WIDTH, SINGLE_Y + SINGLE_TAGS - SIGNAL_Y, s_bg);
 			ST7735S_FillRect(0, SINGLE_Y + SINGLE_TAGS + 9u, LCD_WIDTH, ROW_STEP_Y + 8u - SINGLE_Y - SINGLE_TAGS - 9u, s_bg);
 		}
-		draw_details(s, o, full);
+		if (full)                        /* the signal bar's tick marks, in the 2 rows over it */
+			draw_ticks(2, SIGNAL_Y, SIGNAL_SEGS, 2, s_bg);
+		if (v->scope) {
+			if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
+			    || s->fm_level != o->fm_level || s->mic != o->mic)
+				draw_signal(s);
+			draw_scope(v, full);
+		} else
+			draw_details(s, o, full);
 	}
 }
 
@@ -817,7 +906,7 @@ void UI_MainDraw(const UiMain_t *v, bool full)
 	/* the layout has changed: everything again, on a cleared screen. The one side shown has changed (A/B, a PTT of
 	 * the other side): that side whole, painted over the other (s_wipe), the top bar and the bottom line as they are */
 	bool swap = v->single && s_shown.single && v->active != s_shown.active && !full;
-	if (v->single != s_shown.single)
+	if (v->single != s_shown.single || !v->scope != !s_shown.scope)
 		full = true;
 	if (full)
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);

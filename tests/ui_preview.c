@@ -178,6 +178,40 @@ static int single_scenes(const char *dir)
 	snprintf(path, sizeof path, "%s/single_rx.ppm", dir);
 	dump(path);
 
+	/* SCOPE VIEW: the voice going by under a station heard, then the spectrum while nothing is */
+	{
+		UiMain_t w = s;
+		static const uint8_t talk[UI_SCOPE_N] = { 0, 0, 1, 3, 6, 8, 5, 9, 4, 2, 0, 0, 2, 5, 7, 10, 6, 3, 7, 4, 1, 0,
+		                                          0, 1, 4, 6, 3, 8, 9, 5, 2, 6, 4, 2, 0, 0, 0, 3, 5, 7, 4, 2 };
+		static const uint8_t band[UI_SCOPE_N] = { 2, 3, 2, 2, 4, 3, 2, 2, 3, 2, 2, 3, 2, 4, 9, 15, 9, 3, 2, 2, 2, 3,
+		                                          5, 3, 2, 2, 3, 2, 2, 2, 3, 2, 2, 3, 2, 2, 4, 2, 3, 2, 2, 3 };
+		w.scope = UI_SCOPE_WAVE;
+		memcpy(w.col, talk, sizeof talk);
+		w.col_mark = UI_SCOPE_N;
+		strcpy(w.scope_right, "WAVE");
+		UI_MainDraw(&w, true);
+		snprintf(path, sizeof path, "%s/scope_wave.ppm", dir);
+		dump(path);
+		w.side[0].state = UI_STATE_IDLE;
+		w.side[0].dbm = 0;
+		w.side[0].meter = 0;
+		w.scope = UI_SCOPE_SPEC;
+		memcpy(w.col, band, sizeof band);
+		w.col_mark = 15;
+		strcpy(w.scope_right, "525K");
+		UI_MainDraw(&w, false);
+		snprintf(path, sizeof path, "%s/scope_spec.ppm", dir);
+		dump(path);
+		w.side[0].big[0] = 0;            /* a repeater, by frequency */
+		strcpy(w.side[0].head, "VFO");
+		w.side[0].freq = 14667000u;
+		w.side[0].tx_freq = 14607000u;
+		UI_MainDraw(&w, true);
+		snprintf(path, sizeof path, "%s/scope_spec_rpt.ppm", dir);
+		dump(path);
+		UI_MainDraw(&s, true);
+	}
+
 	s.side[0].state = UI_STATE_TX;
 	s.side[0].meter = UI_METER_BARS;
 	s.side[0].mic = 1 + 30;
