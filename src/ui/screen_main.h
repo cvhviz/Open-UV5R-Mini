@@ -29,7 +29,7 @@
  *   y 98-108  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right; BARS:
  *             jumping in place, tallest in the middle; mirrored about y 103), or the spectrum around the frequency (its
  *             own column in the accent color, the strongest in yellow); while scanning the scan map (UI_SCOPE_MAP:
- *             the levels read across the scan, where the scan is in yellow)
+ *             the levels read across the scan, turned so that where the scan is stays in the middle, in yellow)
  *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
