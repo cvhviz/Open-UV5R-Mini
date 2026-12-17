@@ -607,6 +607,31 @@ static void scope_col(const UiMain_t *v, unsigned i)
 	}
 }
 
+/* the step, and the repeater offset at the right ("OFS +600K") */
+static void draw_step_row(const UiSide_t *s, const UiSide_t *o, uint8_t y, bool full)
+{
+	bool no_tx = s->rx_only || s->wfm;
+
+	if (full || s->step != o->step || s->freq != o->freq || s->tx_freq != o->tx_freq || s->rx_only != o->rx_only
+	    || s->wfm != o->wfm) {
+		char b[8];
+		if (full)
+			UI_PrintString("STEP", 2, y, COLOR_DIM, s_bg, 1);
+		if (s->step)
+			fmt_step(b, s->step);
+		else
+			b[0] = '-', b[1] = 0;
+		UI_PrintPadded(b, 32, y, COLOR_TEXT, s_bg, 6);
+		bool shift = !no_tx && s->tx_freq != s->freq;
+		UI_PrintString(shift ? "OFS" : "   ", 68, y, COLOR_DIM, s_bg, 1);
+		if (shift)
+			fmt_offset(b, s->freq, s->tx_freq);
+		else
+			b[0] = 0;
+		print_right(b, LCD_WIDTH - 2u, y, COLOR_ACCENT, 6);
+	}
+}
+
 static void draw_scope(const UiMain_t *v, bool full)
 {
 	const UiMain_t *o = &s_shown;
@@ -615,25 +640,7 @@ static void draw_scope(const UiMain_t *v, bool full)
 	full = full || v->scope != o->scope;
 	if (full || s->freq != os->freq || s->air833 != os->air833 || differ(s->rx_tone, os->rx_tone) || differ(s->heard, os->heard))
 		draw_freq_row(s, SCOPE_RX_Y, "RX", s->freq, false, s->wfm ? "" : s->rx_tone);
-	/* the transmit frequency when it is not the receive one, else the step */
-	if (full || s->tx_freq != os->tx_freq || s->freq != os->freq || s->step != os->step
-	              || s->rx_only != os->rx_only || s->wfm != os->wfm || s->air833 != os->air833) {
-		char t[14], b[12];
-		bool tx = !s->rx_only && !s->wfm && s->tx_freq && s->tx_freq != s->freq;
-		unsigned k = 0;
-		const char *p = tx ? "TX " : "STEP ";
-		while (*p)
-			t[k++] = *p++;
-		p = tx ? side_freq(b, s, s->tx_freq) : s->step ? (fmt_step(b, s->step), b) : "-";
-		while (*p == ' ')
-			p++;
-		while (*p && k < sizeof t - 1u)
-			t[k++] = *p++;
-		t[k] = 0;
-		UI_PrintPadded(t, 2, SCOPE_TEXT_Y, COLOR_ACCENT, s_bg, 13);
-	}
-	if (full || differ(v->scope_right, o->scope_right))
-		print_right(v->scope_right, LCD_WIDTH - 2u, SCOPE_TEXT_Y, COLOR_DIM, 8);
+	draw_step_row(s, os, SCOPE_TEXT_Y, full);
 	if (full)                            /* the gap at the right of the last column */
 		ST7735S_FillRect(2u + 3u * UI_SCOPE_N - 1u, SCOPE_Y, (uint8_t)(LCD_WIDTH - 1u - 3u * UI_SCOPE_N), UI_SPEC_MAX, s_bg);
 	for (unsigned i = 0; i < UI_SCOPE_N; i++)
@@ -650,24 +657,7 @@ static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 	if (full || s->tx_freq != o->tx_freq || s->air833 != o->air833 || differ(s->tx_tone, o->tx_tone) || s->rx_only != o->rx_only
 	    || s->wfm != o->wfm)
 		draw_freq_row(s, ROW_TX_Y, "TX", s->tx_freq, no_tx, s->tx_tone);
-	if (full || s->step != o->step || s->freq != o->freq || s->tx_freq != o->tx_freq || s->rx_only != o->rx_only
-	    || s->wfm != o->wfm) {
-		char b[8];
-		if (full)
-			UI_PrintString("STEP", 2, ROW_STEP_Y, COLOR_DIM, s_bg, 1);
-		if (s->step)
-			fmt_step(b, s->step);
-		else
-			b[0] = '-', b[1] = 0;
-		UI_PrintPadded(b, 32, ROW_STEP_Y, COLOR_TEXT, s_bg, 6);
-		bool shift = !no_tx && s->tx_freq != s->freq;
-		UI_PrintString(shift ? "OFS" : "   ", 68, ROW_STEP_Y, COLOR_DIM, s_bg, 1);
-		if (shift)
-			fmt_offset(b, s->freq, s->tx_freq);
-		else
-			b[0] = 0;
-		print_right(b, LCD_WIDTH - 2u, ROW_STEP_Y, COLOR_ACCENT, 6);
-	}
+	draw_step_row(s, o, ROW_STEP_Y, full);
 	if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
 	    || s->fm_level != o->fm_level || s->mic != o->mic
 	    || s->high_power != o->high_power)

@@ -187,12 +187,10 @@ static int single_scenes(const char *dir)
 		w.scope = UI_SCOPE_WAVE;
 		memcpy(w.col, talk, sizeof talk);
 		w.col_mark = UI_SCOPE_N;
-		strcpy(w.scope_right, "WAVE");
 		UI_MainDraw(&w, true);
 		snprintf(path, sizeof path, "%s/scope_wave.ppm", dir);
 		dump(path);
 		memcpy(w.col, bars, sizeof bars);   /* BARS: the same level jumping in place */
-		strcpy(w.scope_right, "BARS");
 		UI_MainDraw(&w, false);
 		snprintf(path, sizeof path, "%s/scope_bars.ppm", dir);
 		dump(path);
@@ -202,7 +200,6 @@ static int single_scenes(const char *dir)
 		w.scope = UI_SCOPE_SPEC;
 		memcpy(w.col, band, sizeof band);
 		w.col_mark = 15;
-		strcpy(w.scope_right, "525K");
 		UI_MainDraw(&w, false);
 		snprintf(path, sizeof path, "%s/scope_spec.ppm", dir);
 		dump(path);
@@ -214,7 +211,6 @@ static int single_scenes(const char *dir)
 			memcpy(m.col, map, sizeof map);
 			m.col_mark = 5;
 			m.scan = true;
-			strcpy(m.scope_right, "SCAN");
 			UI_MainDraw(&m, true);
 			snprintf(path, sizeof path, "%s/scope_scan.ppm", dir);
 			dump(path);

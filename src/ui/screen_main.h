@@ -25,8 +25,7 @@
  *
  * SCOPE VIEW (`single` and `scope` set): the one-side view down to the tags, then in place of the TX and STEP rows
  *   y 80      the RX row as one side has it, with its tone
- *   y 89      a line of text: at the left the transmit frequency when it differs ("TX 146.07000"), else the step; at
- *             the right what the panel shows (scope_right)
+ *   y 89      the STEP row as one side has it (the repeater offset at its right)
  *   y 98-108  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right; BARS:
  *             jumping in place, tallest in the middle; mirrored about y 103), or the spectrum around the frequency (its
  *             own column in the accent color, the strongest in yellow); while scanning the scan map (UI_SCOPE_MAP:
@@ -116,7 +115,6 @@ typedef struct {
 	uint8_t  col[UI_SCOPE_N];          /* wave: half heights 0..UI_WAVE_MAX (going by: oldest first); spectrum: 0..UI_SPEC_MAX */
 	uint8_t  col_mark;                 /* spectrum: the strongest column, in yellow; UI_SCOPE_N = none */
 	bool     col_tx;                   /* wave: the microphone's level (sending) */
-	char     scope_right[9];           /* at the right of the line over the panel: "WAVE", the spectrum's span "525K" */
 } UiMain_t;
 
 /* Draw what differs from the last call; full = everything (after another screen was shown). */
