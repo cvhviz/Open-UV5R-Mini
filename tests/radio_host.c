@@ -374,6 +374,22 @@ int main(void)
 
 	/* calibration: PA bias, squelch thresholds */
 	make_cal();
+	{                                        /* the receive level, REG_48: the calibrated AF gain, wide or narrow, as stock */
+		uint8_t w = cal[0x213], n = cal[0x214];
+
+		cal[0x213] = 0x2A;
+		cal[0x214] = 0x3C;
+		CALIB_Set(cal);
+		gVfo.narrow = false;
+		at(14552000u);
+		CHECK(regs[0x48] == 0xB2AF, "wide: REG_48 from 0xF213 (%04X)", regs[0x48]);
+		gVfo.narrow = true;
+		at(14553000u);
+		CHECK(regs[0x48] == 0xB3CF, "narrow: REG_48 from 0xF214 (%04X)", regs[0x48]);
+		gVfo.narrow = false;
+		cal[0x213] = w;
+		cal[0x214] = n;
+	}
 	CALIB_Set(cal);
 	CHECK(CALIB_PaBias(14552000u, POWER_LOW) == 0x95 && CALIB_PaBias(14552000u, POWER_HIGH) == 0xD7, "VHF PA rows");
 	CHECK(CALIB_PaBias(44600000u, POWER_LOW) == 0x96 && CALIB_PaBias(44600000u, POWER_HIGH) == 0xD2, "UHF PA rows");
