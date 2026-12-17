@@ -12,8 +12,8 @@
  *
  * With `single` set only the active side is shown, on the whole screen (WATCH MODE SINGLE VFO):
  *
- *   y 14      badge, the channel number in a tag as on two sides, the zone after it; the receive/transmit icon at the
- *             right (no small meter)
+ *   y 14      badge, the channel number in a tag as on two sides, the zone after it; the S reading at the right as on
+ *             two sides ("S9+10", "TX")
  *   y 24-55   the name or the frequency, three times the font where it fits (a frequency as "146.52" with "000"
  *             small after it), else twice; a long name on two lines
  *   y 58      the signal bar, wide, with S-units and dBm (TX and the power while transmitting); while nothing is
@@ -26,8 +26,8 @@
  * SCOPE VIEW (`single` and `scope` set): the one-side view down to the tags, then in place of the RX/TX/STEP rows
  *   y 80      a line of text: at the left the transmit frequency when it differs ("TX 146.07000"), else the step; at
  *             the right what the panel shows (scope_right)
- *   y 89-109  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right, mirrored about
- *             y 99), or the spectrum around the frequency (its own column in the accent color, the strongest in yellow)
+ *   y 89-109  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right; BARS:
+ *             jumping in place, tallest in the middle; mirrored about y 99), or the spectrum around the frequency (its own column in the accent color, the strongest in yellow)
  *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
@@ -110,7 +110,7 @@ typedef struct {
 	/* SCOPE VIEW (with single): UI_SCOPE_WAVE or UI_SCOPE_SPEC in the panel under the tags; UI_SCOPE_NONE = the
 	 * RX/TX/STEP rows */
 	uint8_t  scope;
-	uint8_t  col[UI_SCOPE_N];          /* wave: half heights 0..UI_WAVE_MAX, oldest first; spectrum: 0..UI_SPEC_MAX */
+	uint8_t  col[UI_SCOPE_N];          /* wave: half heights 0..UI_WAVE_MAX (going by: oldest first); spectrum: 0..UI_SPEC_MAX */
 	uint8_t  col_mark;                 /* spectrum: the strongest column, in yellow; UI_SCOPE_N = none */
 	bool     col_tx;                   /* wave: the microphone's level (sending) */
 	char     scope_right[9];           /* at the right of the line over the panel: "WAVE", the spectrum's span "525K" */

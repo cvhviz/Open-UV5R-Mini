@@ -742,18 +742,9 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		ST7735S_FillRect(91, (uint8_t)(y + 1), 37, 9, s_bg);
 	if (a && (changed || differ(s->since, o->since) || s->since_new != o->since_new))
 		draw_ago(s, (uint8_t)(y + 2));
-	/* one side: the icon at the right edge (the wide signal bar under the name is the meter) */
-	uint8_t ix = (uint8_t)(LCD_WIDTH - 2u - ICON_STATE_RX.w);
-	if (v->single && !a && (changed || s->state != o->state)) {
-		if (s->state == UI_STATE_IDLE)
-			ST7735S_FillRect(ix, (uint8_t)(y + 1), ICON_STATE_RX.w, ICON_STATE_RX.h, s_bg);
-		else
-			UI_DrawIcon(s->state == UI_STATE_TX ? &ICON_STATE_TX : &ICON_STATE_RX, ix, (uint8_t)(y + 1),
-			            s->state == UI_STATE_TX ? COLOR_TX : COLOR_RX, s_bg);
-	}
-	/* two sides: the side's own S reading at the right of its header, in the color of its strength ("S9+10"); "TX"
-	 * while sending */
-	if (!v->single && !a && (changed || s->state != o->state || s->dbm != o->dbm)) {
+	/* the side's own S reading at the right of its header, in the color of its strength ("S9+10"); "TX" while sending.
+	 * One side showed a speaker icon there before (2026-12-17) */
+	if (!a && (changed || s->state != o->state || s->dbm != o->dbm)) {
 		char t[12];
 		uint16_t tc = COLOR_RX;
 		t[0] = 0;

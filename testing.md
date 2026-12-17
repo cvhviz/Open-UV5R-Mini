@@ -835,7 +835,10 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] F then 8 (or a BUTTON MAP key set to dual watch) steps DUAL WATCH, SINGLE VFO, SCOPE VIEW; SCOPE VIEW is kept after a restart
 - [ ] SCOPE VIEW: side A as on SINGLE VFO; under the tags a line ("TX 146.07000" on a repeater, else "STEP 12.5K") and the panel; A/B exchanges the sides' channels as on SINGLE VFO
 - [x] Which BK4819 level follows the received voice: REG_6F moved with it, REG_64 did not (one NRFB radio, 2026-12-17, with a test line since removed)
-- [ ] SCOPE SHOWS WAVE (MENU -> SCAN): while a station is heard the bars follow the voice (REG_6F), flat in its pauses
+- [ ] SINGLE VFO and SCOPE VIEW: the S reading at the top right while receiving ("S9+10", in the signal's color), "TX" in red while sending, in place of the speaker icon; idle, how long ago something was heard as before
+- [ ] MENU -> SYSTEM -> DISPLAY/SOUND opens a page (BEEP and END BEEP moved there too): BACKLIGHT, BRIGHTNESS, SHOW A AS, SHOW B AS, BATTERY, SCOPE SHOWS, BEEP, END BEEP; EXIT goes back to SYSTEM on its row; numbers typed in the menu still reach every item
+- [ ] SCOPE SHOWS WAVE (MENU -> SYSTEM -> DISPLAY/SOUND): while a station is heard the voice goes by from right to left (REG_6F), flat in its pauses
+- [ ] SCOPE SHOWS BARS: the same level as bars that jump in place, tallest in the middle, falling back in the pauses
 - [ ] WAVE while sending: the bars follow your voice (the microphone's level, REG_64)
 - [ ] SCOPE SHOWS SPECTRUM: about a second after the channel goes quiet, bars build up over about a second; a known nearby station stands up in yellow, the frequency's own column in blue; the span is at the right ("525K" at 12.5K)
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
