@@ -143,8 +143,12 @@ void UI_TitleRight(const char *right, uint16_t color)
 	room = (UI_BAR_RIGHT_END - s_title_end - 3u) / 6u;
 	if (!n || !room)
 		return;
-	if (n > room)
-		n = room;
+	if (n > room) {                      /* "43/63" too long after the title: "43" alone, not "43/6" */
+		unsigned k = 0;
+		while (k < n && right[k] != '/')
+			k++;
+		n = k < n && k <= room ? k : room;
+	}
 	if (n > sizeof b - 1u)
 		n = sizeof b - 1u;
 	for (unsigned i = 0; i < n; i++)

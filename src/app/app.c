@@ -1465,8 +1465,7 @@ static const SetItem_t SET_ITEMS[] = {
 #define M_BTNMAP   (M_TASKS + 1)         /* the BUTTON MAP page */
 #define M_ABOUT    (M_BTNMAP + 1)
 #define M_PRIO     (M_ABOUT + 1)         /* PRIORITY CH: OFF or a channel (s_prio) */
-#define M_DISPPG   (M_PRIO + 1)          /* the DISPLAY & SOUND page */
-#define M_NORMAL   (M_DISPPG + 1)        /* the normal menu: items 1..M_NORMAL */
+#define M_NORMAL   (M_PRIO + 1)        /* the normal menu: items 1..M_NORMAL */
 /* Hidden items, after the normal ones: shown only when the radio was switched on with = held (the update mode's key
  * without PTT-A), which opens the menu at the first of them. They go again when the menu is left. */
 #define M_REGION   M_NORMAL
@@ -1487,14 +1486,14 @@ static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT,
 static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_TSCAN, M_TSCANSAVE, M_ZONE, SI(34),
                                     M_PRIO, SI(35), SI(37) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
-static const uint8_t SEC_SYS[] = { SI(31), M_DISPPG, M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
+static const uint8_t SEC_SYS[] = { SI(31), M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
                                    SI(14), M_NAME, M_BTNMAP, M_TASKS,
 #if KEYTEST_ENABLE
                                    M_KEYTEST,
 #endif
                                    M_REGION, M_TXLOCK, M_PCINST, M_BATRST };
 #define HIDDEN_N 4                       /* the hidden items at the end of SEC_SYS */
-/* DISPLAY & SOUND, a page of SYSTEM's as BUTTON MAP is (2026-12-17): the screen's settings, then the beeps */
+/* DISPLAY/SOUND (2026-12-17): the screen's settings, then the beeps */
 static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(15), SI(16), M_BATT, SI(39), SI(1), SI(36) };
 static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(25), SI(26), SI(27) };
 
@@ -1520,15 +1519,15 @@ static const Section_t SECTIONS[] = {
 	{ "TRANSMIT", SEC_TX,   sizeof SEC_TX, 0 },
 	{ "APPS",      0, 0, 0 },
 	{ "BLUETOOTH", 0, 0, 1 },
+	{ "DISPLAY/SOUND", SEC_DISP, sizeof SEC_DISP, 0 },
 	{ "SYSTEM",   SEC_SYS,  sizeof SEC_SYS, 0 },     /* the hidden items are at its end */
-	{ "DISPLAY/SOUND", SEC_DISP, sizeof SEC_DISP, 0 },   /* pages of SYSTEM's, not on the first one */
-	{ "BUTTON MAP", SEC_KEYS, sizeof SEC_KEYS, 0 },
+	{ "BUTTON MAP", SEC_KEYS, sizeof SEC_KEYS, 0 },  /* a page of SYSTEM's, not on the first one */
 };
 #define SEC_COUNT ((int)(sizeof SECTIONS / sizeof SECTIONS[0]))
 #define SEC_MAP    (SEC_COUNT - 1)       /* BUTTON MAP */
-#define SEC_DISP_PG (SEC_COUNT - 2)      /* DISPLAY & SOUND */
-#define SEC_SYSTEM (SEC_COUNT - 3)
-#define SEC_TOP    SEC_DISP_PG           /* how many are on the first page, before ABOUT */
+#define SEC_SYSTEM (SEC_COUNT - 2)
+#define SEC_DISP_PG (SEC_COUNT - 3)      /* DISPLAY/SOUND */
+#define SEC_TOP    SEC_MAP               /* how many are on the first page, before ABOUT */
 static int8_t  s_menu_sec = -1;          /* the section open; -1 = the first page */
 static uint8_t s_menu_page_sel;          /* the first page's selected row (SEC_TOP = ABOUT) */
 static bool    s_menu_del;               /* an app is about to be deleted: MENU does it (EXIT held on it) */
@@ -1598,7 +1597,6 @@ static const char *menu_name(int i)
 	case M_ABOUT:   return "ABOUT";
 	case M_TASKS:   return "TASK MANAGER";
 	case M_BTNMAP:  return "BUTTON MAP";
-	case M_DISPPG:  return "DISPLAY/SOUND";
 	case M_REGION:  return "REGION";
 	case M_TXLOCK:  return "TX LOCK";
 	case M_PCINST:  return "PC INSTALL";
@@ -1939,7 +1937,7 @@ static const char *menu_value(int i, char *b)
 #else
 	case M_CHSAVE: case M_CHDEL: case M_SCANADD: return "NO SAVE";
 #endif
-	case M_SLEEPNOW: case M_BTNMAP: case M_DISPPG: return "PRESS MENU";
+	case M_SLEEPNOW: case M_BTNMAP: return "PRESS MENU";
 	case M_NAME:
 		return s_menu_edit ? s_name_buf : gRadioName;
 	case M_PRIO: {                       /* "OFF", or the channel's number and name: "005 TOWER" */
@@ -2339,7 +2337,7 @@ static void draw_menu(void)
 	} else {
 		const Section_t *sec = &SECTIONS[s_menu_sec];
 		int first = sec_first_num(s_menu_sec);
-		m.title = sec->name;
+		m.title = s_menu_sec == SEC_DISP_PG ? "DISP/SOUND" : sec->name;   /* room for the item number after it */
 		m.count = (uint8_t)sec_len(s_menu_sec);
 		m.sel = (uint8_t)sec_row(s_menu_sec, s_menu_sel);
 		/* APPS is a list: every value there is OPEN, so each app's version goes at the right of its row and the rows
@@ -3782,9 +3780,6 @@ static void menu_enter(void)
 	case M_BTNMAP:
 		menu_open(SEC_MAP, M_EQ_PRESS);
 		return;
-	case M_DISPPG:
-		menu_open(SEC_DISP_PG, SI(0));
-		return;
 	case M_BATRST:
 		s_menu_rst = true;
 		return;
@@ -4074,8 +4069,6 @@ static void key_menu(KEY_Code_t k)
 			s_freq_n = 0;
 		} else if (s_menu_sec == SEC_MAP)
 			menu_open(SEC_SYSTEM, M_BTNMAP);
-		else if (s_menu_sec == SEC_DISP_PG)
-			menu_open(SEC_SYSTEM, M_DISPPG);
 		else {
 			s_menu_page_sel = (uint8_t)s_menu_sec;
 			s_menu_sec = -1;
@@ -6803,7 +6796,7 @@ static const Extra_t EXTRA[] = {
 static bool is_setting(int id)           /* a menu row that is a value to change, now */
 {
 	switch (id) {
-	case M_SCAN: case M_TSCAN: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_TASKS: case M_BTNMAP: case M_DISPPG: case M_ABOUT:
+	case M_SCAN: case M_TSCAN: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_TASKS: case M_BTNMAP: case M_ABOUT:
 #if KEYTEST_ENABLE
 	case M_KEYTEST:
 #endif
