@@ -620,14 +620,11 @@ static void draw_scope(const UiMain_t *v, bool full)
 {
 	const UiMain_t *o = &s_shown;
 	const UiSide_t *s = &v->side[v->active], *os = &o->side[o->active];
-	bool diag = v->scope_diag[0], was_diag = o->scope_diag[0];
 
 	full = full || v->scope != o->scope;
-	if (diag && (full || differ(v->scope_diag, o->scope_diag)))
-		UI_PrintPadded(v->scope_diag, 2, SCOPE_TEXT_Y, COLOR_WARN, s_bg, 21);
 	/* the transmit frequency when it is not the receive one, else the step */
-	if (!diag && (full || was_diag || s->tx_freq != os->tx_freq || s->freq != os->freq || s->step != os->step
-	              || s->rx_only != os->rx_only || s->wfm != os->wfm || s->air833 != os->air833)) {
+	if (full || s->tx_freq != os->tx_freq || s->freq != os->freq || s->step != os->step
+	              || s->rx_only != os->rx_only || s->wfm != os->wfm || s->air833 != os->air833) {
 		char t[14], b[12];
 		bool tx = !s->rx_only && !s->wfm && s->tx_freq && s->tx_freq != s->freq;
 		unsigned k = 0;
@@ -642,7 +639,7 @@ static void draw_scope(const UiMain_t *v, bool full)
 		t[k] = 0;
 		UI_PrintPadded(t, 2, SCOPE_TEXT_Y, COLOR_ACCENT, s_bg, 13);
 	}
-	if (!diag && (full || was_diag || differ(v->scope_right, o->scope_right)))
+	if (full || differ(v->scope_right, o->scope_right))
 		print_right(v->scope_right, LCD_WIDTH - 2u, SCOPE_TEXT_Y, COLOR_DIM, 8);
 	if (full)                            /* the gap at the right of the last column */
 		ST7735S_FillRect(2u + 3u * UI_SCOPE_N - 1u, SCOPE_Y, (uint8_t)(LCD_WIDTH - 1u - 3u * UI_SCOPE_N), UI_SPEC_MAX, s_bg);

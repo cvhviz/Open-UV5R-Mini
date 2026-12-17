@@ -116,7 +116,6 @@ typedef struct {
 	uint8_t  col_mark;                 /* spectrum: the strongest column, in yellow; UI_SCOPE_N = none */
 	bool     col_tx;                   /* wave: the microphone's level (sending) */
 	char     scope_right[9];           /* at the right of the line over the panel: "WAVE", the spectrum's span "525K" */
-	char     scope_diag[22];           /* test builds: the line over the panel shows this instead ("" = the normal line) */
 } UiMain_t;
 
 /* Draw what differs from the last call; full = everything (after another screen was shown). */
