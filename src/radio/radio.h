@@ -58,6 +58,14 @@ void         RADIO_Tick(void);             /* every 10 ms: squelch */
 bool         RADIO_ToneHeard(void);        /* the receive tone is heard (true with no receive tone) */
 uint16_t     RADIO_ToneSeen(void);         /* with no receive tone set: the CTCSS or DCS heard on this signal (TONE_ value), 0 none yet */
 extern uint8_t gRadioToneLook;             /* TONE SEEN: look for it (app.c, MENU -> SCAN) */
+/* The tone scan, as stock's SCAN QT: the chip's sub-audio scan, started afresh once a signal has been there 50 ms,
+ * read while it lasts, back to waiting when it has gone 50 ms; it ends at the first tone read the same three times.
+ * The receive tone is the caller's to clear (any signal opens the squelch) and to put back. */
+typedef enum { RADIO_TSCAN_OFF, RADIO_TSCAN_WAIT, RADIO_TSCAN_LISTEN, RADIO_TSCAN_FOUND } RadioTscan_t;
+void         RADIO_TscanBegin(void);       /* (again): waiting for a signal, nothing found */
+void         RADIO_TscanEnd(void);
+RadioTscan_t RADIO_TscanState(void);
+uint16_t     RADIO_TscanTone(void);        /* the tone found (TONE_ value), 0 until RADIO_TSCAN_FOUND */
 bool         RADIO_Beeping(void);          /* a beep or a tone is playing (RADIO_Beep) */
 bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches */
 char         RADIO_DtmfPoll(void);         /* a DTMF character heard, or 0 */

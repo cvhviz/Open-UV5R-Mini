@@ -208,6 +208,10 @@ uint8_t gRadioToneLook = 1;
 static uint8_t  s_look;                  /* 0 not yet on this signal, 1 looking, 2 done */
 static uint8_t  s_look_same;
 static uint16_t s_look_ms, s_look_last, s_seen;
+static uint8_t  s_ts, s_ts_n, s_ts_same;   /* the tone scan (RADIO_Tscan*, below) */
+static uint16_t s_ts_last, s_ts_tone;
+#define TSCAN_TICKS 5u                   /* 50 ms with or without a signal before it starts or waits again */
+#define TSCAN_SAME  3u
 
 static void tone_look_end(void)
 {
@@ -226,6 +230,10 @@ static void tone_look(void)
 			BK4819_CssOff();
 		s_look = 0;
 		s_seen = 0;
+		return;
+	}
+	if (s_ts) {                          /* the tone scan has the chip's sub-audio scan */
+		s_look = 2;
 		return;
 	}
 	if (!gRadioToneLook || gVfo.rx_tone || !gVfo.squelch || s_monitor) {
@@ -263,12 +271,84 @@ static void tone_look(void)
 
 uint16_t RADIO_ToneSeen(void) { return s_state == RADIO_RX_OPEN ? s_seen : 0u; }
 
+/* ---- the tone scan (radio.h). Stock V0.05's (the 10 ms task near 0x01E4FF0A): state 1 waits for the chip's squelch
+ * (REG_0C bit 1) 5 ticks running, then REG_30 off, REG_51 = 0x0300, REG_30 on; state 2 reads the result (sub_01E4EEF8)
+ * while the signal lasts, back to 1 after 5 ticks without it; a result is state 3, kept until MENU saves it. Here the
+ * squelch is ours (RX_OPEN, with no receive tone), and a tone counts once read the same 3 ticks running. Before
+ * 2026-12-17 the app read the chip scan with or without a signal, and tone_look turned it off between signals. */
+
+void RADIO_TscanBegin(void)
+{
+	if (s_look == 1)
+		BK4819_CssOff();
+	s_look = 2;                          /* no tone_look while it runs */
+	s_seen = 0;
+	s_ts = RADIO_TSCAN_WAIT;
+	s_ts_n = s_ts_same = 0;
+	s_ts_last = s_ts_tone = 0;
+	css_set(gVfo.rx_tone);               /* the chip scan off until a signal */
+}
+
+void RADIO_TscanEnd(void)
+{
+	if (!s_ts)
+		return;
+	s_ts = RADIO_TSCAN_OFF;
+	s_ts_tone = 0;
+	css_set(gVfo.rx_tone);
+}
+
+RadioTscan_t RADIO_TscanState(void) { return (RadioTscan_t)s_ts; }
+uint16_t RADIO_TscanTone(void) { return s_ts == RADIO_TSCAN_FOUND ? s_ts_tone : 0u; }
+
+static void tscan_tick(void)
+{
+	bool sig = s_state == RADIO_RX_OPEN;
+	uint32_t v;
+	uint16_t t = 0;
+
+	if (s_ts == RADIO_TSCAN_WAIT) {
+		s_ts_n = sig ? (uint8_t)(s_ts_n + 1u) : 0u;
+		if (s_ts_n >= TSCAN_TICKS) {
+			BK4819_CssScanStart();
+			s_ts = RADIO_TSCAN_LISTEN;
+			s_ts_n = s_ts_same = 0;
+			s_ts_last = 0;
+		}
+		return;
+	}
+	if (s_ts != RADIO_TSCAN_LISTEN)
+		return;
+	if (!sig) {
+		if (++s_ts_n >= TSCAN_TICKS) {
+			s_ts = RADIO_TSCAN_WAIT;
+			s_ts_n = 0;
+		}
+		return;
+	}
+	s_ts_n = 0;
+	switch (BK4819_CssScanRead(&v)) {
+	case BK4819_TONE_CTCSS: t = TONE_FromCtcss(v); break;
+	case BK4819_TONE_DCS_N: t = TONE_FromDcsWord(v); break;
+	default: break;
+	}
+	s_ts_same = t && t == s_ts_last ? (uint8_t)(s_ts_same + 1u) : t ? 1u : 0u;
+	s_ts_last = t;
+	if (s_ts_same >= TSCAN_SAME) {
+		s_ts_tone = t;
+		s_ts = RADIO_TSCAN_FOUND;
+		css_set(gVfo.rx_tone);
+	}
+}
+
 static void rx_squelch_reset(void)
 {
 	gVfo.rx_tone = TONE_Normalise(gVfo.rx_tone);
 	s_look = 0;                          /* css_set below ends a look */
 	s_seen = 0;
 	css_set(gVfo.rx_tone);
+	if (s_ts == RADIO_TSCAN_LISTEN)      /* and the tone scan's chip scan: it starts again on the signal */
+		s_ts = RADIO_TSCAN_WAIT, s_ts_n = 0;
 	s_tone_count = s_tone_miss = 0;
 	s_tone_heard = gVfo.rx_tone == 0;
 	s_open_count = s_close_count = 0;
@@ -998,6 +1078,7 @@ void RADIO_Tick(void)
 		}
 	}
 	tone_look();                         /* of the signal open before this tick's change; it starts a tick later */
+	tscan_tick();
 	if (s_state == RADIO_RX) {
 		s_open_count = sq ? s_open_count + 1 : 0;
 		if (s_open_count >= 3 && s_tone_heard) {
