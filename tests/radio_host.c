@@ -781,6 +781,25 @@ int main(void)
 		RADIO_TxTone(1, false);
 		CHECK(!RADIO_RogerBusy() && tx_tones_on == 2, "a key's tone cuts the roger short");
 		RADIO_TxToneOff();
+		/* the chirps (personal build): CHIRP 1 three bursts of 1760 Hz with gaps, CHIRP 2 911 and 1800 Hz in turn */
+		CHECK(RADIO_RogerMs(RADIO_ROGER_STOCK) == 2u * RADIO_ROGER_NOTE_MS && RADIO_RogerMs(RADIO_ROGER_CHIRP1) == 150u
+		      && RADIO_RogerMs(RADIO_ROGER_CHIRP2) == 200u, "roger lengths: stock 200 ms, CHIRP 1 150 ms, CHIRP 2 200 ms");
+		tail_mode = -1;
+		CHECK(RADIO_RogerAs(RADIO_ROGER_CHIRP1, true) && tx_w1 == BK4819_ToneWord(1760) && tx_tones_on == 1,
+		      "CHIRP 1: 1760 Hz at once");
+		ticks(3);
+		CHECK(!tx_w1 && tx_tones_on == 1 && RADIO_RogerBusy(), "CHIRP 1: then 30 ms silent, the generator kept on");
+		ticks(3);
+		CHECK(tx_w1 == BK4819_ToneWord(1760), "CHIRP 1: the second burst");
+		ticks(6);
+		CHECK(tx_w1 == BK4819_ToneWord(1760) && RADIO_RogerBusy() && tail_mode == -1, "CHIRP 1: the third burst");
+		ticks(3);
+		CHECK(!RADIO_RogerBusy() && !tx_tones_on && tail_mode == 0, "CHIRP 1: done after 150 ms, then the tail tone");
+		CHECK(RADIO_RogerAs(RADIO_ROGER_CHIRP2, false) && tx_w1 == BK4819_ToneWord(911), "CHIRP 2: 911 Hz first");
+		ticks(4);
+		CHECK(tx_w1 == BK4819_ToneWord(1800), "CHIRP 2: then 1800 Hz");
+		ticks(4 * 4);
+		CHECK(!RADIO_RogerBusy() && !tx_tones_on, "CHIRP 2: done after 200 ms");
 
 		/* heard locally on the MCU's DAC when it can (issue 96), the BK4819 monitor when not */
 		gRadioToneHook = dac_tone;

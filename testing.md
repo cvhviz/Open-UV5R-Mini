@@ -915,6 +915,12 @@ built-in one.
 - [ ] UP/DOWN or * copies again; EXIT steps back, then leaves with the VFO as it was; PTT during it ends it
 - [ ] While SEEKING, 0 goes to the tone on the VFO (keys 0 UP CLOSE, EXIT BACK); 0 there comes back to SEEKING; EXIT from either leaves FREQ COPY; F then * does nothing
 
+## ROGER sounds (personal build)
+
+- [ ] MENU -> ROGER: OFF, STOCK, CHIRP 1, CHIRP 2; STOCK is the 1000 then 850 Hz as before
+- [ ] CHIRP 1 (three short 1760 Hz bursts) and CHIRP 2 (911 and 1800 Hz in turn, five notes) heard on another radio at the end of a transmission, and locally; whether either sounds like the Nextel chirp, and whether the 30 ms bursts come through or need to be longer
+- [ ] With TAIL TONE (STE) on, the tail tone still follows the chirp; the transmission does not end before the chirp does
+
 ## 8.33 kHz airband step
 
 PC tests (`tests/radio_host.py`) and the screen preview only; not yet on a radio.

@@ -66,7 +66,7 @@ const DTMF = { 1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5
 const r = new Emu(FILE);
 await r.cmd('ping');
 await r.home();
-await r.set('ROGER', 'ON');
+await r.set('ROGER', 'STOCK');            // OFF, STOCK, CHIRP 1, CHIRP 2 (personal build)
 await r.set('TAIL ELIM', 'ON');
 await r.set('PTT ID', 'BOTH');
 await r.set('SIDETONE', 'BOTH');
@@ -81,6 +81,20 @@ const txAt = () => events.findIndex(e => e[0] === '#tone' && e[2] === '30' && e[
 check(await until(() => txAt() >= 0), 'PTT transmits');
 check(await until(() => events.slice(txAt()).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1'), 1500),
       'then receives again');
+
+// ROGER CHIRP 1 (personal build): three bursts of 1760 Hz, silences between them, then the mic back
+const tx1 = events.splice(0);
+await r.wait(500);
+await r.set('ROGER', 'CHIRP 1');
+await r.set('PTT ID', 'OFF');
+events.length = 0;
+r.line('PTT a 400');
+check(await until(() => txAt() >= 0) && await until(() => events.slice(txAt()).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1'), 1500),
+      'CHIRP 1: PTT transmits, then receives again');
+const c71 = events.filter(e => e[0] === '#tone' && e[2] === '71').map(e => e[3]);
+const bursts = c71.filter((w, i) => w === hex(word(1760)) && c71[i - 1] !== w).length;
+check(bursts === 3 && c71.includes('0000'), `CHIRP 1: 1760 Hz three times with silences (${c71.join(' ')})`);
+events.splice(0, events.length, ...tx1);
 r.end();
 if (process.env.TONE_DEBUG) console.log(events.map(e => e.join(' ')).join('\n'));
 
