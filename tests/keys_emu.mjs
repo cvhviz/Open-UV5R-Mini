@@ -136,7 +136,7 @@ check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, WATCH MODE, ZONE +,
 await r.key('MENU');
 for (let i = 0; i < 6; i++) await r.key('DOWN');   // DISPLAY/SOUND is before SYSTEM
 await r.key('MENU');                     // SYSTEM, on MIC GAIN
-for (let i = 0; i < 11; i++) await r.key('DOWN');   // BUTTON MAP is the twelfth row of SYSTEM
+for (let i = 0; i < 10; i++) await r.key('DOWN');   // BUTTON MAP is the eleventh row of SYSTEM (AM FIX went, personal build)
 await r.key('MENU');                     // BUTTON MAP
 for (let i = 0; i < 3; i++) await r.key('DOWN');
 await r.key('MENU');                     // LAMP PRESS: LAMP, one on
