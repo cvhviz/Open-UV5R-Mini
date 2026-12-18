@@ -1,6 +1,6 @@
 /* Open-UV5R-Mini: the main screen. Both sides, A and B, are shown at once, each in its own panel.
  *
- *   y 0-10    status bar, in a color of its own: the radio's name first, then F, dual watch, scan, lamp, warning and
+ *   y 0-10    status bar, in a color of its own: the radio's name first, then F, dual watch, lamp, warning and
  *             lock packed to the right, battery (ui/status.h)
  *   y 13-60   side A: badge, the channel number in a tag ("005", "VFO") and the zone, frequency or name after it,
  *             receive/transmit icon and S-meter;
@@ -29,7 +29,9 @@
  *   y 98-108  UI_SCOPE_N columns 2 px wide, 3 apart: the voice's level going by (the newest at the right; BARS:
  *             jumping in place, tallest in the middle; mirrored about y 103), or the spectrum around the frequency (its
  *             own column in the accent color, the strongest in yellow); while scanning the scan map (UI_SCOPE_MAP:
- *             the levels read across the scan, turned so that where the scan is stays at the right edge, in yellow)
+ *             the levels read across the scan, turned so that where the scan is stays at the right edge, in blue);
+ *             while scanning a SCAN tag at the right of the selected side's header; SCOPE VIEW's header: the number tag,
+ *             then TX and the transmit frequency (the zone or name it had goes)
  *
  * A side with nothing on it now shows how long ago it was last heard where its receive icon and S-meter would be.
  *
@@ -109,6 +111,10 @@ typedef struct {
 	uint16_t bottom_color;
 	uint8_t  bottom_split;             /* not 0: from this character on, bottom_color2 (DTMF heard beside the RX time) */
 	uint16_t bottom_color2;
+	uint8_t  bottom_side;              /* 1 A, 2 B: that side's badge, in bottom_color, over the line's first two
+	                                    * characters (spaces), as the panels show it; 0 none */
+	uint16_t bottom_num;               /* with bottom_side: the number tag after the badge, over characters 2-5 (spaces),
+	                                    * as UiSide_t.num ("003", 0 "VFO"); UI_NUM_NONE none */
 	/* SCOPE VIEW (with single): UI_SCOPE_WAVE or UI_SCOPE_SPEC in the panel under the tags; UI_SCOPE_NONE = the
 	 * RX/TX/STEP rows */
 	uint8_t  scope;

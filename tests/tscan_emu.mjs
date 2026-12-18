@@ -52,7 +52,7 @@ class Emu extends LineLink {
 const px = (s, x, y) => parseInt(s.substr((y * 128 + x) * 4, 4), 16);
 const count = (s, c, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < 128; x++) n += px(s, x, y) === c; return n; };
 const RX = 0x06EA, WARN = 0xFE40, DIM = 0x94D4, FAINT = 0x2987;   // the default theme
-const STATE_Y = 54, TONE_Y = 78;                                  // draw_tscan's rows (app.c TS_*)
+const STATE_Y = 108, TONE_Y = 89, STEP_Y = 15;                     // ui/screen_copy.c: STAT_Y, TP_Y + 11, STEP_Y
 
 const r = new Emu();
 await r.state();
@@ -70,14 +70,15 @@ await r.key('#'); await r.key('*');
 await r.wait(1500);
 let s = await r.shot('wait');
 check(await r.screen() === 'TSCAN', 'F then *: the TONE SCAN screen');
-check(count(s, DIM, STATE_Y, STATE_Y + 8) > 60 && count(s, RX, STATE_Y, STATE_Y + 8) === 0, 'no signal: WAITING FOR A SIGNAL, dim');
-check(count(s, FAINT, TONE_Y, TONE_Y + 16) > 20 && count(s, WARN, TONE_Y, TONE_Y + 16) === 0, 'and no tone (---)');
+const green0 = count(s, RX, STEP_Y, STEP_Y + 9);
+check(count(s, DIM, STATE_Y, STATE_Y + 8) > 60 && green0 > 100 && green0 < 450, `no signal: WAITING FOR A SIGNAL, dim, only FREQ done (${green0})`);
+check(count(s, FAINT, TONE_Y, TONE_Y + 16) > 20 && count(s, WARN, TONE_Y, TONE_Y + 16) === 0, 'and no tone (--)');
 
 // a signal with 100.0 Hz: found, shown, nothing saved yet
 r.line('RX 1');
 await r.wait(2000);
 s = await r.shot('found');
-check(count(s, RX, STATE_Y, STATE_Y + 8) > 40, 'a signal: TONE FOUND, green');
+check(count(s, RX, STEP_Y, STEP_Y + 9) > 2 * green0 - 20, 'a signal: the tone found, FREQ and TONE tags green');
 check(count(s, WARN, TONE_Y, TONE_Y + 16) > 100, 'the tone found in large yellow text');
 check(await r.get('RX TONE') === 'OFF', 'while it runs the receive tone is off (any signal opens the squelch)');
 r.line('RX 0');

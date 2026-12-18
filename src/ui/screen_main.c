@@ -31,6 +31,7 @@
 #define SCOPE_RX_Y    80u                /* SCOPE VIEW: the RX row as one side has it */
 #define SCOPE_TEXT_Y  89u                /* the line over the panel */
 #define SCOPE_Y       98u                /* the panel: y 98-108 (the line at y 111 is the bottom text's) */
+#define SCOPE_ARROW_Y 110u               /* the arrow under the marked column: y 110-111, one row clear of the panel */
 #define SCOPE_MID     (SCOPE_Y + UI_WAVE_MAX)
 
 static UiMain_t s_shown;
@@ -96,6 +97,19 @@ static uint8_t pill_on(uint8_t x, uint8_t y, const char *text, uint16_t fill, ui
 	return (uint8_t)(x + w + 3);
 }
 
+/* a number tag's text: "005", 0 "VFO" */
+static char *num_text(char t[4], uint16_t num)
+{
+	if (num) {
+		t[0] = (char)('0' + num / 100u % 10u);
+		t[1] = (char)('0' + num / 10u % 10u);
+		t[2] = (char)('0' + num % 10u);
+	} else
+		t[0] = 'V', t[1] = 'F', t[2] = 'O';
+	t[3] = 0;
+	return t;
+}
+
 static uint8_t pill(uint8_t x, uint8_t y, const char *text, uint16_t fill)
 {
 	return pill_on(x, y, text, fill, s_bg);
@@ -138,7 +152,8 @@ enum { ST_LOCK, ST_WARN, ST_LAMP, ST_SCAN, ST_DW, ST_F, ST_COUNT };
 
 static uint8_t status_slots(const UiMain_t *v, uint8_t x[ST_COUNT])
 {
-	const bool on[ST_COUNT] = { v->locked, v->warning, v->lamp, v->scan, v->dual_watch, v->fkey != UI_F_NONE };
+	/* the scan: a SCAN tag on the scanning side's header now (2026-12-18), not an icon here */
+	const bool on[ST_COUNT] = { v->locked, v->warning, v->lamp, false, v->dual_watch, v->fkey != UI_F_NONE };
 	const uint8_t w[ST_COUNT] = { ICON_STATUS_LOCK.w, ICON_STATUS_WARNING.w, ICON_STATUS_LAMP.w, ICON_STATUS_SCAN.w,
 	                              15, 9 };
 	uint8_t r = 101;
@@ -270,16 +285,18 @@ static int bar_lit(int dbm, int n)
 /* the time since the last reception goes where the icon and the meter are, while there is nothing to show there */
 static bool ago(const UiSide_t *s) { return s->since[0] && s->state == UI_STATE_IDLE && s->meter <= 0; }
 
-static void draw_ago(const UiSide_t *s, uint8_t y)
+/* w: the field's width in characters, at the right edge (6 from x 91; 3 from x 109, the most it holds: "59S", "99M") */
+static void draw_ago(const UiSide_t *s, uint8_t y, unsigned w)
 {
 	char b[7] = "      ";
 	unsigned n = 0;
 
-	while (s->since[n])
+	while (s->since[n] && n < w)
 		n++;
 	for (unsigned i = 0; i < n; i++)
-		b[6u - n + i] = s->since[i];
-	UI_PrintString(b, 91, y, s->since_new ? COLOR_RX : COLOR_DIM, s_bg, 1);
+		b[w - n + i] = s->since[i];
+	b[w] = 0;
+	UI_PrintString(b, (uint8_t)(LCD_WIDTH - 1u - 6u * w), y, s->since_new ? COLOR_RX : COLOR_DIM, s_bg, 1);
 }
 
 static uint16_t freq_color(const UiSide_t *s, bool active)
@@ -597,23 +614,23 @@ static void scope_col(const UiMain_t *v, unsigned i)
 		/* the spectrum: its own frequency in the middle; the scan map: where the scan is, in yellow down to the floor */
 		bool mid = v->scope == UI_SCOPE_SPEC && i == UI_SCOPE_N / 2u, here = v->scope == UI_SCOPE_MAP && i == v->col_mark;
 		uint16_t c = i == v->col_mark ? COLOR_WARN : mid ? COLOR_ACCENT : COLOR_RX;
+		uint16_t line = mix(s_bg, COLOR_ACCENT, 1, 2);   /* the marked column over its level: solid, half bright */
 		if (h > UI_SPEC_MAX)
 			h = UI_SPEC_MAX;
 		if (h < 1u)
 			h = 1u;                      /* the bottom row: the band's floor */
-		if (here) {                      /* where the scan is: 3 px wide, its level solid, dotted up to the top */
-			uint8_t w = x + 3u <= LCD_WIDTH ? 3u : 2u;
-			for (uint8_t y = 0; y < UI_SPEC_MAX - h; y++)
-				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + y), w, 1, y % 2u ? s_bg : COLOR_WARN);
-			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), w, h, COLOR_WARN);
+		if (here || mid) {
+			/* where the scan is, or the frequency's own: as wide as the others, solid up to the top half bright,
+			 * its level bright (yellow when the strongest is the frequency's own); the arrow under it marks it */
+			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), line);
+			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, here ? COLOR_ACCENT : c);
+			if (mid && v->pk[i] > h && v->pk[i] <= UI_SPEC_MAX)
+				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - v->pk[i]), 2, 1, COLOR_DIM);
 			return;
 		}
-		if (mid && i != v->col_mark) {   /* the frequency's own: dotted up to the top, so it is found at a glance */
-			for (uint8_t y = 0; y < UI_SPEC_MAX - h; y++)
-				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + y), 2, 1, y % 2u ? s_bg : COLOR_ACCENT);
-		} else if (h < UI_SPEC_MAX)
+		if (h < UI_SPEC_MAX)
 			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
-		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u || here ? c : mid ? COLOR_ACCENT : COLOR_FAINT);
+		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u ? c : COLOR_FAINT);
 		if (v->scope == UI_SCOPE_SPEC && v->pk[i] > h && v->pk[i] <= UI_SPEC_MAX)   /* the peak hold: a gray dot where it was lately */
 			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - v->pk[i]), 2, 1, COLOR_DIM);
 	}
@@ -642,6 +659,12 @@ static void draw_step_row(const UiSide_t *s, const UiSide_t *o, uint8_t y, bool 
 			b[0] = 0;
 		print_right(b, LCD_WIDTH - 2u, y, COLOR_ACCENT, 6);
 	}
+}
+
+/* the column drawn blue with an arrow under it: the frequency's own on the spectrum, where the scan is on the map */
+static unsigned scope_marked(const UiMain_t *v)
+{
+	return v->scope == UI_SCOPE_SPEC ? UI_SCOPE_N / 2u : v->scope == UI_SCOPE_MAP ? v->col_mark : UI_SCOPE_N;
 }
 
 static void draw_scope(const UiMain_t *v, bool full)
@@ -673,8 +696,20 @@ static void draw_scope(const UiMain_t *v, bool full)
 	}
 	if (full)                            /* the gap at the right of the last column */
 		ST7735S_FillRect(2u + 3u * UI_SCOPE_N - 1u, SCOPE_Y, (uint8_t)(LCD_WIDTH - 1u - 3u * UI_SCOPE_N), UI_SPEC_MAX, s_bg);
+	/* the marked column (the frequency's own, or where the scan is) and an arrow under it, one row apart */
+	unsigned m = scope_marked(v), om = scope_marked(o);   /* the old one's column is drawn again below */
+	if (full || m != om) {
+		ST7735S_FillRect(0, SCOPE_Y + UI_SPEC_MAX, LCD_WIDTH, 2, s_bg);
+		ST7735S_FillRect(0, SCOPE_ARROW_Y + 1u, LCD_WIDTH, 1, COLOR_BAR);   /* the line under the panel, whole again */
+		if (m < UI_SCOPE_N) {            /* white, its point at y 110, its base set into the line */
+			uint8_t mx = (uint8_t)(2u + 3u * m);
+			ST7735S_FillRect(mx, SCOPE_ARROW_Y, 2, 1, COLOR_TEXT);
+			ST7735S_FillRect((uint8_t)(mx - 1u), SCOPE_ARROW_Y + 1u, 4, 1, COLOR_TEXT);
+		}
+	}
 	for (unsigned i = 0; i < UI_SCOPE_N; i++)
-		if (full || v->col[i] != o->col[i] || v->pk[i] != o->pk[i] || (v->col_mark != o->col_mark && (i == v->col_mark || i == o->col_mark)))
+		if (full || v->col[i] != o->col[i] || v->pk[i] != o->pk[i] || (v->col_mark != o->col_mark && (i == v->col_mark || i == o->col_mark))
+		    || (m != om && (i == m || i == om)))
 			scope_col(v, i);
 }
 
@@ -737,7 +772,36 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			ST7735S_FillRect(0, (uint8_t)(y + PANEL_H - 1), LCD_WIDTH, 1, active ? COLOR_ACCENT : COLOR_BAR);
 	}
 	const char *after = v->single ? s->head : s->sub, *was_after = v->single ? o->head : o->sub;
-	if (full || active != was || s->num != o->num || differ(after, was_after)) {
+	/* scanning: a SCAN tag at the right of the selected side's header, lavender, green while stopped on a signal (in
+	 * the place of the time since heard, or of the S reading on two sides) */
+	bool sc = active && v->scan, sc_was = was && s_shown.scan;
+	bool a = ago(s) && !sc, changed = full || a != (ago(o) && !sc_was) || sc != sc_was
+	                                  || (sc && v->scan_hold != s_shown.scan_hold);
+	/* SCOPE VIEW: the transmit frequency after the number tag (its rows have RX and STEP only), up to the SCAN tag or
+	 * the time since heard; trailing zeros go when it would reach them ("TX 146.550") */
+	bool txh = v->single && v->scope;
+	uint8_t txend = sc ? 97u : a ? 107u : LCD_WIDTH;
+	if (txh && (full || active != was || s->num != o->num || changed || s->tx_freq != o->tx_freq || s->rx_only != o->rx_only
+	            || s->wfm != o->wfm || s->air833 != o->air833)) {
+		char t[4], b[12];
+		uint8_t x = 13;
+		ST7735S_FillRect(x, (uint8_t)(y + 1), (uint8_t)(txend - x), 9, s_bg);
+		if (s->num != UI_NUM_NONE)
+			x = pill_on(x, (uint8_t)(y + 1), num_text(t, s->num), COLOR_TEXT, s_bg);
+		else
+			x = 14;
+		bool none = s->rx_only || s->wfm;   /* no transmit here: TX in red, nothing after it (as the TX row) */
+		UI_PrintString("TX", x, (uint8_t)(y + 2), none ? COLOR_TX : COLOR_DIM, s_bg, 1);
+		x = (uint8_t)(x + 15u);
+		if (!none) {
+			unsigned n = length(side_freq(b, s, s->tx_freq)), room = (unsigned)(txend - x) / 6u;
+			while (n > room && n > 7u && b[n - 1u] == '0')
+				b[--n] = 0;
+			if (n > room)
+				b[room] = 0;
+			UI_PrintString(b, x, (uint8_t)(y + 2), COLOR_TEXT, s_bg, 1);
+		}
+	} else if (!txh && (full || active != was || s->num != o->num || differ(after, was_after))) {
 		/* the channel number in a tag of its own ("005", "VFO"), then the zone, the frequency or the name; the same
 		 * on one side and on two */
 		uint16_t fg = active || v->single ? COLOR_TEXT : COLOR_DIM;
@@ -745,32 +809,25 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		char t[4], line[9];
 		unsigned i = 0;
 		ST7735S_FillRect(x, (uint8_t)(y + 1), (uint8_t)(91 - x), 9, s_bg);
-		if (s->num != UI_NUM_NONE) {
-			if (s->num) {
-				t[0] = (char)('0' + s->num / 100u % 10u);
-				t[1] = (char)('0' + s->num / 10u % 10u);
-				t[2] = (char)('0' + s->num % 10u);
-				t[3] = 0;
-			} else {
-				t[0] = 'V'; t[1] = 'F'; t[2] = 'O'; t[3] = 0;
-			}
-			x = pill_on(x, (uint8_t)(y + 1), t, fg, s_bg);
-		} else
+		if (s->num != UI_NUM_NONE)
+			x = pill_on(x, (uint8_t)(y + 1), num_text(t, s->num), fg, s_bg);
+		else
 			x = 14;
 		for (; after[i] && i < (unsigned)(90 - x) / 6u && i < sizeof line - 1; i++)
 			line[i] = after[i];
 		line[i] = 0;
 		UI_PrintString(line, x, (uint8_t)(y + 2), fg, s_bg, 1);
 	}
-	bool a = ago(s), changed = full || a != ago(o);
-	if (changed)
-		ST7735S_FillRect(91, (uint8_t)(y + 1), 37, 9, s_bg);
+	if (changed && (!txh || txend < LCD_WIDTH))   /* SCOPE VIEW: from where the TX frequency ends */
+		ST7735S_FillRect(txh ? txend : 91u, (uint8_t)(y + 1), (uint8_t)(LCD_WIDTH - (txh ? txend : 91u)), 9, s_bg);
+	if (sc && changed)
+		pill_on(LCD_WIDTH - 2u - 27u, (uint8_t)(y + 1), "SCAN", v->scan_hold ? COLOR_RX : COLOR_SCAN, s_bg);
 	if (a && (changed || differ(s->since, o->since) || s->since_new != o->since_new))
-		draw_ago(s, (uint8_t)(y + 2));
+		draw_ago(s, (uint8_t)(y + 2), txh ? 3u : 6u);
 	/* two sides: the side's own S reading at the right of its header, in the color of its strength ("S9+10"); "TX"
 	 * while sending. One side: nothing there but the time since last heard (the bottom line has the signal; a speaker
 	 * icon there went, 2026-12-17) */
-	if (!v->single && !a && (changed || s->state != o->state || s->dbm != o->dbm)) {
+	if (!v->single && !a && !sc && (changed || s->state != o->state || s->dbm != o->dbm)) {
 		char t[12];
 		uint16_t tc = COLOR_RX;
 		t[0] = 0;
@@ -920,7 +977,8 @@ void UI_MainDraw(const UiMain_t *v, bool full)
 		draw_side(v, 1, full);
 	}
 	bool text = full || differ(v->bottom, s_shown.bottom) || v->bottom_color != s_shown.bottom_color
-	            || v->bottom_split != s_shown.bottom_split || v->bottom_color2 != s_shown.bottom_color2;
+	            || v->bottom_split != s_shown.bottom_split || v->bottom_color2 != s_shown.bottom_color2
+	            || v->bottom_side != s_shown.bottom_side || v->bottom_num != s_shown.bottom_num;
 	if (text && v->bottom_split && v->bottom_split < 21u) {
 		/* two colors: the RX time, then the DTMF heard */
 		char left[22];
@@ -933,5 +991,12 @@ void UI_MainDraw(const UiMain_t *v, bool full)
 		               (uint8_t)(21u - v->bottom_split));
 	} else if (text)
 		UI_PrintPadded(v->bottom, 0, BOTTOM_Y + 2, v->bottom_color, COLOR_BG, 21);
+	if (text && v->bottom_side) {        /* the side's badge and number tag, as on its panel ("(B) [003] PMR3") */
+		UI_DrawIcon(v->bottom_side == 2u ? &ICON_SIDE_B : &ICON_SIDE_A, 0, BOTTOM_Y + 1, v->bottom_color, COLOR_BG);
+		if (v->bottom_num != UI_NUM_NONE) {
+			char t[4];
+			pill_on(12, BOTTOM_Y + 1, num_text(t, v->bottom_num), v->bottom_color, COLOR_BG);
+		}
+	}
 	s_shown = *v;
 }

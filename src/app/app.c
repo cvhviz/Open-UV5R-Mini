@@ -55,6 +55,8 @@
 #include "radio/vox.h"
 #include "store/settings.h"
 #include "radio/tones.h"
+#include "radio/fcopy.h"
+#include "ui/screen_copy.h"
 #include "radio/txlock.h"
 #include "update/update.h"
 #include "app/updater.h"
@@ -328,11 +330,12 @@ static uint16_t floor_follow(uint16_t cur, uint16_t now, uint16_t hyst)
 }
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* how long the wave (or BARS) is still shown after a signal */
-/* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17) */
+/* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17).
+ * Not with the backlight off: no sweep then, and battery save as on the other views (2026-12-18) */
 static bool scope_spec_on(void)
 {
 	return !gStock.raw[SET_DUAL_WATCH] && !s_one
-	       && !s_wave_left;
+	       && !s_wave_left && s_light_on;
 }
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
@@ -489,8 +492,14 @@ static char *put_num(char *p, unsigned n)          /* decimal, no padding; retur
 static bool     s_tscan;                 /* tone scan running (its own screen, SCREEN_TSCAN) */
 static uint16_t s_tscan_rx0, s_tscan_tx0;   /* the tones before it: back on EXIT */
 static uint8_t  s_tscan_from;            /* the screen it was started from (EXIT goes back there) */
-static uint8_t  s_tscan_drawn, s_tscan_lit, s_tscan_ms;   /* what its screen shows (state, the bar), its redraw time */
 static uint16_t s_tscan_shown;
+/* the COPY screen (FREQ COPY and TONE SCAN, SCREEN_TSCAN): FREQ COPY's frequency too (radio/fcopy.c); its redraw
+ * time and moving parts; FREQ COPY's save: 1 picking, 2 asking, where (-1 the VFO), what is typed, its name */
+static bool     s_copy_full, s_cp_saved, s_cp_ok, s_cp_used;
+static uint8_t  s_cp_ms, s_cp_anim, s_cp_ed, s_cp_digits;
+static int16_t  s_cp_ch;
+static uint16_t s_cp_typed;
+static char     s_cp_name[11];
 static char     s_dtmf[17];              /* DTMF heard on receive */
 static uint8_t  s_dtmf_len;
 static uint32_t s_dtmf_ms;
@@ -501,6 +510,8 @@ static void     light_wake(void);
 static void     app_close(AppsResult_t r);
 static const AppDef_t *s_news;           /* who has a message not seen yet: the top bar's envelope */
 static void     tscan_start(void);
+static void     tscan_stop_as(bool keep);
+static void     copy_start(bool full);
 static void side_switch(void);
 static void sides_exchange(void);
 static void dw_end(void);
@@ -1152,10 +1163,13 @@ static void main_view(UiMain_t *v)
 		if (map) {
 			unsigned lo = s_smap_lo;
 			/* turned so that where the scan is stays at the right edge, what it read before trailing off to the
-			 * left (the middle and the left edge: 2026-12-17, the right half was empty for a whole first pass) */
-			unsigned at = s_smap_col < UI_SCOPE_N ? s_smap_end : UI_SCOPE_N - 1u;
+			 * left (the middle and the left edge: 2026-12-17, the right half was empty for a whole first pass).
+			 * Scanning down, what it read before is above it: the map the other way round (2026-12-18: it showed the
+			 * last looks at the far left and moved the wrong way) */
+			bool down = SCAN_Dir() < 0;
+			unsigned at = s_smap_col >= UI_SCOPE_N ? UI_SCOPE_N - 1u : down ? s_smap_col : s_smap_end;
 			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-				uint8_t lv = s_smap[(at + 1u + i) % UI_SCOPE_N];
+				uint8_t lv = s_smap[(down ? at + UI_SCOPE_N - 1u - i : at + 1u + i) % UI_SCOPE_N];
 				int h = lv ? ((int)lv - (int)lo) * UI_SPEC_MAX * 2 / 60 : 0;   /* 30 dB high, the floor row up to 2.7 dB */
 				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
 			}
@@ -1178,6 +1192,8 @@ static void main_view(UiMain_t *v)
 	/* bottom line, most important first */
 	v->bottom_color = COLOR_DIM;
 	v->bottom_split = 0;
+	v->bottom_side = 0;
+	v->bottom_num = UI_NUM_NONE;
 	if (TOT_BottomLine(v->bottom, sizeof v->bottom, &v->bottom_color)) {
 	} else if (s_note_ms && s_note) {
 		copy_text(v->bottom, s_note, sizeof v->bottom);
@@ -1219,9 +1235,10 @@ static void main_view(UiMain_t *v)
 			*p++ = 'P';
 		else if (sig && s_prio_held) {
 			*p++ = 'P'; *p++ = 'R'; *p++ = 'I';
-		} else if (sig && !v->single)
-			*p++ = tuned ? 'B' : 'A';
-		else {
+		} else if (sig && !v->single) {
+			*p++ = ' ';                  /* the side's badge goes over it */
+			v->bottom_side = (uint8_t)(1u + tuned);
+		} else {
 			*p++ = RADIO_State() == RADIO_TX ? 'T' : 'R';
 			*p++ = 'X';
 		}
@@ -1272,21 +1289,18 @@ static void main_view(UiMain_t *v)
 		copy_text(v->bottom, "VOX ON", sizeof v->bottom);
 		v->bottom_color = COLOR_WARN;
 	} else if (v->single) {
-		/* one side shown: the other one in gray, so A/B is not a jump in the dark ("B CH-012 RPT 70CM", "B 446.00625") */
+		/* one side shown: the other one in gray, so A/B is not a jump in the dark: its badge and number tag, as its
+		 * panel has them, then the channel's name or the frequency ("(B) [012] RPT 70CM", "(B) [VFO] 446.00625";
+		 * before 2026-12-18 "B CH-012 RPT 70CM") */
 		char *p = v->bottom;
-		*p++ = other ? 'B' : 'A';
-		*p++ = ' ';
-		if (o->mr && o->ch >= 0) {
-			const char *d = UI_FormatDec(b, (uint32_t)o->ch + 1, 3);
-			*p++ = 'C'; *p++ = 'H'; *p++ = '-';
-			while (*d)
-				*p++ = *d++;
+		for (unsigned i = 0; i < 6u; i++)
 			*p++ = ' ';
-			copy_text(p, o->name[0] ? o->name : vfo_freq_text(b, &o->vfo), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
-		} else
-			copy_text(p, vfo_freq_text(b, &o->vfo), (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
+		v->bottom_side = (uint8_t)(1u + (other ? 1u : 0u));
+		v->bottom_num = o->mr && o->ch >= 0 ? (uint16_t)(o->ch + 1) : 0u;
+		copy_text(p, o->mr && o->ch >= 0 && o->name[0] ? o->name : vfo_freq_text(b, &o->vfo),
+		          (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
 		v->bottom_color = COLOR_DIM;
-		/* and the noise floor of the side shown at the right, where it fits ("B CH-003 PMR3 -121DBM"): the bar
+		/* and the noise floor of the side shown at the right, where it fits ("(B) PMR3 -121DBM"): the bar
 		 * above has no number */
 		int nf = v->side[v->active].noise;
 		if (nf) {
@@ -1363,11 +1377,11 @@ static void draw_main(void)
 
 /* ------------------------------------------------------------------------------------------- menu */
 enum { M_AB, M_DW, M_MEM, M_SCAN, M_SCANMODE, M_SQL, M_VOL, M_STEP, M_BW, M_MOD, M_RXTONE, M_TXTONE, M_SHIFT,
-       M_OFFSET, M_POWER, M_TSCAN, M_TSCANSAVE, M_CHSAVE, M_CHDEL, M_SCANADD, M_CHNAME, M_FREQ, M_HOME, M_GONE2 /* M_HOME and this were SCAN FROM and TO: ids over the link stay */, M_NAME, M_ZONE, M_SET0 };
+       M_OFFSET, M_POWER, M_TSCAN, M_TSCANSAVE, M_CHSAVE, M_CHDEL, M_SCANADD, M_CHNAME, M_FREQ, M_HOME, M_FCOPY /* M_HOME and this were SCAN FROM and TO: ids over the link stay */, M_NAME, M_ZONE, M_SET0 };
 static const char *const MENU_NAMES[M_SET0] = {
 	"A/B", "WATCH MODE", "MEMORY", "SCAN", "SCAN MODE", "SQUELCH", "VOLUME", "STEP", "BANDWIDTH", "MODULATION",
 	"RX TONE", "TX TONE", "SHIFT", "OFFSET", "TX POWER", "TONE SCAN", "TSCAN SAVE", "SAVE CH", "DEL CH", "SCAN ADD",
-	"CH NAME", "FREQUENCY", "HOME APP", "", "RADIO NAME", "ZONE",
+	"CH NAME", "FREQUENCY", "HOME APP", "FREQ COPY", "RADIO NAME", "ZONE",
 };
 
 /* Settings with a menu row each, kept in one byte: a list of names, or a number shown as add + mul x value with a unit
@@ -1530,7 +1544,7 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 #define BT_ROW (MON_ENABLE && BT_LE_ENABLE)  /* BLUETOOTH ON/OFF, before the Bluetooth apps */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
                                   M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
-static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_TSCAN, M_TSCANSAVE, M_ZONE, SI(34),
+static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_TSCAN, M_FCOPY, M_TSCANSAVE, M_ZONE, SI(34),
                                     M_PRIO, SI(35), SI(37) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
 static const uint8_t SEC_SYS[] = { SI(31), M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
@@ -1928,7 +1942,7 @@ static const char *menu_value(int i, char *b)
 	case M_DW:      return L_WATCH[watch_mode()];
 	case M_MEM:     return L_MEM[s_mr ? 1 : 0];
 	case M_SCAN:    return "START";
-	case M_TSCAN:   return "START";
+	case M_TSCAN: case M_FCOPY: return "START";
 	case M_TSCANSAVE: return L_TSAVE[tsave_index()];
 	case M_SCANMODE: return L_SCANMODE[scanmode_index()];
 	case M_SQL:     return UI_FormatDec(b, gVfo.squelch, 1);
@@ -2633,36 +2647,59 @@ static void entry_finish(void)
 	changed();
 }
 
-/* ------------------------------------------------------------------------------------------- tone scan
- * As stock's SCAN QT (2026-12-17): its own screen; the radio core waits for a signal, restarts the chip's sub-audio
- * scan on it and reads it while it lasts (RADIO_Tscan*). The tone found waits there: MENU puts it in the receive tone,
- * the transmit tone or both by stock setting 0x2B (0 both, 1 receive, 2 transmit) and goes to the main screen; UP or
- * DOWN look again; EXIT leaves with the tones as they were. Before, the tone was kept by itself after two reads and
- * any key ended the scan with the receive tone cleared. */
-static void tscan_start(void)
+/* ------------------------------------------------------------------------------------------- COPY
+ * FREQ COPY and TONE SCAN on one screen (SCREEN_TSCAN, ui/screen_copy.c), 2026-12-18.
+ *
+ * TONE SCAN (F then *, MENU -> SCAN -> TONE SCAN): as stock's SCAN QT. The radio core waits for a signal on the VFO,
+ * restarts the chip's sub-audio scan on it and reads it while it lasts (RADIO_Tscan*). The tone found waits there:
+ * MENU puts it in the receive tone, the transmit tone or both by stock setting 0x2B (0 both, 1 receive, 2 transmit)
+ * and goes to the main screen; UP, DOWN or * look again; EXIT leaves with the tones as they were.
+ *
+ * FREQ COPY (F then 4, MENU -> SCAN -> FREQ COPY): as stock's SEARCH (radio/fcopy.c): a radio keyed up close, its
+ * frequency from the frequency counter, then its tone, then listening there. # or A/B steps the band (UHF, VHF, 350;
+ * the VFO's first); UP, DOWN or * copy again; MENU picks where to save: the VFO, or a channel (UP/DOWN or three digits;
+ * in channel mode the first empty one first), a channel in use asked first. */
+static void copy_start(bool full)
 {
+	dw_end();                            /* the selected side's own VFO in gVfo: what is saved goes there */
 	SCAN_Stop();
-	if (!s_tscan) {
+	if (s_tscan)
+		tscan_stop_as(false);
+	s_tscan_from = (uint8_t)(s_screen == SCREEN_MENU ? SCREEN_MENU : SCREEN_MAIN);
+	s_copy_full = full;
+	s_cp_ed = s_cp_saved = s_cp_digits = 0;
+	if (full)
+		FCOPY_Begin(FCOPY_BandOf(gVfo.freq));
+	else {
 		s_tscan_rx0 = gVfo.rx_tone;
 		s_tscan_tx0 = gVfo.tx_tone;
-		s_tscan_from = (uint8_t)(s_screen == SCREEN_MENU ? SCREEN_MENU : SCREEN_MAIN);
+		gVfo.rx_tone = 0;                /* no tone squelch while looking: any signal opens it */
+		RADIO_Apply();
+		RADIO_TscanBegin();
 	}
-	gVfo.rx_tone = 0;                    /* no tone squelch while looking: any signal opens it */
-	RADIO_Apply();
-	RADIO_TscanBegin();
 	s_tscan = true;
 	s_entry_len = 0;
 	go(SCREEN_TSCAN);
 }
 
-/* keep: the tone found goes in by TSCAN SAVE; else the tones as they were */
+static void tscan_start(void) { copy_start(false); }
+
+/* keep (TONE SCAN): the tone found goes in by TSCAN SAVE; else the tones as they were */
 static void tscan_stop_as(bool keep)
 {
 	uint16_t t = RADIO_TscanTone();
+	bool saved = s_cp_saved && s_cp_ok;
 
 	if (!s_tscan)
 		return;
 	s_tscan = false;
+	if (s_copy_full) {
+		s_copy_full = false;
+		FCOPY_End();                     /* the VFO back, as saved */
+		if (s_screen == SCREEN_TSCAN)
+			go(saved ? SCREEN_MAIN : (Screen_t)s_tscan_from);
+		return;
+	}
 	RADIO_TscanEnd();
 	gVfo.rx_tone = s_tscan_rx0;
 	gVfo.tx_tone = s_tscan_tx0;
@@ -2679,19 +2716,124 @@ static void tscan_stop_as(bool keep)
 
 static void tscan_stop(void) { tscan_stop_as(false); }
 
+/* FREQ COPY's save: the place picked (s_cp_ch, -1 the VFO), whether it is in use, and its name or frequency */
+static void cp_target_load(void)
+{
+	Channel_t c;
+
+	s_cp_used = false;
+	s_cp_name[0] = 0;
+	if (s_cp_ch < 0 || !CHANNEL_Load((uint16_t)s_cp_ch, &c))
+		return;
+	s_cp_used = true;
+	if (c.name[0])
+		copy_text(s_cp_name, c.name, sizeof s_cp_name);
+	else {
+		UI_FormatFreq(s_cp_name, c.rx);
+		s_cp_name[7] = 0;                /* "146.520" */
+	}
+}
+
+static void cp_save(void)
+{
+	s_cp_ok = APP_CopySave(FCOPY_Freq(), FCOPY_Tone(), s_cp_ch);
+	if (s_cp_ok)
+		side_save();                     /* the side keeps it (dual watch puts the side's own back) */
+	s_cp_saved = true;
+	s_cp_ed = 0;
+	RADIO_Beep(s_cp_ok ? 1200 : 400, s_cp_ok ? 80 : 200);
+}
+
+static void cp_menu(void)
+{
+	if (!FCOPY_Freq()) {
+		RADIO_Beep(400, 120);
+		return;
+	}
+	if (!s_cp_ed) {                      /* SAVE TO: the VFO; in channel mode the first empty channel */
+		FCOPY_ToneDone();                /* saved without a tone if none yet */
+		s_cp_ch = -1;
+		if (s_mr && s_xf_ok) {
+			int n;
+			for (n = 0; n < (int)CHANNEL_COUNT && CHANNEL_Filled((uint16_t)n); n++)
+				;
+			s_cp_ch = (int16_t)(n < (int)CHANNEL_COUNT ? n : s_ch);
+		}
+		s_cp_ed = 1;
+		s_cp_digits = 0;
+		cp_target_load();
+	} else if (s_cp_ed == 1) {
+		if (s_cp_digits) {               /* fewer than three: as typed */
+			s_cp_digits = 0;
+			if (!s_cp_typed || s_cp_typed > CHANNEL_COUNT) {
+				RADIO_Beep(400, 120);
+				return;
+			}
+			s_cp_ch = (int16_t)(s_cp_typed - 1u);
+			cp_target_load();
+		}
+		if (s_cp_used)
+			s_cp_ed = 2;                 /* REPLACE IT? */
+		else
+			cp_save();
+	} else
+		cp_save();
+}
+
+static void key_fcopy(KEY_Code_t k)
+{
+	int d = KEY_Digit(k);
+
+	if (k == KEY_ACT_EXIT) {
+		if (s_cp_ed == 1 && s_cp_digits) {
+			s_cp_digits--;
+			s_cp_typed = (uint16_t)(s_cp_typed / 10u);
+		} else if (s_cp_ed)
+			s_cp_ed--;
+		else
+			tscan_stop();
+	} else if (k == KEY_ACT_MENU)
+		cp_menu();
+	else if (s_cp_ed == 1 && (k == KEY_ACT_UP || k == KEY_ACT_DOWN)) {
+		int n = s_cp_ch + (k == KEY_ACT_UP ? 1 : -1);
+		s_cp_digits = 0;
+		s_cp_ch = (int16_t)(n >= (int)CHANNEL_COUNT ? -1 : n < -1 ? (int)CHANNEL_COUNT - 1 : n);
+		cp_target_load();
+	} else if (s_cp_ed == 1 && d >= 0) {
+		s_cp_typed = (uint16_t)((s_cp_digits ? s_cp_typed * 10u : 0u) + (unsigned)d);
+		if (++s_cp_digits == 3u) {
+			s_cp_digits = 0;
+			if (s_cp_typed && s_cp_typed <= CHANNEL_COUNT) {
+				s_cp_ch = (int16_t)(s_cp_typed - 1u);
+				cp_target_load();
+			} else
+				RADIO_Beep(400, 120);
+		}
+	} else if (s_cp_ed)
+		;                                /* the rest wait for the pick to end */
+	else if (k == KEY_HASH || k == KEY_ACT_AB) {
+		s_cp_saved = false;
+		FCOPY_SetBand((uint8_t)(FCOPY_Band() + 1u));
+	} else if (k == KEY_STAR || ((k == KEY_ACT_UP || k == KEY_ACT_DOWN) && FCOPY_State() != FCOPY_SEEK)) {
+		s_cp_saved = false;
+		FCOPY_Again();
+	}
+}
+
 static void key_tscan(KEY_Code_t k)
 {
 	s_fkey = false;
-	if (k == KEY_ACT_MENU) {
+	if (s_copy_full)
+		key_fcopy(k);
+	else if (k == KEY_ACT_MENU) {
 		if (RADIO_TscanTone()) {
 			tscan_stop_as(true);
 			RADIO_Beep(1200, 120);
 		} else
 			RADIO_Beep(400, 80);         /* nothing found yet */
-	} else if (k == KEY_ACT_UP || k == KEY_ACT_DOWN || k == KEY_STAR) {
+	} else if (k == KEY_ACT_UP || k == KEY_ACT_DOWN || k == KEY_STAR)
 		RADIO_TscanBegin();              /* look again */
-		s_tscan_drawn = 0xFF;
-	} else if (k == KEY_ACT_EXIT)
+	else if (k == KEY_ACT_EXIT)
 		tscan_stop();
 }
 
@@ -2699,7 +2841,9 @@ static void tscan_tick(void)
 {
 	if (s_screen == SCREEN_TSCAN && !s_tscan)   /* ended from elsewhere (PTT, an app, the help page left open) */
 		go(SCREEN_MAIN);
-	if (s_tscan && RADIO_TscanState() == RADIO_TSCAN_FOUND && s_tscan_shown != RADIO_TscanTone()) {
+	if (s_tscan && s_copy_full)
+		FCOPY_Tick(APP_TICK_MS);
+	if (s_tscan && !s_copy_full && RADIO_TscanState() == RADIO_TSCAN_FOUND && s_tscan_shown != RADIO_TscanTone()) {
 		s_tscan_shown = RADIO_TscanTone();
 		RADIO_Beep(1200, 60);            /* found: a short beep, MENU keeps it */
 	}
@@ -2707,80 +2851,189 @@ static void tscan_tick(void)
 		s_tscan_shown = 0;
 }
 
-/* TONE SCAN's screen: the frequency, the signal, what the scan is doing, the tone found and the keys */
-#define TS_FREQ_Y   20u
-#define TS_BAR_Y    42u
-#define TS_STATE_Y  54u
-#define TS_KIND_Y   68u
-#define TS_TONE_Y   78u
-#define TS_NOW_Y    98u
-#define TS_KEYS_Y  108u
-#define TS_SEGS     42
-static void draw_center(const char *t, uint8_t y, uint16_t c, uint8_t scale)
+static uint8_t cp_lit(int raw)
 {
-	unsigned n = 0;
+	int lit = (raw / 2 - 160 + 130) * UI_COPY_SEGS / 80;
+	return (uint8_t)(lit < 0 ? 0 : lit > UI_COPY_SEGS ? UI_COPY_SEGS : lit);
+}
 
-	while (t[n])
-		n++;
-	ST7735S_FillRect(0, y, LCD_WIDTH, (uint8_t)(8u * scale), COLOR_BG);
-	UI_PrintString(t, (uint8_t)((LCD_WIDTH - n * 6u * scale) / 2u), y, c, COLOR_BG, scale);
+/* "SEEK" and up to three dots, moving */
+static const char *cp_seek(char *b)
+{
+	char *p = b;
+	const char *q = "SEEK";
+
+	while (*q)
+		*p++ = *q++;
+	for (unsigned i = 0; i < s_cp_anim / 3u % 4u; i++)
+		*p++ = '.';
+	*p = 0;
+	return b;
+}
+
+static void tone_view(UiCopy_t *v, uint16_t t, char *b)
+{
+	v->tag = TONE_Kind(t) == TONE_CTCSS ? "CTCSS" : "DCS";
+	v->tag_color = COLOR_INFO;
+	v->value = TONE_Format(b, t);
+	v->unit = TONE_Kind(t) == TONE_CTCSS ? "HZ" : 0;
+	v->value_color = COLOR_WARN;
 }
 
 static void draw_tscan(bool full)
 {
-	RadioTscan_t st = RADIO_TscanState();
-	uint16_t t = RADIO_TscanTone();
-	char b[16];
+	static const char *const STEPS[3] = { "1 FREQ", "2 TONE", "3 SAVE" };
+	UiCopy_t v = { 0 };
+	char fb[12], tb[12], sb[24], *p;
+	const char *q;
 
-	if (full) {
-		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
-		UI_TitleBar("TONE SCAN", L_TSAVE[tsave_index()]);
-		draw_center(vfo_freq_text(b, &gVfo), TS_FREQ_Y, COLOR_TEXT, 2);
-		char *p = b;
-		const char *q = "NOW RX ";
-		while (*q)
-			*p++ = *q++;
-		TONE_Format(p, s_tscan_rx0);
-		while (*p)
-			p++;
-		q = " TX ";
-		while (*q)
-			*p++ = *q++;
-		TONE_Format(p, s_tscan_tx0);
-		draw_center(b, TS_NOW_Y, COLOR_DIM, 1);
-		s_tscan_drawn = 0xFF;
-		s_tscan_lit = 0xFF;
+	if (full || (s_cp_ms += APP_TICK_MS) >= 100u) {
+		s_cp_ms = 0;
+		s_cp_anim++;
 	}
-	if (full || (s_tscan_ms += APP_TICK_MS) >= 100u) {   /* the signal: ten times a second */
-		int dbm = (int)RADIO_Rssi() / 2 - 160, lit = (dbm + 130) * TS_SEGS / 80;
-		bool sig = RADIO_State() == RADIO_RX_OPEN;
-		s_tscan_ms = 0;
-		lit = !sig || lit < 1 ? (sig ? 1 : 0) : lit > TS_SEGS ? TS_SEGS : lit;
-		if (lit != s_tscan_lit) {
-			for (int i = 0; i < TS_SEGS; i++) {
-				uint16_t c = i >= lit ? COLOR_FAINT : i * 6 >= TS_SEGS * 5 ? COLOR_TX : i * 3 >= TS_SEGS * 2 ? COLOR_WARN : COLOR_RX;
-				ST7735S_FillRect((uint8_t)(2 + 3 * i), TS_BAR_Y, 2, 6, c);
-			}
-			s_tscan_lit = (uint8_t)lit;
+	for (unsigned i = 0; i < 3; i++)
+		v.step[i] = STEPS[i];
+	v.sweep = -1;
+	v.value_color = COLOR_FAINT;
+	if (!s_copy_full) {
+		RadioTscan_t st = RADIO_TscanState();
+		uint16_t t = RADIO_TscanTone();
+		v.title = "TONE SCAN";
+		v.right = L_TSAVE[tsave_index()];
+		v.step_st[0] = COPY_DONE;
+		v.step_st[1] = st == RADIO_TSCAN_FOUND ? COPY_DONE : COPY_NOW;
+		v.step_st[2] = st == RADIO_TSCAN_FOUND ? COPY_NOW : COPY_WAIT;
+		v.freq = vfo_freq_text(fb, &gVfo);
+		v.lit = RADIO_State() == RADIO_RX_OPEN ? cp_lit((int)RADIO_Rssi()) : 0;
+		v.label = "TONE";
+		if (t)
+			tone_view(&v, t, tb);
+		else if (st == RADIO_TSCAN_LISTEN)
+			v.value = cp_seek(tb), v.value_color = COLOR_DIM;
+		else
+			v.value = "--";
+		if (st == RADIO_TSCAN_FOUND) {   /* what MENU replaces */
+			p = sb;
+			for (q = "NOW RX "; *q;)
+				*p++ = *q++;
+			TONE_Format(p, s_tscan_rx0);
+			while (*p)
+				p++;
+			for (q = " TX "; *q;)
+				*p++ = *q++;
+			TONE_Format(p, s_tscan_tx0);
+			v.status = sb;
+			v.status_color = COLOR_DIM;
+			v.k1 = "MENU", v.l1 = "SAVE", v.k2 = "*", v.l2 = "AGAIN";
+		} else {
+			v.status = st == RADIO_TSCAN_LISTEN ? "LISTENING" : "WAITING FOR A SIGNAL";
+			v.status_color = st == RADIO_TSCAN_LISTEN ? COLOR_WARN : COLOR_DIM;
+			v.k1 = "*", v.l1 = "AGAIN", v.k2 = "EXIT", v.l2 = "BACK";
 		}
-	}
-	if ((uint8_t)st == s_tscan_drawn && !full)
+		UI_CopyDraw(&v, full);
 		return;
-	s_tscan_drawn = (uint8_t)st;
-	draw_center(st == RADIO_TSCAN_FOUND ? "TONE FOUND" : st == RADIO_TSCAN_LISTEN ? "LISTENING..." : "WAITING FOR A SIGNAL",
-	            TS_STATE_Y, st == RADIO_TSCAN_FOUND ? COLOR_RX : st == RADIO_TSCAN_LISTEN ? COLOR_WARN : COLOR_DIM, 1);
-	draw_center(t ? (TONE_Kind(t) == TONE_CTCSS ? "CTCSS" : "DCS") : "", TS_KIND_Y, COLOR_DIM, 1);
-	draw_center(t ? TONE_Format(b, t) : "---", TS_TONE_Y, t ? COLOR_WARN : COLOR_FAINT, 2);
-	if (t) {
-		char *p = b;
-		const char *q = "MENU SAVE TO ";
-		while (*q)
-			*p++ = *q++;
-		copy_text(p, L_TSAVE[tsave_index()], 6);
-		draw_center(b, TS_KEYS_Y, COLOR_TEXT, 1);
-	} else
-		ST7735S_FillRect(0, TS_KEYS_Y, LCD_WIDTH, 8, COLOR_BG);
-	draw_center("UP/DN AGAIN EXIT BACK", TS_KEYS_Y + 10u, COLOR_DIM, 1);
+	}
+
+	{
+		FcopyState_t st = FCOPY_State();
+		uint32_t f = FCOPY_Freq();
+		uint16_t t = FCOPY_Tone();
+		v.title = "FREQ COPY";
+		v.step_st[0] = st == FCOPY_SEEK ? COPY_NOW : COPY_DONE;
+		v.step_st[1] = st == FCOPY_SEEK ? COPY_WAIT : st == FCOPY_TONE ? COPY_NOW : COPY_DONE;
+		v.step_st[2] = s_cp_ed ? COPY_NOW : s_cp_saved && s_cp_ok ? COPY_DONE : COPY_WAIT;
+		v.freq = f ? UI_FormatFreq(fb, f) : 0;
+		v.band = FCOPY_BandName(FCOPY_Band());
+		v.sweep = st == FCOPY_SEEK ? (int8_t)(s_cp_anim % 72u) : -1;
+		v.lit = st == FCOPY_SEEK ? 0 : cp_lit(FCOPY_Rssi());
+		if (s_cp_ed) {                   /* SAVE TO */
+			v.label = "SAVE TO";
+			v.value_color = COLOR_ACCENT;
+			p = tb;
+			if (s_cp_ch < 0) {
+				for (q = "VFO "; *q;)
+					*p++ = *q++;
+				*p++ = s_active ? 'B' : 'A';
+				*p = 0;
+			} else {
+				for (q = "CH "; *q;)
+					*p++ = *q++;
+				if (s_cp_digits) {
+					UI_FormatDec(p, s_cp_typed, s_cp_digits);
+					for (unsigned i = s_cp_digits; i < 3u; i++)
+						p[i] = '-';
+					p[3] = 0;
+				} else {
+					UI_FormatDec(p, (uint32_t)s_cp_ch + 1u, 3);
+					v.tag = s_cp_used ? "IN USE" : "EMPTY";
+					v.tag_color = s_cp_used ? COLOR_WARN : COLOR_RX;
+				}
+			}
+			v.value = tb;
+		} else {
+			v.label = "TONE";
+			if (t)
+				tone_view(&v, t, tb);
+			else if (st == FCOPY_LISTEN)
+				v.value = "NONE", v.value_color = COLOR_DIM;
+			else if (st == FCOPY_TONE)
+				v.value = cp_seek(tb), v.value_color = COLOR_DIM;
+			else
+				v.value = "--";
+		}
+		v.status_color = COLOR_DIM;
+		if (s_cp_ed == 2) {
+			v.status = "REPLACE IT?", v.status_color = COLOR_WARN;
+			v.k1 = "MENU", v.l1 = "YES", v.k2 = "EXIT", v.l2 = "NO";
+		} else if (s_cp_ed) {
+			p = sb;
+			if (s_cp_used && !s_cp_digits) {
+				for (q = "NOW "; *q;)
+					*p++ = *q++;
+				copy_text(p, s_cp_name, 10);
+				v.status_color = COLOR_WARN;
+			} else if (t) {
+				for (q = "WITH TONE "; *q;)
+					*p++ = *q++;
+				TONE_Format(p, t);
+			} else
+				copy_text(p, "NO TONE", 8);
+			v.status = sb;
+			v.k1 = "0-9", v.l1 = "CH", v.k2 = "MENU", v.l2 = "SAVE";
+		} else if (s_cp_saved) {
+			p = sb;
+			if (s_cp_ok) {
+				for (q = "SAVED TO "; *q;)
+					*p++ = *q++;
+				if (s_cp_ch < 0) {
+					for (q = "VFO "; *q;)
+						*p++ = *q++;
+					*p++ = s_active ? 'B' : 'A';
+					*p = 0;
+				} else {
+					for (q = "CH "; *q;)
+						*p++ = *q++;
+					UI_FormatDec(p, (uint32_t)s_cp_ch + 1u, 3);
+				}
+				v.status_color = COLOR_RX;
+			} else {
+				copy_text(p, "NOT SAVED", 10);
+				v.status_color = COLOR_TX;
+			}
+			v.status = sb;
+			v.k1 = "*", v.l1 = "AGAIN", v.k2 = "EXIT", v.l2 = "DONE";
+		} else if (st == FCOPY_SEEK) {
+			v.status = "KEY A RADIO UP CLOSE", v.status_color = COLOR_TEXT;
+			v.k1 = "#", v.l1 = "BAND", v.k2 = "EXIT", v.l2 = "BACK";
+		} else {
+			if (st == FCOPY_TONE)
+				v.status = FCOPY_Rssi() >= 120u ? "HOLD IT KEYED" : "KEY IT AGAIN", v.status_color = COLOR_WARN;
+			else
+				v.status = FCOPY_Heard() ? "COPIED  HEARING IT" : "COPIED", v.status_color = COLOR_RX;
+			v.k1 = "MENU", v.l1 = "SAVE", v.k2 = "*", v.l2 = "AGAIN";
+		}
+		UI_CopyDraw(&v, full);
+	}
 }
 
 /* ------------------------------------------------------------------------------------------- scanning */
@@ -3136,7 +3389,7 @@ static bool key_fn(KEY_Code_t k, bool held)
 	}
 	case KEY_2: key_action(KA_AB); return true;
 	case KEY_3: key_action(KA_VM); return true;
-	case KEY_4: app_open(MODULES_Find(APP_FCOPY_ENABLE ? MOD_FCOPY : MOD_METER)); return true;   /* as the UV-K5 */
+	case KEY_4: copy_start(true); return true;   /* FREQ COPY, as the UV-K5 */
 	case KEY_5: app_open(MODULES_Find(MOD_SPECTRUM)); return true;
 	case KEY_6:
 		key_action(KA_POWER);
@@ -4075,6 +4328,9 @@ static void menu_enter(void)
 	case M_TSCAN:
 		tscan_start();                   /* its own screen; EXIT comes back here */
 		return;
+	case M_FCOPY:
+		copy_start(true);
+		return;
 #if SETTINGS_ENABLE_SAVE
 	case M_CHSAVE:
 		if (!s_xf_ok) {
@@ -4549,6 +4805,16 @@ static const char HELP_TSCAN[] =
 	"LAMP  LIGHT\n"
 	"HOLD LAMP  THIS PAGE";
 
+static const char HELP_FCOPY[] =
+	"KEY A RADIO UP CLOSE:\n"
+	"ITS FREQUENCY, TONE\n"
+	"#  BAND UHF VHF 350\n"
+	"MENU  SAVE: VFO OR CH\n"
+	"  UP/DN 0-9  CHANNEL\n"
+	"* UP/DN  COPY AGAIN\n"
+	"EXIT  BACK\n"
+	"HOLD LAMP  THIS PAGE";
+
 static const char HELP_MENU[] =
 	"UP/DN  MOVE\n"
 	"0-9  ITEM NUMBER\n"
@@ -4604,8 +4870,8 @@ static void draw_help(void)
 		lines = HELP_MENU;
 		title = "MENU";
 	} else if (s_help_from == SCREEN_TSCAN) {
-		lines = HELP_TSCAN;
-		title = "TONE SCAN";
+		lines = s_copy_full ? HELP_FCOPY : HELP_TSCAN;
+		title = s_copy_full ? "FREQ COPY" : "TONE SCAN";
 	} else if (s_help_from == SCREEN_APP && s_app) {
 		title = s_app->name;
 		lines = s_app->help;
@@ -6354,7 +6620,7 @@ static void spec_tick(bool want)
 			s_spec[i] = 0, s_spec_h[i] = 0, s_spec_pk[i] = 0;
 	}
 	s_spec_quiet = busy || s_peek ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
-	if (!want || busy || s_spec_quiet < SPEC_QUIET_MS || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
+	if (!want || busy || !s_light_on || s_spec_quiet < SPEC_QUIET_MS || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
 	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_peek || s_prio_on || s_entry_len || s_mode[s_active]
 	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app)
 		return;
@@ -6959,8 +7225,9 @@ void APP_Tick(void)
 				s_help_top++;
 				s_redraw = true;
 			}
-		} else if (k == KEY_HASH && !gTextActive)
-			s_fkey = !s_fkey;                    /* F; while typing (ui/textentry.h) # is the field's letters/numbers */
+		} else if (k == KEY_HASH && !gTextActive && !(s_screen == SCREEN_TSCAN && s_copy_full))
+			s_fkey = !s_fkey;                    /* F; while typing (ui/textentry.h) # is the field's letters/numbers;
+			                                      * FREQ COPY's # is its band, as stock */
 		else if (s_screen == SCREEN_MAIN)
 			key_main(k);
 		else if (s_screen == SCREEN_TSCAN)
@@ -7119,7 +7386,7 @@ static const Extra_t EXTRA[] = {
 static bool is_setting(int id)           /* a menu row that is a value to change, now */
 {
 	switch (id) {
-	case M_SCAN: case M_TSCAN: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_TASKS: case M_BTNMAP: case M_ABOUT:
+	case M_SCAN: case M_TSCAN: case M_FCOPY: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_TASKS: case M_BTNMAP: case M_ABOUT:
 #if KEYTEST_ENABLE
 	case M_KEYTEST:
 #endif

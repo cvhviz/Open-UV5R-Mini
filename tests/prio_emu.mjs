@@ -65,11 +65,11 @@ await save();
 await tune('146000');
 check(/ VFO /.test(await r.state()) && (await r.freq()).startsWith('146.0'), 'VFO on 146.000: ' + await r.state());
 
-// MENU, SCAN, PRIORITY (10th): the first channel
+// MENU, SCAN, PRIORITY (11th): the first channel
 await r.key('MENU');
 await r.key('DOWN');
 await r.key('MENU');
-for (let i = 0; i < 9; i++) await r.key('DOWN');   // SCAN FROM and SCAN TO are gone (upstream, 2026-12-16)
+for (let i = 0; i < 10; i++) await r.key('DOWN');   // SCAN FROM and SCAN TO are gone (upstream, 2026-12-16); FREQ COPY under TONE SCAN (2026-12-18)
 await r.key('MENU');
 await r.key('UP');
 await r.key('MENU');
@@ -100,7 +100,7 @@ check(seen145 < 20, `nothing heard: a look now and then, not held (${seen145} of
 // B on 147.000
 await r.key('MENU');
 await r.key('MENU');
-for (let i = 0; i < 9; i++) await r.key('DOWN');   // SCAN FROM and SCAN TO are gone (upstream, 2026-12-16)
+for (let i = 0; i < 10; i++) await r.key('DOWN');   // SCAN FROM and SCAN TO are gone (upstream, 2026-12-16); FREQ COPY (2026-12-18)
 await r.key('MENU');
 await r.key('DOWN');
 await r.key('MENU');

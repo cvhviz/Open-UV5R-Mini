@@ -11,7 +11,7 @@ import { readConf, readSection, putSetting } from '../web/lib/settings.js';
 
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
-const RX = 0x06EA, WARN = 0xFE40, TEXT = 0xFFFF;   // the default theme's receive, yellow and text colors (RGB565)
+const RX = 0x06EA, WARN = 0xFE40, TEXT = 0xFFFF, ACCENT = 0x2C1F;   // the default theme's receive, yellow, text and accent colors (RGB565)
 class Emu extends LineLink {
   constructor() {
     super();
@@ -69,9 +69,11 @@ r.signal(14657000);                                // 146.570: 4 steps of 12.5 k
 await r.wait(2500);                                // a sweep is about half a second now
 let s = await r.shot('spec');
 const hs = Array.from({ length: 42 }, (_, i) => column(s, i));
-const others = hs.filter((_, i) => Math.abs(i - 25) > 1);
+const others = hs.filter((_, i) => Math.abs(i - 25) > 1 && i !== 21);   // 21: the frequency's own, a line to the top
 check(hs[25] >= 8 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
 check(px(s, 2 + 3 * 25, 107) === WARN, 'and is marked in yellow');
+check(px(s, 65, FLOOR) === ACCENT && px(s, 66, FLOOR) === ACCENT && px(s, 64, FLOOR) === 0 && px(s, 65, 110) === TEXT && px(s, 64, 111) === TEXT
+      && px(s, 65, 109) === 0, 'the frequency\'s own: blue, 2 px wide as the others, a white arrow under it at y 110-111, y 109 clear');
 check(count(s, WARN, 89, 97) > 40, 'its frequency in yellow in the STEP row\'s place (PK 146.57000)');
 check(await r.freq() === 146.52, 'the frequency is still 146.520 after the sweeps: ' + await r.freq());
 r.signal(14662000);                                // 146.620: 8 steps up, after battery save would have begun (10 s idle)
@@ -106,8 +108,9 @@ r.signal(0);
 await r.key('#', 900);                             // scan
 await r.wait(3000);
 s = await r.shot('scan');
-const mark = Array.from({ length: 42 }, (_, i) => px(s, 2 + 3 * i, FLOOR) === WARN).indexOf(true);
-check(mark === 41, 'scanning: the scan map, where the scan is in yellow at the right edge: ' + mark);
+const mark = Array.from({ length: 42 }, (_, i) => px(s, 2 + 3 * i, FLOOR) === ACCENT).indexOf(true);
+check(mark === 41 && px(s, 124, FLOOR) === 0 && px(s, 125, 110) === TEXT && px(s, 125, 109) === 0,
+      'scanning: the scan map, where the scan is in blue at the right edge, 2 px wide, a white arrow under it: ' + mark);
 check(await r.freq() !== 146.52, 'and it is scanning: ' + await r.freq());
 await r.key('EXIT');
 await r.wait(600);
