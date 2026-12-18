@@ -36,6 +36,7 @@ static uint8_t record[32];
 static uint8_t s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_BARS };
 #define SCOPE_REC_BARS 3u
+static void copy_start(bool full) { (void)full; }   /* BUTTON MAP's FREQ COPY (personal build) */
 typedef struct { unsigned dummy; } AppDef_t;
 static const AppDef_t *MODULES_Find(unsigned id) { (void)id; return 0; }
 static bool MODULES_RfAllowed(const AppDef_t *app) { (void)app; return false; }

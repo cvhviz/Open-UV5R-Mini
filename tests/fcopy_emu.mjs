@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
-import { readConf, readSection, putSetting } from '../web/lib/settings.js';
+import { readConf, readSection, putSetting, readOptions } from '../web/lib/settings.js';
 
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
@@ -116,6 +116,17 @@ r.line('COUNT 0');
 r.line('RX 0');
 await r.key('EXIT');
 check(await r.screen() === 'MAIN' && await freq() === '146.520', `EXIT without saving: the VFO as it was (${await freq()})`);
+
+// BUTTON MAP has the built-in FREQ COPY: A/B held opens it
+{
+  const row = await r.row('A/B HOLD');
+  const got = await putSetting(r, row.id, (await readOptions(r, row)).indexOf('FREQ COPY'));
+  check(got.value === 'FREQ COPY', 'BUTTON MAP: FREQ COPY is a choice (' + got.value + ')');
+  await r.key('AB', 900);
+  check(await r.screen() === 'TSCAN', 'A/B held: FREQ COPY');
+  await r.key('EXIT');
+  check(await r.screen() === 'MAIN', 'EXIT: back');
+}
 
 r.end();
 console.log(bad ? `fcopy_emu: ${bad} FAILED` : 'fcopy_emu: all passed');
