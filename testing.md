@@ -178,6 +178,9 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] MENU: BANDWIDTH, MODULATION, SCAN MODE, TSCAN SAVE, RX TONE and TX TONE step through all values, both ways
 - [-] Airband AM (issue #60): an ATIS or AWOS is clear, without popping, with AM FIX on and off (NRF, Sean, 2026-12-17: the AM fix tried, the result was not described; AM FIX on against off not reported)
 - [ ] AM FIX (SYSTEM): airband, near and far stations, on and off: which sounds better; the squelch still opens and closes; the S-meter doesn't jump
+- [ ] Personal build: a channel scan and a frequency scan stopped with EXIT, = (SCAN) or another key stay on the channel or frequency the scan was on, not where it began
+- [ ] Personal build, while scanning: one short tap of any key (=, a digit, #, A/B, V/M, MENU, EXIT) stops the scan at once, every time; with = PRESS on SCAN, = stops it on the press, with no wait (= DOUBLE and = HOLD do nothing while scanning); 0 still skips and UP/DOWN still turn it round
+- [ ] Personal build: quick taps in the menu and on the main screen are all counted, none twice (a key counts at once after a long tick)
 - [ ] Personal build: no AM FIX row in SYSTEM (nor on the web page's settings); airband sounds as it did with AM FIX off; near stations are not distorted
 - [ ] MODULATION, USB: an SSB station on 2 m or 70 cm (or another radio's carrier, which gives a tone that changes as you tune) with squelch 0; is speech understood
 - [ ] USB: UP and DOWN tune by 0.1 to 4 kHz (a 25th of STEP); PTT says NO TX IN AM/USB
@@ -620,7 +623,7 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 ## Scan keys and range
 
 - [ ] A memory scan and a frequency scan stopped on a signal: UP goes on upwards, DOWN downwards (issue 105); the signal stops it again the next time round
-- [ ] A frequency scan goes on from where it is through 660 MHz to 840, through 1300 to 18 MHz, both ways, without looping in a part; EXIT comes back
+- [ ] A frequency scan goes on from where it is through 660 MHz to 840, through 1300 to 18 MHz, both ways, without looping in a part; EXIT stops it where it is (personal build: it came back)
 
 ## Scan display and progress
 

@@ -45,7 +45,9 @@ await r.wait(600);
 let f = await r.freq();
 check(f > 133.35 && f < 200, 'the scan goes on from 133.350: ' + f);
 await r.key('EXIT');
-check(await r.freq() === 133.35, 'EXIT comes back: ' + await r.freq());
+const left = await r.freq();
+await r.wait(600);
+check(left > 133.35 && left < 200 && await r.freq() === left, 'EXIT stays where the scan was (personal build): ' + left);
 
 await tune('469000');                              // just under the default SCAN TO
 await r.key('#', 900);
