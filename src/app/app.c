@@ -1440,7 +1440,8 @@ static const uint8_t KA_IDS[] = { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA
                                   KA_ZONE };   /* as L_KEYACT */
 #define KA_N ((int)sizeof KA_IDS)
 enum { K_EQ, K_EQ2, K_EQHOLD, K_LAMP, K_AB, K_VM, K_MENU, K_COUNT };
-/* a radio whose keys were never saved (personal build, 2026-12-18; before: = HOLD MONITOR and LAMP only) */
+/* a radio whose keys were never saved (personal build, 2026-12-18; before: = HOLD MONITOR and LAMP only); V/M HOLD: the
+ * ZONES+ app if it is in the radio (start_from_stock: its id is given when it is put in), else ZONE + */
 static uint8_t s_key_act[K_COUNT] = { [K_EQ] = KA_SCAN, [K_EQ2] = KA_FCOPY, [K_EQHOLD] = KA_MONITOR, [K_LAMP] = KA_LAMP,
                                       [K_AB] = KA_DW, [K_VM] = KA_ZONE, [K_MENU] = KA_APP0 + MOD_HEARD };
 static uint8_t s_key_sub[K_COUNT];       /* a key set to an app: 0 opens it, 1-4 its shortcut (APP_SHORTCUTS) */
@@ -5107,8 +5108,8 @@ static void start_from_stock(void)
 	s_mic_on = ext_ok() && (gStock.ext[EXT_SLEEP] & 0x80u) ? 0u : 1u;
 	s_awake_led = ext_ok() && (gStock.ext[EXT_SLEEP] & 0x40u) ? 1u : 0u;
 	gRadioMicTrim = ext_ok() && (gStock.ext[EXT_BSAVE] >> 3) ? (uint8_t)((gStock.ext[EXT_BSAVE] >> 3) - 1u) : 15u;
+	uint8_t c[K_COUNT] = { 0 };
 	if (ext_ok()) {
-		uint8_t c[K_COUNT];
 		key_codes(c);
 		for (int i = 0; i < K_COUNT; i++)
 			if (c[i]) {
@@ -5117,6 +5118,21 @@ static void start_from_stock(void)
 				             : a == 14u ? KA_APP0 + MOD_FCOPY : a == 17u ? KA_APP0 + MOD_WEATHER : a;
 			}
 		keys_load(c);
+	}
+	if (!c[K_VM]) {                      /* V/M HOLD never set: the ZONES+ app if it is in the radio, else ZONE + */
+		const AppDef_t *a;
+		s_key_act[K_VM] = KA_ZONE;
+		for (int i = 0; (a = menu_app(M_APP0 + i)) != 0; i++) {
+			static const char ZP[] = "ZONES+";
+			uint8_t id = MODULES_Id(a);
+			unsigned n = 0;
+			while (n < sizeof ZP && a->name[n] == ZP[n])
+				n++;
+			if (n == sizeof ZP && id <= KA_APP_MAX) {   /* the name and its end */
+				s_key_act[K_VM] = (uint8_t)(KA_APP0 + id);
+				break;
+			}
+		}
 	}
 	s_side[0].vfo = s_side[1].vfo = gVfo;
 	s_side[0].ch = s_side[1].ch = -1;
