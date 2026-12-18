@@ -186,6 +186,15 @@ await r.key('EXIT');
 await r.wait(500);
 check((await r.state()).includes('screen MAIN'), 'EXIT leaves: ' + await r.state());
 check(await r.freq() === vfo, 'the VFO is put back: ' + await r.freq());
+for (const c of '146520') await r.key(c);         // the radio somewhere else: SDR opens there
+await r.wait(1700);
+await r.key('EQ');
+await r.wait(800);
+await r.key('MENU');                                  // listen at the cursor
+await r.wait(500);
+check(await r.freq() === 146.52, 'SDR opens on the radio\'s frequency, the cursor on it: ' + await r.freq());
+await r.key('EXIT');
+await r.key('EXIT');
 r.signal(0);
 r.end();
 console.log(bad ? bad + ' FAILED' : 'sdr_emu: all passed');
