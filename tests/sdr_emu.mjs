@@ -61,7 +61,7 @@ const px = (s, x, y) => parseInt(s.substr((y * 128 + x) * 4, 4), 16);
 
 const sdr = await buildExtra('sdr');
 check(sdr && sdr.name === 'SDR', `SDR builds: ${sdr.size} bytes`);
-const r = new Emu(extImage([sdr], 'build/tmp/sdr_ext.bin'));
+const r = new Emu(extImage([sdr], 'build/tmp/sdr_ext.bin', null, true));   // with its two sectors of saved settings, as the Apps page puts it
 await r.cmd('ping');
 await r.wait(3000);
 await r.home();
@@ -99,7 +99,7 @@ await r.key('AB');                                   // PAN -> LIST -> LEVEL
 await r.wait(1500);
 await r.shot('level');
 check((await r.state()).includes('app SDR'), 'LEVEL: still in SDR');
-await r.key('EXIT');                                  // LEVEL -> PAN
+await r.key('AB');                                    // LEVEL -> PAN (EXIT would leave)
 await r.key('2');                                     // zoom in
 await r.wait(1500);
 await r.shot('zoom');
@@ -137,7 +137,7 @@ check(count(s, 20, 70, 32, 38, yellow) > 20, 'the tone shows in a yellow pill wh
 await r.key('VM');                                    // saved, with its tone
 await r.wait(300);
 await r.shot('saved');
-await r.key('EXIT');                                  // back to the sweep
+await r.key('MENU');                                  // back to the sweep
 for (let i = 0; i < 4; i++) await r.key('DOWN');   // the cursor off it, so its tick shows
 await r.wait(800);
 s = await r.shot('tick');
@@ -162,7 +162,7 @@ await r.wait(2500);
 s = await r.shot('auto');
 check(count(s, 100, 126, 1, 9, green) > 10 || (await r.freq()) === 145.6, 'skips cleared, AUTO takes the signal: ' + await r.freq());
 await r.key('3');                                     // AUTO off
-await r.key('EXIT');
+for (let i = 0; i < 3; i++) await r.key('AB');     // round the views to PAN: the listening ends
 await r.wait(1500);
 await r.key('*');                                     // auto squelch
 await r.wait(300);
@@ -193,8 +193,17 @@ await r.wait(800);
 await r.key('MENU');                                  // listen at the cursor
 await r.wait(500);
 check(await r.freq() === 146.52, 'SDR opens on the radio\'s frequency, the cursor on it: ' + await r.freq());
+await r.key('MENU');                                  // the listening off
+await r.key('AB');                                    // LIST
+await r.key('EXIT');                                  // one EXIT leaves, from any view
+await r.wait(500);
+check((await r.state()).includes('screen MAIN'), 'EXIT leaves from LIST at once: ' + await r.state());
+await r.key('EQ');
+await r.wait(1500);
+s = await r.shot('reopen');                           // "SDR LIST": the view's name runs past x 44, "PAN" stops at 43
+check(count(s, 44, 49, 2, 9, ([R, G, B]) => R > 90 && G > 90 && B > 90) > 3, 'SDR opens again in LIST, the view it was left in');
 await r.key('EXIT');
-await r.key('EXIT');
+await r.wait(500);
 r.signal(0);
 r.end();
 console.log(bad ? bad + ' FAILED' : 'sdr_emu: all passed');
