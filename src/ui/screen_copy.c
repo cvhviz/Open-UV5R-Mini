@@ -16,7 +16,8 @@
 #define TP_H    27u
 #define STAT_Y 108u
 #define KEYS_Y 118u
-#define SWEEP_W 6                        /* lit segments of the sweep */
+#define SWEEP_W 2                        /* the sweep's bright head, in segments */
+#define SWEEP_T 6                        /* its tail, fading behind it */
 
 enum { P_STEPS, P_FREQ, P_BAR, P_LOWER, P_STATUS, P_KEYS, P_N };
 static uint16_t s_sum[P_N];
@@ -123,23 +124,29 @@ static void draw_freq(const UiCopy_t *v, bool full)
 		UI_PrintString(v->freq, (uint8_t)((LCD_WIDTH - 12u * n) / 2u), FREQ_Y + 4u, COLOR_TEXT, bg, 2);
 }
 
-/* sweeping: SWEEP_W lit segments going to and fro; else the level, green, yellow, red by thirds */
+/* sweeping (as a Knight Rider scanner): a bright head of SWEEP_W segments going to and fro, a tail of SWEEP_T
+ * fading behind it; else the level, green, yellow, red by thirds */
 static void draw_bar(const UiCopy_t *v, bool full)
 {
-	int at = -1;
+	int at = -1, dir = 0;
 
 	if (v->sweep >= 0) {
 		int span = UI_COPY_SEGS - SWEEP_W, p = v->sweep % (2 * span);
 		at = p < span ? p : 2 * span - p;
+		dir = p < span ? 1 : -1;
 	}
-	if (!changed(P_BAR, add_n(add_n(0, (unsigned)(at + 1)), v->lit), full))
+	if (!changed(P_BAR, add_n(add_n(add_n(0, (unsigned)(at + 1)), (unsigned)(dir + 1)), v->lit), full))
 		return;
 	ST7735S_FillRect(0, BAR_Y, LCD_WIDTH, 3, tint());
 	for (int i = 0; i < UI_COPY_SEGS; i++) {
 		uint16_t c;
-		if (at >= 0)
-			c = i >= at && i < at + SWEEP_W ? COLOR_ACCENT : COLOR_FAINT;
-		else
+		if (at >= 0) {
+			/* how far behind the head, against the way it goes (1 = next to it) */
+			int behind = dir > 0 ? at - i : i - (at + SWEEP_W - 1);
+			c = i >= at && i < at + SWEEP_W ? COLOR_ACCENT
+			  : behind > 0 && behind <= SWEEP_T ? mix(COLOR_FAINT, COLOR_ACCENT, SWEEP_T + 1 - behind, SWEEP_T + 1)
+			  : COLOR_FAINT;
+		} else
 			c = i >= v->lit ? COLOR_FAINT : i * 3 >= UI_COPY_SEGS * 2 ? COLOR_TX : i * 3 >= UI_COPY_SEGS ? COLOR_WARN : COLOR_RX;
 		ST7735S_FillRect((uint8_t)(1 + 3 * i), BAR_Y, 2, 3, c);
 	}
