@@ -121,6 +121,67 @@ let lit = 0;
 for (let y = 81; y < 112; y++) lit += px(card, 80, y) !== px(card, 20, y) ? 1 : 0;
 check(lit > 10, 'after typing and zooming, the signal is in the waterfall at 145.600: ' + lit);
 r.p.stdin.write('NOISE 0\n');
+
+// the additions: the tone, the channel ticks, skips, AUTO, bands, auto squelch, hold, all on the F (#) key
+const rgb = c => [(c >> 11) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31];
+const count = (h, x0, x1, y0, y1, is) => { let n = 0; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) n += is(rgb(px(h, x, y))) ? 1 : 0; return n; };
+const yellow = ([R, G, B]) => R > 180 && G > 140 && B < 110, green = ([R, G, B]) => G > 150 && R < 140 && B < 140;
+const red = ([R, G, B]) => R > 180 && G < 110 && B < 110, blue = ([R, G, B]) => B > 150 && R < 150;
+await r.wait(1500);                                   // the static gone from the sweep
+r.p.stdin.write('CSS C 1000\n');                     // the station sends 100.0 Hz
+await r.key('9');                                     // the cursor to it
+await r.key('MENU');                                  // and listen
+await r.wait(1500);
+s = await r.shot('tone');
+check(count(s, 20, 70, 32, 38, yellow) > 20, 'the tone shows in a yellow pill while listening: ' + count(s, 20, 70, 32, 38, yellow));
+await r.key('VM');                                    // saved, with its tone
+await r.wait(300);
+await r.shot('saved');
+await r.key('EXIT');                                  // back to the sweep
+for (let i = 0; i < 4; i++) await r.key('DOWN');   // the cursor off it, so its tick shows
+await r.wait(800);
+s = await r.shot('tick');
+check(blue(rgb(px(s, 84, 78))) && blue(rgb(px(s, 85, 79))), 'the saved channel is a blue tick under its column: ' + px(s, 84, 78).toString(16));
+await r.key('#');
+s = await r.shot('fkey');
+check(count(s, 60, 100, 1, 9, yellow) > 10, 'F waits: a yellow F in the top bar');
+await r.key('#');                                     // pressed again: not
+for (let i = 0; i < 4; i++) await r.key('UP');     // the cursor back on the signal
+await r.key('#');
+await r.key('3');                                     // F 3: skip it
+await r.wait(800);
+s = await r.shot('skip');
+check(red(rgb(px(s, 84, 78))), 'skipped: a red tick: ' + px(s, 84, 78).toString(16));
+await r.key('3');                                     // AUTO on
+await r.wait(2500);
+s = await r.shot('auto_skip');
+check(count(s, 90, 126, 1, 9, blue) > 20 && !count(s, 90, 126, 1, 9, green), 'AUTO passes the skipped signal by: still SWEEP');
+await r.key('#');
+await r.key('0');                                     // F 0: skips cleared
+await r.wait(2500);
+s = await r.shot('auto');
+check(count(s, 100, 126, 1, 9, green) > 10 || (await r.freq()) === 145.6, 'skips cleared, AUTO takes the signal: ' + await r.freq());
+await r.key('3');                                     // AUTO off
+await r.key('EXIT');
+await r.wait(1500);
+await r.key('*');                                     // auto squelch
+await r.wait(300);
+await r.shot('autosq');
+await r.key('#');
+await r.key('1');                                     // F 1: hold
+await r.wait(300);
+s = await r.shot('hold');
+check(count(s, 90, 126, 1, 9, yellow) > 20, 'HOLD: the sweep stopped, a yellow pill');
+await r.key('#');
+await r.key('1');
+await r.key('#');
+await r.key('6');                                     // F 6: the next band, 70 cm
+await r.key('#');
+await r.key('6');                                     // and AIR
+await r.wait(2500);
+await r.shot('band');
+check((await r.state()).includes('app SDR'), 'bands: still in SDR');
+r.p.stdin.write('CSS 0\n');
 await r.key('EXIT');
 await r.wait(500);
 check((await r.state()).includes('screen MAIN'), 'EXIT leaves: ' + await r.state());
