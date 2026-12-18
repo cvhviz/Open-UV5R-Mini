@@ -295,6 +295,9 @@ def main():
                 w = line[4:].split()
                 css[:] = [w[0], int(w[1], 16 if w[0] == 'D' else 10)] if w[0] in ('C', 'D') else []
                 line = ''
+            if line.startswith('COUNT '):    # COUNT f: what the frequency counter reads (10 Hz) while REG_32 runs it; COUNT 0: nothing
+                count[0] = int(line[6:])
+                line = ''
             if line.startswith('NOISE '):    # NOISE n: one RSSI read in n is a spike (static), the squelch stays shut; 0 = none
                 noise[0] = int(line[6:])
                 line = ''
@@ -434,6 +437,7 @@ def main():
         signal = [0]
         noise = [0]
         css = []                             # what the chip's sub-audio scan reads (CSS): only with REG_51 = 0x0300
+        count = [0]                          # what the frequency counter reads (COUNT): only while REG_32 = 0x4245
         noise_rng = __import__('random').Random(7)
         fsk, air, dtmf = [], [], []
 
@@ -459,6 +463,10 @@ def main():
                 if on and css[0] == 'D':
                     return ret({0x68: 0x8000, 0x69: css[1] >> 12 & 0xFFF, 0x6A: css[1] & 0xFFF}[c.R[0]])
                 return ret(0x8000 if c.R[0] != 0x6A else 0)
+            if c.R[0] in (0x0D, 0x0E) and count[0] and bk.get(0x32, 0) == 0x4245:
+                return ret(count[0] >> 16 & 0x7FF if c.R[0] == 0x0D else count[0] & 0xFFFF)
+            if c.R[0] == 0x0D:
+                return ret(0x8000)
             if c.R[0] == 0x5F and fsk:
                 b, n = fsk
                 fsk[1] = n + 2

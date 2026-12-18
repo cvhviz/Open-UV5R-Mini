@@ -165,7 +165,9 @@ static int single_scenes(const char *dir)
 	s.single = true;
 	s.battery = 4;
 	strcpy(s.name, "BLUE FOX 42");   /* the radio's name in the top bar */
-	strcpy(s.bottom, "B CH-003 PMR3    -121");   /* app.c: the other side, and the noise floor where it fits */
+	strcpy(s.bottom, "      PMR3       -121");   /* app.c: the other side's badge and name, the noise floor where it fits */
+	s.bottom_side = 2;
+	s.bottom_num = 3;
 	s.bottom_color = COLOR_DIM;
 	UI_MainDraw(&s, true);
 	snprintf(path, sizeof path, "%s/single_names.ppm", dir);
@@ -230,6 +232,18 @@ static int single_scenes(const char *dir)
 		UI_MainDraw(&w, true);
 		snprintf(path, sizeof path, "%s/scope_spec_rpt.ppm", dir);
 		dump(path);
+		strcpy(w.side[0].since, "12M");  /* heard 12 minutes ago: the TX frequency still whole */
+		w.side[0].tx_freq = 46256250u;
+		UI_MainDraw(&w, true);
+		snprintf(path, sizeof path, "%s/scope_tx_ago.ppm", dir);
+		dump(path);
+		w.scan = true;                   /* scanning: the SCAN tag, the trailing zero gone */
+		w.side[0].tx_freq = 14607000u;
+		UI_MainDraw(&w, true);
+		snprintf(path, sizeof path, "%s/scope_tx_scan.ppm", dir);
+		dump(path);
+		w.scan = false;
+		w.side[0].since[0] = 0;
 		UI_MainDraw(&s, true);
 	}
 
@@ -237,6 +251,7 @@ static int single_scenes(const char *dir)
 	s.side[0].meter = UI_METER_BARS;
 	s.side[0].mic = 1 + 30;
 	strcpy(s.bottom, "TX 0:12");
+	s.bottom_side = 0;
 	s.bottom_color = COLOR_TX;
 	UI_MainDraw(&s, false);
 	snprintf(path, sizeof path, "%s/single_tx.ppm", dir);
@@ -250,7 +265,8 @@ static int single_scenes(const char *dir)
 	s.side[0].narrow = true;
 	s.side[0].mic = 0;
 	s.side[0].noise = -124;
-	strcpy(s.bottom, "B CH-003 PMR3    -124");
+	strcpy(s.bottom, "      PMR3       -124");
+	s.bottom_side = 2;
 	s.bottom_color = COLOR_DIM;
 	UI_MainDraw(&s, false);
 	snprintf(path, sizeof path, "%s/single_vfo.ppm", dir);
@@ -335,14 +351,16 @@ static int single_scenes(const char *dir)
 	s.side[0].state = UI_STATE_RX;
 	s.side[0].meter = 7;
 	s.side[0].dbm = -64;   /* S9+20: green, yellow and red segments */
-	strcpy(s.bottom, "RX 0:42  S9+20 -64DBM");  /* app.c bottom_signal: the time, the signal apart in its color */
+	strcpy(s.bottom, "RX 0:42  S9+20 -64DBM");
+	s.bottom_side = 0;  /* app.c bottom_signal: the time, the signal apart in its color */
 	s.bottom_color = COLOR_RX;
 	s.bottom_split = 9; s.bottom_color2 = COLOR_TX;
 	UI_MainDraw(&s, false);
 	snprintf(path, sizeof path, "%s/single_vfo_rx.ppm", dir);
 	dump(path);
 	s.bottom_split = 0;
-	strcpy(s.bottom, "B CH-003 PMR3");
+	strcpy(s.bottom, "      PMR3");
+	s.bottom_side = 2;
 	s.bottom_color = COLOR_DIM;
 
 	strcpy(s.entry, "145.5--  ");
@@ -395,14 +413,16 @@ static int dual_scenes(const char *dir)
 	s.side[1].state = UI_STATE_RX;
 	s.side[1].meter = 6;               /* -79 dBm: 3 green bars, 2 yellow and a red one */
 	s.side[1].dbm = -79;
-	strcpy(s.bottom, "B 0:42   S9+10 -79DBM");  /* app.c bottom_signal: side and time, the signal apart in its color */
+	strcpy(s.bottom, "  0:42   S9+10 -79DBM");  /* app.c bottom_signal: the side's badge and time, the signal apart in its color */
+	s.bottom_side = 2;
+	s.bottom_num = UI_NUM_NONE;
 	s.bottom_color = COLOR_RX;
 	s.bottom_split = 9; s.bottom_color2 = COLOR_WARN;
 	UI_MainDraw(&s, false);
 	snprintf(path, sizeof path, "%s/dual_rx_b.ppm", dir);
 	dump(path);
 	/* DTMF heard beside the time (app.c): the time in green, the digits in yellow at the right */
-	strcpy(s.bottom, "B 0:42   DTMF 123*#");
+	strcpy(s.bottom, "  0:42   DTMF 123*#");
 	s.bottom_split = 9; s.bottom_color2 = COLOR_WARN;
 	UI_MainDraw(&s, false);
 	{
@@ -425,6 +445,7 @@ static int dual_scenes(const char *dir)
 	s.side[0].meter = UI_METER_BARS;
 	s.side[0].ptt_id = true;
 	strcpy(s.bottom, "TX 0:04");
+	s.bottom_side = 0;
 	s.bottom_color = COLOR_TX;
 	UI_MainDraw(&s, false);
 	snprintf(path, sizeof path, "%s/dual_tx_a.ppm", dir);

@@ -882,7 +882,7 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SPECTRUM: a sweep about every half second; the height follows the strongest lately (a weak station nearby stands up, the noise stays low); a station that stands out shows as "PK 146.57000 S7" in yellow in the STEP row's place, STEP back when it goes
 - [ ] SPECTRUM and the scan map: the floor row stays put (it bobbed a pixel as the quietest column changed); it moves only when the noise moves 2 dB (spectrum) or 3 dB (map)
 - [ ] SPECTRUM: your own frequency (the middle) is a dotted blue line up to the top, its level solid
-- [ ] TONE SCAN (F then *, or MENU -> SCAN -> TONE SCAN): its own screen; with no signal it says WAITING FOR A SIGNAL; a station with a tone: LISTENING..., then TONE FOUND with the tone large and a short beep; nothing is saved until MENU
+- [ ] TONE SCAN (F then *, or MENU -> SCAN -> TONE SCAN): the COPY screen with 1 FREQ done (the VFO's frequency large); with no signal WAITING FOR A SIGNAL; a station with a tone: LISTENING and SEEK..., then the tone large in yellow, 2 TONE green, 3 SAVE blue, NOW RX .. TX .. under it, and a short beep; nothing is saved until MENU
 - [ ] TONE SCAN: MENU saves the tone by TSCAN SAVE (RX+TX, RX, TX) and goes to the main screen; UP/DOWN look again; EXIT leaves with the RX and TX tones as they were (before, a key left the RX tone cleared)
 - [ ] TONE SCAN finds the tone on a second signal after the first one ended (before, the radio's TONE SEEN look turned the chip's scan off between signals); the same with TONE SEEN OFF
 - [ ] TONE SCAN with DCS (normal and inverted) and a CTCSS repeater; PTT during it ends it with the tones as they were
@@ -890,20 +890,29 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SPECTRUM keeps going after 10 s idle with BAT SAVE on (battery save waits while the spectrum is shown); the noise floor shows as a low uneven line
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
 - [ ] SCOPE VIEW: the RX row (frequency and tone) over the STEP row ("OFS -0.600" at its right on a repeater) as SINGLE VFO has them, no WAVE/BARS/SCAN/span text, the panel under them lower than before
-- [ ] SCOPE VIEW while scanning (VFO and channels): the panel shows the levels the scan read across the scan, where it is at the right edge as a wider yellow bar dotted up to the top, what it read before trailing off to the left; on a stop WAVE and BARS show the voice; the scan is no slower than in SINGLE VFO
+- [ ] SCOPE VIEW while scanning (VFO and channels): the panel shows the levels the scan read across the scan, where it is at the right edge as a blue line as wide as the others, solid to the top and bright up to its level, with a small white arrow under it (one row clear of the bars, its base in the line under the panel), what it read before trailing off to the left; on a stop WAVE and BARS show the voice; the scan is no slower than in SINGLE VFO
+- [ ] SCOPE VIEW scanning down (DOWN, or a channel scan started downward): where the scan is stays at the right edge and what it read just before is next to it, as scanning up (before, the picture ran the wrong way)
+- [ ] SPECTRUM: your own frequency (the middle) is a blue line as wide as the others, solid half-bright to the top, its level bright (no dots), with a small white arrow under it, one row clear of the bars
+- [ ] While scanning (VFO or channels, one side or two): a SCAN tag at the right of the selected side's header, lavender, green while stopped on a signal; no scan icon in the top bar
+- [ ] One side shown (SINGLE VFO, SCOPE VIEW): the bottom line names the other side as its panel header does: its badge and its number tag (003, or VFO), then its channel's name or its frequency (before: B CH-003); A selected shows the B badge, B selected the A badge; the noise floor still at the right
+- [ ] Two sides, a signal on one: the bottom line starts with that side's badge in green, then the time and the signal (before: the letter)
+- [ ] SCOPE VIEW with a BACKLIGHT time: once the light goes off the spectrum stops and battery save runs as on SINGLE VFO; a key lights it and the spectrum comes back within a second
+- [ ] SCOPE VIEW: the header shows the channel number, then TX and the transmit frequency (a repeater's input, 146.07000 for 146.67000 -600); the time since heard (12M) still fits at the right; while scanning the trailing zeros go to make room for SCAN (TX 146.070); RX ONLY or broadcast FM: TX in red, no frequency
 - [ ] SCOPE VIEW is always automatic: the spectrum while quiet, the WAVE or BARS (SCOPE SHOWS, only these two now) while heard or sending and 0.5 s after (the spectrum back with its last picture); a radio saved with BARS keeps BARS, any other old choice becomes WAVE
 
-## FREQ COPY 2.0 as stock (UV-5R-Mini-Apps branch personal/fcopy-stock)
+## FREQ COPY built in, as stock (with TONE SCAN on the COPY screen)
 
-Personal build. `tests/fcopy_host.py` (a made-up BK4819, and its screens in build/fcopy) and a pi32v2 compile only; not
-yet on a radio.
+Personal build. `node tests/fcopy_emu.mjs` (the built image, the counter from the emulator's COUNT line) and
+`node tests/tscan_emu.mjs`; not yet on a radio. The FREQ COPY app can be deleted from the radio: F then 4 opens the
+built-in one.
 
-- [ ] F then 4: SEEKING with a sweeping bar, the VFO's band in the tag (UHF, VHF or 350); # or A/B steps the band and starts again
-- [ ] A radio keyed up close on that band: the frequency large within about a second, on its channel (146.52000, 462.56250), then the tone (or NONE after 2 s of signal), and its audio heard while it is keyed
+- [ ] F then 4, or MENU -> SCAN -> FREQ COPY (the row under TONE SCAN): SEEKING with a sweeping bar, the VFO's band in the tag (UHF, VHF or 350); # or A/B steps the band and starts again (# is not F here)
+- [ ] A radio keyed up close on that band: the frequency large within about a second, on its channel (146.52000, 462.56250), a short beep, then the tone (or NONE after 2 s of signal), and its audio heard while it is keyed
 - [ ] A radio on the other band is not found until # picks its band (as stock)
 - [ ] The frequency agrees with the other radio's on a radio whose CALIB trim is not 8 (compare with stock's copy)
-- [ ] MENU: SAVE TO the VFO (VFO mode) or the first empty channel (channel mode); UP/DOWN or three digits pick; a channel in use shows IN USE and its name, MENU asks REPLACE IT?, MENU again saves
-- [ ] UP/DOWN or * copies again; EXIT steps back, then leaves with the VFO as it was
+- [ ] MENU: SAVE TO the VFO (VFO mode) or the first empty channel (channel mode); UP/DOWN or three digits pick; a channel in use shows IN USE and NOW and its name, MENU asks REPLACE IT?, MENU again saves
+- [ ] Saved to the VFO with dual watch on: after EXIT side A shows the copied frequency and tone (it is not put back)
+- [ ] UP/DOWN or * copies again; EXIT steps back, then leaves with the VFO as it was; PTT during it ends it
 
 ## 8.33 kHz airband step
 
