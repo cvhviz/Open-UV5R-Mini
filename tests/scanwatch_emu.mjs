@@ -73,7 +73,8 @@ check(Math.min(...backA) >= before - 1, 'from where it was (about ' + before + '
 
 await r.key('EXIT');
 await r.wait(1500);
-check(await r.freq() === 133.35, 'EXIT: back where the scan began: ' + await r.freq());
+const exitAt = await r.freq();
+check(exitAt !== 133.35 && exitAt !== 446, 'EXIT: stays where the scan was on A (personal build): ' + exitAt);
 
 // the same with static: on a radio noise gives the scan a level hit to check every few hops, and each check came
 // straight after the last; dual watch must still get its look (DW_Due holds the next hop for it)

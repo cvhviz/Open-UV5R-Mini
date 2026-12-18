@@ -3297,9 +3297,6 @@ static void temp_skip(void)
 	note("SKIPPED (1 UNDOES)", COLOR_INFO);
 }
 
-static uint32_t s_scan_from;             /* where the scan started: frequency, and channel (-1 in VFO mode) */
-static int      s_scan_from_ch = -1;
-
 static void scan_start(int dir)
 {
 	uint8_t m = gStock.raw[SET_SCAN_MODE];
@@ -3308,8 +3305,6 @@ static void scan_start(int dir)
 	if (!SCAN_Active()) {
 		if (s_mr)
 			scan_map();
-		s_scan_from = gVfo.freq;
-		s_scan_from_ch = s_mr ? s_ch : -1;
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
 			s_smap[i] = 0;
 		s_smap_col = UI_SCOPE_N;
@@ -3518,16 +3513,10 @@ static void key_main(KEY_Code_t k)
 			skip_clear();
 			note("SKIPS CLEARED", COLOR_INFO);
 		} else {
-			SCAN_Stop();
-			if (k == KEY_ACT_EXIT) {         /* EXIT: back where the scan started; any other key keeps the find */
-				if (s_mr && s_scan_from_ch >= 0)
-					channel_show(s_scan_from_ch);
-				else if (!s_mr) {
-					vfo_retune(s_scan_from);
-					RADIO_Apply();
-				}
-				note("SCAN CANCELLED", COLOR_DIM);
-			}
+			SCAN_Stop();                 /* any key, EXIT too, stays on the channel or frequency the scan was on (personal
+			                              * build, 2026-12-18; EXIT went back where the scan started) */
+			if (k == KEY_ACT_EXIT)
+				note("SCAN STOPPED", COLOR_DIM);
 		}
 		return;
 	}
@@ -4712,6 +4701,8 @@ static bool key_holds(KEY_Code_t k)
 		return true;
 	if (s_screen == SCREEN_MENU && k == KEY_ACT_EXIT)
 		return menu_on_app() && !s_menu_del && !s_menu_num_len;
+	if (s_screen == SCREEN_MAIN && SCAN_Active())
+		return false;                    /* scanning: a key stops it when it goes down, not when let go (personal build) */
 	return s_screen == SCREEN_MAIN && (KEY_Digit(k) >= 0 || k == KEY_HASH || (k == KEY_ACT_AB && s_key_act[K_AB])
 	                                   || (k == KEY_ACT_VM && s_key_act[K_VM]) || (k == KEY_ACT_MENU && s_key_act[K_MENU]));
 }
@@ -4727,10 +4718,12 @@ static KEY_Code_t key_event(void)
 	raw = mon_key(raw);
 #endif
 
-	/* a new reading counts once it has stayed KEY_DEBOUNCE_MS (the loop polls every few ms now) */
+	/* a new reading counts once it has stayed KEY_DEBOUNCE_MS (the loop polls every few ms now). When the last tick
+	 * was long (a scan's sweep, a full redraw) it counts at once: the readings are then further apart than a key's
+	 * bounce, and waiting for a second one lost short taps (personal build, 2026-12-18) */
 	if (raw != cand) {
 		cand = raw;
-		cand_ms = 0;
+		cand_ms = APP_TICK_MS >= KEY_DEBOUNCE_MS / 2u ? KEY_DEBOUNCE_MS : 0;
 	} else if (cand_ms < KEY_DEBOUNCE_MS)
 		cand_ms = (uint16_t)(cand_ms + APP_TICK_MS);
 	k = cand_ms >= KEY_DEBOUNCE_MS ? cand : last;
@@ -5786,6 +5779,14 @@ static void eq_tick(bool ptt)
 	else if (!down && !was)
 		block = true;
 	down = down && !block;
+	if (down && !was && !taps && !held && SCAN_Active() && s_key_act[K_EQ] == KA_SCAN) {
+		/* scanning, with = PRESS on SCAN: it stops at once, with no wait for a second press or a hold (personal
+		 * build); = mapped otherwise (TEMP SKIP on a double press) keeps its timing */
+		light_wake();
+		key_do(K_EQ);
+		block = true;
+		down = false;
+	}
 
 	if (ms < 0xFFFFu - APP_TICK_MS)
 		ms += APP_TICK_MS;
