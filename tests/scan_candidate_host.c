@@ -21,6 +21,11 @@ bool RADIO_ProbeHit(void) { probes++; return probe_hit; }
 void RADIO_Apply(void) { applies++; }
 static bool bc_mode(const Vfo_t *v) { (void)v; return broadcast; }
 static void sweep_end(void) { s_sweep = false; }
+/* personal build: the scan map and dual watch's look at B during a scan (not part of what is tested here) */
+static bool s_dw_runs;
+static bool DW_Due(void) { return false; }
+uint16_t RADIO_ProbeLast(void) { return 0; }
+static void smap_put(uint16_t raw) { (void)raw; }
 static bool scan_next(void)
 {
 	if (!have_next) { SCAN_Stop(); return false; }
