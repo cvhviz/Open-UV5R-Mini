@@ -1,6 +1,6 @@
 # Road map to a working C firmware
 
-What is done, what has been tried on a radio, and what is left (release 1.0.25).
+What is done, what has been tried on a radio, and what is left (release 1.0.26).
 
 Beyond stock: every feature of the UV-K5 / UV-K1 custom firmware (F4HWN Fusion), with our status and a suggested
 order, is listed in [K5-FEATURES.md](K5-FEATURES.md).
@@ -8,7 +8,7 @@ order, is listed in [K5-FEATURES.md](K5-FEATURES.md).
 ## Where it stands (2026-11-30)
 
 The C firmware replaces stock on a radio: Sean's NRF radio has run our builds daily since 2026-11-22, put on and
-taken off over the K1 cable and from the web page. Releases: 1.0.0 to 1.0.25. "On a radio" below means a
+taken off over the K1 cable and from the web page. Releases: 1.0.0 to 1.0.26. "On a radio" below means a
 person tried it on one; everything else is tested on the PC or in the emulator only.
 
 | Area | On a radio | PC / emulator only |
@@ -18,6 +18,7 @@ person tried it on one; everything else is tested on the PC or in the emulator o
 | Updates in parts | layout 3, apps and system updates into the running radio (1.10) | the external flash for apps (6.14) |
 | Everyday radio | receive and transmit, channels, menu, squelch, tones, power-on picture, dual watch, sleep, waking for the charger | scanning, CHIRP over the cable (5.3), USB and AM FIX (3.6) |
 | Scan progress display | | Scan progress uses the selected display mode and real eligible-list position. See [scan-display behavior](SCAN-DISPLAY.md). |
+| App storage capacity | | Revision 2 supports 4076-byte records in the existing sectors; host-tested, hardware latency pending. |
 | FM broadcast | FM RADIO (3.9), RDS, weakly (3.10), broadcast FM in the VFO (3.13), FM transmit into a dummy load (3.11, off by default) | |
 | Apps | SPECTRUM, SIGNAL METER, CHANNELS, SNAKE, SYSTEM INFO, BREAKOUT, BITCHAT; SUB-GHZ sees remotes but can't decode them (3.15) | APRS (3.14), FREQ COPY (3.16), MORSE (3.18), TEXT (3.19), most others |
 | Bluetooth | BLE SCAN, BT BEACON, BT INFO; with a PC: pairing, the remote control, app installs; BITCHAT's public chat with a phone | the remote with a phone, BT CHIRP, FIND HUB, BITCHAT's private chats |
