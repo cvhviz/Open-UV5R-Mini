@@ -291,6 +291,10 @@ def main():
             if line.startswith('RX '):       # RX 1: a strong signal at the BK4819, RX 0: none, RX f: on f (10 Hz) only
                 signal[0] = int(line[3:])
                 line = ''
+            if line.startswith('CSS '):      # CSS C 1000: the signal's CTCSS in 0.1 Hz; CSS D 7FF8A3: its 23-bit DCS word; CSS 0: none
+                w = line[4:].split()
+                css[:] = [w[0], int(w[1], 16 if w[0] == 'D' else 10)] if w[0] in ('C', 'D') else []
+                line = ''
             if line.startswith('NOISE '):    # NOISE n: one RSSI read in n is a spike (static), the squelch stays shut; 0 = none
                 noise[0] = int(line[6:])
                 line = ''
@@ -429,6 +433,7 @@ def main():
         m.observe[sysm['sleep_tick' if 'sleep_tick' in sysm else 'BATTERY_Level']] = status
         signal = [0]
         noise = [0]
+        css = []                             # what the chip's sub-audio scan reads (CSS): only with REG_51 = 0x0300
         noise_rng = __import__('random').Random(7)
         fsk, air, dtmf = [], [], []
 
@@ -446,6 +451,14 @@ def main():
                 if not heard and c.R[0] == 0x67 and noise[0] and noise_rng.randrange(noise[0]) == 0:
                     return ret(noise_rng.randrange(150, 176))   # a spike of static: over the squelch's level, no squelch
                 return ret({0x0C: 2, 0x67: 180}[c.R[0]] if heard else {0x0C: 0, 0x67: 60}[c.R[0]])
+            if c.R[0] in (0x68, 0x69, 0x6A):   # the sub-audio scan's result: bit 15 set is nothing
+                f = bk.get(0x38, 0) | bk.get(0x39, 0) << 16
+                on = css and bk.get(0x51, 0) == 0x0300 and bk.get(0x30, 0) and signal[0] in (1, f)
+                if on and css[0] == 'C':
+                    return ret({0x68: (css[1] * 206489 + 50000) // 100000, 0x69: 0x8000, 0x6A: 0}[c.R[0]])
+                if on and css[0] == 'D':
+                    return ret({0x68: 0x8000, 0x69: css[1] >> 12 & 0xFFF, 0x6A: css[1] & 0xFFF}[c.R[0]])
+                return ret(0x8000 if c.R[0] != 0x6A else 0)
             if c.R[0] == 0x5F and fsk:
                 b, n = fsk
                 fsk[1] = n + 2

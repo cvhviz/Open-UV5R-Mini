@@ -844,6 +844,10 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SPECTRUM: a sweep about every half second; the height follows the strongest lately (a weak station nearby stands up, the noise stays low); a station that stands out shows as "PK 146.57000 S7" in yellow in the STEP row's place, STEP back when it goes
 - [ ] SPECTRUM and the scan map: the floor row stays put (it bobbed a pixel as the quietest column changed); it moves only when the noise moves 2 dB (spectrum) or 3 dB (map)
 - [ ] SPECTRUM: your own frequency (the middle) is a dotted blue line up to the top, its level solid
+- [ ] TONE SCAN (F then *, or MENU -> SCAN -> TONE SCAN): its own screen; with no signal it says WAITING FOR A SIGNAL; a station with a tone: LISTENING..., then TONE FOUND with the tone large and a short beep; nothing is saved until MENU
+- [ ] TONE SCAN: MENU saves the tone by TSCAN SAVE (RX+TX, RX, TX) and goes to the main screen; UP/DOWN look again; EXIT leaves with the RX and TX tones as they were (before, a key left the RX tone cleared)
+- [ ] TONE SCAN finds the tone on a second signal after the first one ended (before, the radio's TONE SEEN look turned the chip's scan off between signals); the same with TONE SEEN OFF
+- [ ] TONE SCAN with DCS (normal and inverted) and a CTCSS repeater; PTT during it ends it with the tones as they were
 - [ ] SPECTRUM: a gray dot over each column where it was highest lately, falling about a pixel every half second; a short call nearby stays shown for a few seconds
 - [ ] SPECTRUM keeps going after 10 s idle with BAT SAVE on (battery save waits while the spectrum is shown); the noise floor shows as a low uneven line
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short

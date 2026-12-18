@@ -75,7 +75,13 @@ void BK4819_SetDcs(uint32_t w, bool inv, uint8_t l) { (void)l; css_mode = inv ? 
 void BK4819_CssOff(void) { css_mode = 0; regs[0x51] = 0; }
 /* the sub-audio scan's result (RADIO_ToneSeen): a CTCSS in 0.1 Hz, else none */
 static uint32_t css_scan_tenths;
-BK4819_Tone_t BK4819_CssScanRead(uint32_t *v) { *v = css_scan_tenths; return css_scan_tenths ? BK4819_TONE_CTCSS : BK4819_TONE_OFF; }
+BK4819_Tone_t BK4819_CssScanRead(uint32_t *v)
+{
+	*v = css_scan_tenths;
+	return css_scan_tenths && regs[0x51] == 0x0300 ? BK4819_TONE_CTCSS : BK4819_TONE_OFF;   /* only while it scans */
+}
+static int css_scan_starts;
+void BK4819_CssScanStart(void) { regs[0x51] = 0x0300; css_scan_starts++; }
 static int dtmf_on, dtmf_code = -1;
 void BK4819_DtmfRxOn(void) { dtmf_on = 1; }
 void BK4819_DtmfRxOff(void) { dtmf_on = 0; }
@@ -223,6 +229,32 @@ int main(void)
 	ticks(10);
 	CHECK(RADIO_State() == RADIO_RX_OPEN && regs[0x51] == 0, "TONE SEEN off: no look");
 	gRadioToneLook = true;
+	rssi = 60;
+	ticks(30);
+
+	/* the tone scan (RADIO_Tscan*, the app's TONE SCAN): waits for a signal 50 ms, the chip scan started afresh on it,
+	 * the tone kept once read 3 ticks running; the signal gone, it waits again; TONE SEEN's look keeps off it */
+	css_scan_tenths = 0;                     /* a signal with no tone (yet) */
+	css_scan_starts = 0;
+	RADIO_TscanBegin();
+	ticks(50);
+	CHECK(RADIO_TscanState() == RADIO_TSCAN_WAIT && regs[0x51] == 0 && !css_scan_starts, "tone scan, no signal: waits, chip scan off");
+	rssi = 200;
+	ticks(12);                               /* the squelch opens in about 5, then 5 more */
+	CHECK(RADIO_TscanState() == RADIO_TSCAN_LISTEN && css_scan_starts == 1, "a signal: the chip scan started (%d)", css_scan_starts);
+	ticks(400);                              /* no tone: it keeps listening, TONE SEEN's look does not end it */
+	CHECK(RADIO_TscanState() == RADIO_TSCAN_LISTEN && regs[0x51] == 0x0300, "no tone for 4 s: still listening (%04X)", regs[0x51]);
+	rssi = 60;
+	ticks(30);
+	CHECK(RADIO_TscanState() == RADIO_TSCAN_WAIT, "the signal gone: waiting again");
+	css_scan_tenths = 885u;
+	rssi = 200;
+	ticks(20);
+	CHECK(RADIO_TscanState() == RADIO_TSCAN_FOUND && RADIO_TscanTone() == TONE_FromCtcss(885u) && css_scan_starts == 2,
+	      "the next signal: restarted (%d), 88.5 found", css_scan_starts);
+	RADIO_TscanEnd();
+	CHECK(RADIO_TscanState() == RADIO_TSCAN_OFF && regs[0x51] == 0 && !RADIO_TscanTone(), "ended: the sub-audio as the VFO has it");
+	css_scan_tenths = 0;
 	rssi = 60;
 	ticks(30);
 	/* sleep mode (app.c sleep_tick): the receiver asleep hears nothing; RADIO_Apply wakes it */

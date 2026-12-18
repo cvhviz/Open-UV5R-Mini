@@ -98,7 +98,7 @@
 #endif
 
 
-typedef enum { SCREEN_MAIN, SCREEN_MENU, SCREEN_ABOUT, SCREEN_APP, SCREEN_HELP } Screen_t;
+typedef enum { SCREEN_MAIN, SCREEN_MENU, SCREEN_ABOUT, SCREEN_APP, SCREEN_HELP, SCREEN_TSCAN } Screen_t;
 
 static Screen_t s_screen;
 static bool     s_redraw = true;         /* whole screen */
@@ -481,9 +481,11 @@ static char *put_num(char *p, unsigned n)          /* decimal, no padding; retur
 		*p++ = t[--i];
 	return p;
 }
-static bool     s_tscan;                 /* tone scan running */
-static uint16_t s_tscan_last, s_tscan_ms;
-static uint8_t  s_tscan_same;
+static bool     s_tscan;                 /* tone scan running (its own screen, SCREEN_TSCAN) */
+static uint16_t s_tscan_rx0, s_tscan_tx0;   /* the tones before it: back on EXIT */
+static uint8_t  s_tscan_from;            /* the screen it was started from (EXIT goes back there) */
+static uint8_t  s_tscan_drawn, s_tscan_lit, s_tscan_ms;   /* what its screen shows (state, the bar), its redraw time */
+static uint16_t s_tscan_shown;
 static char     s_dtmf[17];              /* DTMF heard on receive */
 static uint8_t  s_dtmf_len;
 static uint32_t s_dtmf_ms;
@@ -1136,7 +1138,7 @@ static void main_view(UiMain_t *v)
 			v->pk_dbm = (int16_t)((int)s_spec[s_spec_mark] / 2 - 160);
 		}
 		for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-			v->col[i] = bars ? s_bars[i] : wave ? s_wave[i] : s_spec_h[i];
+			v->col[i] = !wave ? s_spec_h[i] : bars ? s_bars[i] : s_wave[i];
 			v->pk[i] = wave || map ? 0u : (uint8_t)(s_spec_pk[i] / 16u);
 		}
 		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
@@ -1190,13 +1192,6 @@ static void main_view(UiMain_t *v)
 		bool ok = RADIO_ToneHeard();
 		copy_text(v->bottom, ok ? "TONE OK" : "NO TONE MATCH", sizeof v->bottom);
 		v->bottom_color = ok ? COLOR_ACCENT : COLOR_WARN;
-	} else if (s_tscan) {
-		char *p = v->bottom;
-		const char *q = "TONE SCAN ";
-		while (*q)
-			*p++ = *q++;
-		copy_text(p, s_tscan_last ? TONE_Format(b, s_tscan_last) : "...", 8);
-		v->bottom_color = COLOR_WARN;
 	} else if (RADIO_State() == RADIO_TX && s_tot_left_s) {
 		char *p = v->bottom;
 		const char *q = "TX ENDS IN ";
@@ -2624,55 +2619,153 @@ static void entry_finish(void)
 }
 
 /* ------------------------------------------------------------------------------------------- tone scan
- * As the stock tone scan: the chip's sub-audio scan, read every 100 ms; a result read twice in a row is kept, in
- * the receive tone, the transmit tone or both by stock setting 0x2B (0 both, 1 receive, 2 transmit). */
+ * As stock's SCAN QT (2026-12-17): its own screen; the radio core waits for a signal, restarts the chip's sub-audio
+ * scan on it and reads it while it lasts (RADIO_Tscan*). The tone found waits there: MENU puts it in the receive tone,
+ * the transmit tone or both by stock setting 0x2B (0 both, 1 receive, 2 transmit) and goes to the main screen; UP or
+ * DOWN look again; EXIT leaves with the tones as they were. Before, the tone was kept by itself after two reads and
+ * any key ended the scan with the receive tone cleared. */
 static void tscan_start(void)
 {
 	SCAN_Stop();
-	gVfo.rx_tone = 0;                    /* no tone squelch while looking */
+	if (!s_tscan) {
+		s_tscan_rx0 = gVfo.rx_tone;
+		s_tscan_tx0 = gVfo.tx_tone;
+		s_tscan_from = (uint8_t)(s_screen == SCREEN_MENU ? SCREEN_MENU : SCREEN_MAIN);
+	}
+	gVfo.rx_tone = 0;                    /* no tone squelch while looking: any signal opens it */
 	RADIO_Apply();
-	BK4819_CssScanStart();
+	RADIO_TscanBegin();
 	s_tscan = true;
-	s_tscan_last = s_tscan_ms = 0;
-	s_tscan_same = 0;
 	s_entry_len = 0;
+	go(SCREEN_TSCAN);
 }
 
-static void tscan_stop(void)
+/* keep: the tone found goes in by TSCAN SAVE; else the tones as they were */
+static void tscan_stop_as(bool keep)
 {
+	uint16_t t = RADIO_TscanTone();
+
 	if (!s_tscan)
 		return;
 	s_tscan = false;
-	RADIO_Apply();                       /* REG_51 back to the VFO's own tone */
+	RADIO_TscanEnd();
+	gVfo.rx_tone = s_tscan_rx0;
+	gVfo.tx_tone = s_tscan_tx0;
+	if (keep && t) {
+		if (gStock.raw[0x2B] != 2)
+			gVfo.rx_tone = t;
+		if (gStock.raw[0x2B] != 1)
+			gVfo.tx_tone = t;
+	}
+	RADIO_Apply();
+	if (s_screen == SCREEN_TSCAN)
+		go(keep ? SCREEN_MAIN : (Screen_t)s_tscan_from);
+}
+
+static void tscan_stop(void) { tscan_stop_as(false); }
+
+static void key_tscan(KEY_Code_t k)
+{
+	s_fkey = false;
+	if (k == KEY_ACT_MENU) {
+		if (RADIO_TscanTone()) {
+			tscan_stop_as(true);
+			RADIO_Beep(1200, 120);
+		} else
+			RADIO_Beep(400, 80);         /* nothing found yet */
+	} else if (k == KEY_ACT_UP || k == KEY_ACT_DOWN || k == KEY_STAR) {
+		RADIO_TscanBegin();              /* look again */
+		s_tscan_drawn = 0xFF;
+	} else if (k == KEY_ACT_EXIT)
+		tscan_stop();
 }
 
 static void tscan_tick(void)
 {
-	uint32_t v;
-	uint16_t t = 0;
+	if (s_screen == SCREEN_TSCAN && !s_tscan)   /* ended from elsewhere (PTT, an app, the help page left open) */
+		go(SCREEN_MAIN);
+	if (s_tscan && RADIO_TscanState() == RADIO_TSCAN_FOUND && s_tscan_shown != RADIO_TscanTone()) {
+		s_tscan_shown = RADIO_TscanTone();
+		RADIO_Beep(1200, 60);            /* found: a short beep, MENU keeps it */
+	}
+	if (RADIO_TscanState() != RADIO_TSCAN_FOUND)
+		s_tscan_shown = 0;
+}
 
-	if (!s_tscan || (s_tscan_ms += APP_TICK_MS) < 100u)
-		return;
-	s_tscan_ms = 0;
-	switch (BK4819_CssScanRead(&v)) {
-	case BK4819_TONE_CTCSS: t = TONE_FromCtcss(v); break;
-	case BK4819_TONE_DCS_N: t = TONE_FromDcsWord(v); break;
-	default: break;
+/* TONE SCAN's screen: the frequency, the signal, what the scan is doing, the tone found and the keys */
+#define TS_FREQ_Y   20u
+#define TS_BAR_Y    42u
+#define TS_STATE_Y  54u
+#define TS_KIND_Y   68u
+#define TS_TONE_Y   78u
+#define TS_NOW_Y    98u
+#define TS_KEYS_Y  108u
+#define TS_SEGS     42
+static void draw_center(const char *t, uint8_t y, uint16_t c, uint8_t scale)
+{
+	unsigned n = 0;
+
+	while (t[n])
+		n++;
+	ST7735S_FillRect(0, y, LCD_WIDTH, (uint8_t)(8u * scale), COLOR_BG);
+	UI_PrintString(t, (uint8_t)((LCD_WIDTH - n * 6u * scale) / 2u), y, c, COLOR_BG, scale);
+}
+
+static void draw_tscan(bool full)
+{
+	RadioTscan_t st = RADIO_TscanState();
+	uint16_t t = RADIO_TscanTone();
+	char b[16];
+
+	if (full) {
+		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
+		UI_TitleBar("TONE SCAN", L_TSAVE[tsave_index()]);
+		draw_center(vfo_freq_text(b, &gVfo), TS_FREQ_Y, COLOR_TEXT, 2);
+		char *p = b;
+		const char *q = "NOW RX ";
+		while (*q)
+			*p++ = *q++;
+		TONE_Format(p, s_tscan_rx0);
+		while (*p)
+			p++;
+		q = " TX ";
+		while (*q)
+			*p++ = *q++;
+		TONE_Format(p, s_tscan_tx0);
+		draw_center(b, TS_NOW_Y, COLOR_DIM, 1);
+		s_tscan_drawn = 0xFF;
+		s_tscan_lit = 0xFF;
 	}
-	if (!t) {
-		s_tscan_same = 0;
-		return;
+	if (full || (s_tscan_ms += APP_TICK_MS) >= 100u) {   /* the signal: ten times a second */
+		int dbm = (int)RADIO_Rssi() / 2 - 160, lit = (dbm + 130) * TS_SEGS / 80;
+		bool sig = RADIO_State() == RADIO_RX_OPEN;
+		s_tscan_ms = 0;
+		lit = !sig || lit < 1 ? (sig ? 1 : 0) : lit > TS_SEGS ? TS_SEGS : lit;
+		if (lit != s_tscan_lit) {
+			for (int i = 0; i < TS_SEGS; i++) {
+				uint16_t c = i >= lit ? COLOR_FAINT : i * 6 >= TS_SEGS * 5 ? COLOR_TX : i * 3 >= TS_SEGS * 2 ? COLOR_WARN : COLOR_RX;
+				ST7735S_FillRect((uint8_t)(2 + 3 * i), TS_BAR_Y, 2, 6, c);
+			}
+			s_tscan_lit = (uint8_t)lit;
+		}
 	}
-	s_tscan_same = t == s_tscan_last ? (uint8_t)(s_tscan_same + 1) : 1;
-	s_tscan_last = t;
-	if (s_tscan_same < 2)
+	if ((uint8_t)st == s_tscan_drawn && !full)
 		return;
-	if (gStock.raw[0x2B] != 2)
-		gVfo.rx_tone = t;
-	if (gStock.raw[0x2B] != 1)
-		gVfo.tx_tone = t;
-	tscan_stop();
-	RADIO_Beep(1200, 120);
+	s_tscan_drawn = (uint8_t)st;
+	draw_center(st == RADIO_TSCAN_FOUND ? "TONE FOUND" : st == RADIO_TSCAN_LISTEN ? "LISTENING..." : "WAITING FOR A SIGNAL",
+	            TS_STATE_Y, st == RADIO_TSCAN_FOUND ? COLOR_RX : st == RADIO_TSCAN_LISTEN ? COLOR_WARN : COLOR_DIM, 1);
+	draw_center(t ? (TONE_Kind(t) == TONE_CTCSS ? "CTCSS" : "DCS") : "", TS_KIND_Y, COLOR_DIM, 1);
+	draw_center(t ? TONE_Format(b, t) : "---", TS_TONE_Y, t ? COLOR_WARN : COLOR_FAINT, 2);
+	if (t) {
+		char *p = b;
+		const char *q = "MENU SAVE TO ";
+		while (*q)
+			*p++ = *q++;
+		copy_text(p, L_TSAVE[tsave_index()], 6);
+		draw_center(b, TS_KEYS_Y, COLOR_TEXT, 1);
+	} else
+		ST7735S_FillRect(0, TS_KEYS_Y, LCD_WIDTH, 8, COLOR_BG);
+	draw_center("UP/DN AGAIN EXIT BACK", TS_KEYS_Y + 10u, COLOR_DIM, 1);
 }
 
 /* ------------------------------------------------------------------------------------------- scanning */
@@ -3031,10 +3124,6 @@ static void key_main(KEY_Code_t k)
 			return;
 	}
 
-	if (s_tscan) {                       /* any key ends the tone scan */
-		tscan_stop();
-		return;
-	}
 	if (SCAN_Active()) {                 /* any key ends the scan; UP/DOWN go on that way */
 		if (k == KEY_ACT_UP || k == KEY_ACT_DOWN) {
 			/* also from a signal it stopped on: off it without the skip list (0 is the skip). A new start stayed
@@ -3883,8 +3972,7 @@ static void menu_enter(void)
 		go(SCREEN_MAIN);
 		return;
 	case M_TSCAN:
-		tscan_start();
-		go(SCREEN_MAIN);
+		tscan_start();                   /* its own screen; EXIT comes back here */
 		return;
 #if SETTINGS_ENABLE_SAVE
 	case M_CHSAVE:
@@ -4349,6 +4437,17 @@ static const char HELP_MAIN[] =
 	"V/M  CH TO VFO\n"
 	"HOLD *  KEY LOCK";
 
+static const char HELP_TSCAN[] =
+	"WAITS FOR A SIGNAL,\n"
+	"THEN READS ITS TONE\n"
+	"MENU  SAVE THE TONE\n"
+	"  (TSCAN SAVE: RX/TX)\n"
+	"UP/DN  LOOK AGAIN\n"
+	"EXIT  BACK, TONES\n"
+	"  AS THEY WERE\n"
+	"LAMP  LIGHT\n"
+	"HOLD LAMP  THIS PAGE";
+
 static const char HELP_MENU[] =
 	"UP/DN  MOVE\n"
 	"0-9  ITEM NUMBER\n"
@@ -4403,6 +4502,9 @@ static void draw_help(void)
 	if (s_help_from == SCREEN_MENU || s_help_from == SCREEN_ABOUT) {
 		lines = HELP_MENU;
 		title = "MENU";
+	} else if (s_help_from == SCREEN_TSCAN) {
+		lines = HELP_TSCAN;
+		title = "TONE SCAN";
 	} else if (s_help_from == SCREEN_APP && s_app) {
 		title = s_app->name;
 		lines = s_app->help;
@@ -6720,6 +6822,8 @@ void APP_Tick(void)
 			s_fkey = !s_fkey;                    /* F; while typing (ui/textentry.h) # is the field's letters/numbers */
 		else if (s_screen == SCREEN_MAIN)
 			key_main(k);
+		else if (s_screen == SCREEN_TSCAN)
+			key_tscan(KEY_BASE(k));
 		else if (s_screen == SCREEN_APP) {
 			KEY_Code_t a = KEY_BASE(k);
 			AppsResult_t r;
@@ -6813,7 +6917,9 @@ void APP_Tick(void)
 	else if (s_screen == SCREEN_MAIN && (!RF_SessionActive() || RF_ServiceDue(RF_SERVICE_DISPLAY))) {
 		if (main_draw_due())
 			draw_main();
-	} else if (s_redraw && s_screen == SCREEN_ABOUT)
+	} else if (s_screen == SCREEN_TSCAN)
+		draw_tscan(s_redraw);
+	else if (s_redraw && s_screen == SCREEN_ABOUT)
 		draw_about();
 	else if (s_redraw && s_screen == SCREEN_HELP)
 		draw_help();
@@ -7259,7 +7365,7 @@ void APP_MonRedraw(void) { s_redraw = true; }
 /* !state on the cable (app/monitor.h) */
 void APP_MonState(char *out, unsigned max)
 {
-	static const char *const SCR[] = { "MAIN", "MENU", "ABOUT", "APP", "HELP" };
+	static const char *const SCR[] = { "MAIN", "MENU", "ABOUT", "APP", "HELP", "TSCAN" };
 	char b[160], *o = b;
 	const char *q;
 	uint16_t r = RADIO_Rssi();
