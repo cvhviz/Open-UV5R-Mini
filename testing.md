@@ -179,6 +179,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [-] Airband AM (issue #60): an ATIS or AWOS is clear, without popping, with AM FIX on and off (NRF, Sean, 2026-12-17: the AM fix tried, the result was not described; AM FIX on against off not reported)
 - [ ] AM FIX (SYSTEM): airband, near and far stations, on and off: which sounds better; the squelch still opens and closes; the S-meter doesn't jump
 - [ ] Personal build: a channel scan and a frequency scan stopped with EXIT, = (SCAN) or another key stay on the channel or frequency the scan was on, not where it began
+- [ ] SDR app (personal, UV-5R-Mini-Apps sdr/): a known station stands up on PAN at its frequency and in the waterfall; MENU hears it in NFM, FM, AM (airband) and USB; LIST has it; LEVEL reads it and the history moves; V/M saves a receive-only channel; EXIT puts the VFO back as it was
 - [ ] Personal build, while scanning: one short tap of any key (=, a digit, #, A/B, V/M, MENU, EXIT) stops the scan at once, every time; with = PRESS on SCAN, = stops it on the press, with no wait (= DOUBLE and = HOLD do nothing while scanning); 0 still skips and UP/DOWN still turn it round
 - [ ] Personal build: quick taps in the menu and on the main screen are all counted, none twice (a key counts at once after a long tick)
 - [ ] Personal build: no AM FIX row in SYSTEM (nor on the web page's settings); airband sounds as it did with AM FIX off; near stations are not distorted
