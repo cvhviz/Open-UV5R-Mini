@@ -107,7 +107,7 @@ check(/^[A-Z]{4} [A-Z]{4} [1-9]\d$/.test(me), 'the radio has a name: ' + me);
 await r.key('MENU');                     // MENU, SYSTEM (the last before ABOUT), RADIO NAME
 await r.key('UP'); await r.key('UP');
 await r.key('MENU');
-for (let i = 0; i < 16; i++) await r.key('DOWN');   // 16: MIC GAIN is the second row of SYSTEM, under VOLUME, and AWAKE LED is under CHG SLEEP
+for (let i = 0; i < 15; i++) await r.key('DOWN');   // 15: MIC GAIN is the second row of SYSTEM, under VOLUME, and AWAKE LED is under CHG SLEEP; AM FIX went (personal build)
 await r.key('MENU');
 for (let i = 0; i < 12; i++) await r.key('*');
 await r.key('2');

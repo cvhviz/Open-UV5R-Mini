@@ -178,6 +178,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] MENU: BANDWIDTH, MODULATION, SCAN MODE, TSCAN SAVE, RX TONE and TX TONE step through all values, both ways
 - [-] Airband AM (issue #60): an ATIS or AWOS is clear, without popping, with AM FIX on and off (NRF, Sean, 2026-12-17: the AM fix tried, the result was not described; AM FIX on against off not reported)
 - [ ] AM FIX (SYSTEM): airband, near and far stations, on and off: which sounds better; the squelch still opens and closes; the S-meter doesn't jump
+- [ ] Personal build: no AM FIX row in SYSTEM (nor on the web page's settings); airband sounds as it did with AM FIX off; near stations are not distorted
 - [ ] MODULATION, USB: an SSB station on 2 m or 70 cm (or another radio's carrier, which gives a tone that changes as you tune) with squelch 0; is speech understood
 - [ ] USB: UP and DOWN tune by 0.1 to 4 kHz (a 25th of STEP); PTT says NO TX IN AM/USB
 - [ ] After USB or AM, FM on the same side and the other side sounds as before, with dual watch too; the spectrum as before
