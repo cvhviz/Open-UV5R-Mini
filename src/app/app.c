@@ -545,19 +545,21 @@ static char *fmt_step(char *b, uint16_t s)        /* 10 Hz units -> "12.5K", "6.
 /* The signal at the right of the bottom line, after what is there ("RX 0:42", "MONITOR"), in the color of its
  * strength as the bars (green, yellow from S9, red from S9+20), with "DBM" where it fits: "RX 0:42  S9+20 -64DBM".
  * Apart and in its own color, so the time and the level are not read as one (2026-12-15). */
-static void bottom_signal(UiMain_t *v, int dbm)
+/* t..e (with room for 3 more) at the right end of the bottom line, two spaces after what is there; "DBM" after it
+ * when unit and it fits. Left out when it does not fit, unless the line is empty and always. split: in color2. */
+static void bottom_right(UiMain_t *v, char *t, char *e, bool unit, bool always, bool split, uint16_t color2)
 {
-	char t[16], *e = UI_FormatSignal(t, dbm), *p;
 	unsigned len = 0, w = (unsigned)(e - t), at;
+	char *p;
 
 	while (v->bottom[len])
 		len++;
-	if (len + 2u + w + 3u <= 21u) {
+	if (unit && len + 2u + w + 3u <= 21u) {
 		*e++ = 'D'; *e++ = 'B'; *e++ = 'M';
-		*e = 0;
 		w += 3u;
 	}
-	if (len + 2u + w > 21u)
+	*e = 0;
+	if (len + 2u + w > 21u && !(always && !len))
 		return;
 	at = 21u - w;
 	p = v->bottom + len;
@@ -566,8 +568,18 @@ static void bottom_signal(UiMain_t *v, int dbm)
 	for (e = t; *e; )
 		*p++ = *e++;
 	*p = 0;
-	v->bottom_split = (uint8_t)at;
-	v->bottom_color2 = dbm >= -73 ? COLOR_TX : dbm >= -93 ? COLOR_WARN : COLOR_RX;
+	if (split) {
+		v->bottom_split = (uint8_t)at;
+		v->bottom_color2 = color2;
+	}
+}
+
+static void bottom_signal(UiMain_t *v, int dbm)
+{
+	char t[16];
+
+	bottom_right(v, t, UI_FormatSignal(t, dbm), true, false, true,
+	             dbm >= -73 ? COLOR_TX : dbm >= -93 ? COLOR_WARN : COLOR_RX);
 }
 
 /* DTMF heard: shown on the bottom line for the stock hang time (setting 0x39: min(n, 7) + 3 s), up to 16 characters
@@ -1308,27 +1320,10 @@ static void main_view(UiMain_t *v)
 		 * above has no number */
 		int nf = v->side[v->active].noise;
 		if (nf) {
-			unsigned len = 0, m = (unsigned)(nf < 0 ? -nf : nf), w;
-			char t[9], *q = t;
-			while (v->bottom[len])
-				len++;
-			*q++ = '-';
-			if (m >= 100u)
-				*q++ = (char)('0' + m / 100u % 10u);
-			*q++ = (char)('0' + m / 10u % 10u);
-			*q++ = (char)('0' + m % 10u);
-			w = (unsigned)(q - t);
-			if (len + 2u + w + 3u <= 21u) {
-				*q++ = 'D'; *q++ = 'B'; *q++ = 'M';
-				w += 3u;
-			}
-			*q = 0;
-			if (len + 2u + w <= 21u) {
-				p = v->bottom + len;
-				while ((unsigned)(p - v->bottom) < 21u - w)
-					*p++ = ' ';
-				copy_text(p, t, sizeof t);
-			}
+			char t[12], *q = t;
+			if (nf < 0)
+				*q++ = '-';
+			bottom_right(v, t, put_num(q, (unsigned)(nf < 0 ? -nf : nf)), true, false, false, 0);
 		}
 	} else
 		v->bottom[0] = 0;               /* only DTMF and notifications here (Sean, 2026-11-24): no hints */
@@ -1336,25 +1331,11 @@ static void main_view(UiMain_t *v)
 	/* broadcast FM playing: the FM receiver's level at the right, as it gives it ("FM -40"; main_view) */
 	if (v->side[tuned].fm_on && !v->bottom_split) {
 		int fm_raw = s_fm_raw;
-		char t[10], *q = t;
-		unsigned len = 0, m = (unsigned)(fm_raw < 0 ? -fm_raw : fm_raw), w;
-		while (v->bottom[len])
-			len++;
+		char t[13], *q = t;
 		*q++ = 'F'; *q++ = 'M'; *q++ = ' ';
 		if (fm_raw < 0)
 			*q++ = '-';
-		q = put_num(q, m);
-		*q = 0;
-		w = (unsigned)(q - t);
-		if (len + 2u + w <= 21u || !len) {
-			char *p = v->bottom + len;
-			unsigned at = 21u - w;
-			while ((unsigned)(p - v->bottom) < at)
-				*p++ = ' ';
-			copy_text(p, t, sizeof t);
-			v->bottom_split = (uint8_t)at;
-			v->bottom_color2 = COLOR_INFO;
-		}
+		bottom_right(v, t, put_num(q, (unsigned)(fm_raw < 0 ? -fm_raw : fm_raw)), false, true, true, COLOR_INFO);
 	}
 
 }

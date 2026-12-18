@@ -148,14 +148,12 @@ static void draw_battery(const UiMain_t *v)
 /* The top bar's indicators, packed to the right before the battery (x 101 on, with room for "100%"), in this order
  * from the right: lock, warning, lamp, scan, DW, F. x[i] is each one's place, 0 when it is off; returns where the
  * leftmost starts, the end of the room for the radio's name at the left. */
-enum { ST_LOCK, ST_WARN, ST_LAMP, ST_SCAN, ST_DW, ST_F, ST_COUNT };
+enum { ST_LOCK, ST_WARN, ST_LAMP, ST_DW, ST_F, ST_COUNT };   /* the scan: a SCAN tag on the side's header (2026-12-18) */
 
 static uint8_t status_slots(const UiMain_t *v, uint8_t x[ST_COUNT])
 {
-	/* the scan: a SCAN tag on the scanning side's header now (2026-12-18), not an icon here */
-	const bool on[ST_COUNT] = { v->locked, v->warning, v->lamp, false, v->dual_watch, v->fkey != UI_F_NONE };
-	const uint8_t w[ST_COUNT] = { ICON_STATUS_LOCK.w, ICON_STATUS_WARNING.w, ICON_STATUS_LAMP.w, ICON_STATUS_SCAN.w,
-	                              15, 9 };
+	const bool on[ST_COUNT] = { v->locked, v->warning, v->lamp, v->dual_watch, v->fkey != UI_F_NONE };
+	const uint8_t w[ST_COUNT] = { ICON_STATUS_LOCK.w, ICON_STATUS_WARNING.w, ICON_STATUS_LAMP.w, 15, 9 };
 	uint8_t r = 101;
 
 	for (unsigned i = 0; i < ST_COUNT; i++) {
@@ -174,9 +172,6 @@ static void status_item(const UiMain_t *v, unsigned i, uint8_t x, uint16_t bg)
 	case ST_LOCK: UI_DrawIcon(&ICON_STATUS_LOCK, x, 1, COLOR_WARN, bg); break;
 	case ST_WARN: UI_DrawIcon(&ICON_STATUS_WARNING, x, 1, COLOR_TX, bg); break;
 	case ST_LAMP: UI_DrawIcon(&ICON_STATUS_LAMP, x, 1, v->strobe ? COLOR_TX : COLOR_WARN, bg); break;
-	case ST_SCAN:                        /* lavender while it scans, green once stopped on a signal */
-		UI_DrawIcon(&ICON_STATUS_SCAN, x, 1, v->scan_hold ? COLOR_RX : COLOR_SCAN, bg);
-		break;
 	case ST_DW: pill_on(x, 1, "DW", COLOR_INFO, bg); break;
 	default: UI_DrawFKeyAt(x, v->fkey); break;
 	}
@@ -218,8 +213,6 @@ static void draw_status(const UiMain_t *v, bool full)
 			if (x[i])
 				status_item(v, i, x[i], bg);
 	} else {                             /* nothing moved: only an indicator whose look changed */
-		if (x[ST_SCAN] && v->scan_hold != o->scan_hold)
-			status_item(v, ST_SCAN, x[ST_SCAN], bg);
 		if (x[ST_LAMP] && v->strobe != o->strobe)
 			status_item(v, ST_LAMP, x[ST_LAMP], bg);
 		if (x[ST_F] && v->fkey != o->fkey)
