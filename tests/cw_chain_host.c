@@ -105,6 +105,7 @@ void BK4819_CssOff(void) { css_mode = 0; regs[0x51] = 0; }
 /* the sub-audio scan's result (RADIO_ToneSeen): a CTCSS in 0.1 Hz, else none */
 static uint32_t css_scan_tenths;
 BK4819_Tone_t BK4819_CssScanRead(uint32_t *v) { *v = css_scan_tenths; return css_scan_tenths ? BK4819_TONE_CTCSS : BK4819_TONE_OFF; }
+void BK4819_CssScanStart(void) {}
 void BK4819_RxBand(uint32_t f) { (void)f; }
 static int dtmf_on, dtmf_code = -1;
 void BK4819_DtmfRxOn(void) { dtmf_on = 1; }
