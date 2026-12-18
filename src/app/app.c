@@ -218,11 +218,13 @@ static bool ptt_id_start(uint8_t bit)
  * tick and starts the tail tone itself when it ends; the transmission lasts the roger's time longer. */
 static void tx_release(void)
 {
-	bool roger = gStock.raw[SET_ROGER] && RADIO_Roger(gStock.raw[SET_STE] != 0);
+	/* ROGER: 0 off, 1 stock's, 2 and 3 the chirps (personal build: 2 and 3 are ours, stock has on and off only) */
+	uint8_t style = (uint8_t)(gStock.raw[SET_ROGER] - 1u);
+	bool roger = gStock.raw[SET_ROGER] && RADIO_RogerAs(style, gStock.raw[SET_STE] != 0);
 
 	if (!roger && gStock.raw[SET_STE])
 		RADIO_TxTail();
-	s_tail_ms = (uint16_t)(RADIO_TX_TAIL_MS + (roger ? 2u * RADIO_ROGER_NOTE_MS : 0u));
+	s_tail_ms = (uint16_t)(RADIO_TX_TAIL_MS + (roger ? RADIO_RogerMs(style) : 0u));
 }
 
 static void ptt_id_tick(void)
@@ -1404,6 +1406,7 @@ typedef struct {
 static void mode_save(void);
 static unsigned watch_mode(void);
 static const char *const L_ONOFF[] = { "OFF", "ON" };
+static const char *const L_ROGER[] = { "OFF", "STOCK", "CHIRP 1", "CHIRP 2" };
 /* WATCH MODE: the stock setting says whether both sides are watched; without it one side is shown, s_one SINGLE VFO,
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
@@ -1467,7 +1470,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("BEEP",       RAW(SET_BEEP),      2, L_ONOFF),
 	NUMBER("TX TIMEOUT",  RAW(SET_TOT),     13,  15,   0, "S",  SET_NUMBER_OFF),
 	CHOICES("BUSY LOCK",  RAW(SET_BCL),       2, L_ONOFF),
-	CHOICES("ROGER",      RAW(SET_ROGER),     2, L_ONOFF),
+	CHOICES("ROGER",      RAW(SET_ROGER),     4, L_ROGER),
 	CHOICES("TAIL ELIM",  RAW(SET_STE),       2, L_ONOFF),
 	NUMBER("RPT TAIL",    RAW(SET_RPT_CLEAR), 11, 100, 0, "MS", SET_NUMBER),
 	CHOICES("PTT ID",     RAW(SET_PTT_ID),    4, L_PTTID),

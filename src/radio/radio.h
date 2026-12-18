@@ -154,6 +154,13 @@ bool         RADIO_TxToneOn(void);
  * RADIO_TxToneOff, RADIO_TxTone and RADIO_EndTx cut it short. */
 #define RADIO_ROGER_NOTE_MS 100u
 bool         RADIO_Roger(bool tail_after);
+/* the same with another sound (personal build, 2026-12-18): RADIO_ROGER_STOCK as RADIO_Roger; CHIRP1 three 30 ms
+ * bursts of 1760 Hz 30 ms apart (repeater-builder's list of courtesy tones, its "Nextel beep"); CHIRP2 five 40 ms
+ * notes, 911 and 1800 Hz in turn (another description of the Nextel chirp). Neither is from Motorola: to be tried on
+ * the air. RADIO_RogerMs: how long a sound lasts */
+enum { RADIO_ROGER_STOCK, RADIO_ROGER_CHIRP1, RADIO_ROGER_CHIRP2, RADIO_ROGER_STYLES };
+bool         RADIO_RogerAs(uint8_t style, bool tail_after);
+uint16_t     RADIO_RogerMs(uint8_t style);
 bool         RADIO_RogerBusy(void);
 /* When set, it plays a sent tone locally (1 or 2 pitches; both 0 = silence, ms 0 = off) and returns true (the MCU's
  * DAC, app.c); otherwise the BK4819's monitor does. */

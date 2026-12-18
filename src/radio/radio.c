@@ -1510,7 +1510,7 @@ static const uint16_t DTMF_HZ[16][2] = {
 static const uint16_t SINGLE_HZ[4] = { 1000, 1450, 1750, 2100 };
 /* s_txmon: heard locally; s_txbk: through the BK4819's own monitor (no DAC, or APRS), else through the MCU's DAC */
 static bool s_txtone, s_txmon, s_txdual, s_txbk;
-static uint8_t  s_roger;                 /* the roger's note now, 1 or 2; 0 = none */
+static uint8_t  s_roger;                 /* the roger's note now, from 1; 0 = none */
 static uint16_t s_roger_ms;
 static bool     s_roger_tail;            /* the squelch tail tone when it ends */
 
@@ -1651,18 +1651,42 @@ bool RADIO_TxToneOn(void) { return s_txtone; }
 
 /* Roger beep: stock's two pitches, 1000 Hz then 850 Hz, each RADIO_ROGER_NOTE_MS (stock: 40 ms, which was too short
  * to be heard on the air once the transmitter had settled). Played by RADIO_Tick, so nothing blocks. */
-static const uint16_t ROGER_HZ[2] = { 1000, 850 };
+typedef struct { uint16_t hz, ms; } RogerNote_t;   /* hz 0: a gap, the generator left on and silent */
+static const RogerNote_t ROGER_STOCK[] = { { 1000, RADIO_ROGER_NOTE_MS }, { 850, RADIO_ROGER_NOTE_MS } };
+static const RogerNote_t ROGER_CHIRP1[] = { { 1760, 30 }, { 0, 30 }, { 1760, 30 }, { 0, 30 }, { 1760, 30 } };
+static const RogerNote_t ROGER_CHIRP2[] = { { 911, 40 }, { 1800, 40 }, { 911, 40 }, { 1800, 40 }, { 911, 40 } };
+static const struct { const RogerNote_t *note; uint8_t n; } ROGERS[RADIO_ROGER_STYLES] = {
+	{ ROGER_STOCK, 2 }, { ROGER_CHIRP1, 5 }, { ROGER_CHIRP2, 5 },
+};
+static uint8_t s_roger_style;
 
-bool RADIO_Roger(bool tail_after)
+uint16_t RADIO_RogerMs(uint8_t style)
+{
+	uint16_t ms = 0;
+
+	if (style >= RADIO_ROGER_STYLES)
+		style = RADIO_ROGER_STOCK;
+	for (unsigned i = 0; i < ROGERS[style].n; i++)
+		ms = (uint16_t)(ms + ROGERS[style].note[i].ms);
+	return ms;
+}
+
+bool RADIO_RogerAs(uint8_t style, bool tail_after)
 {
 	if (s_state != RADIO_TX || s_cw_tx.active)
 		return false;
-	tx_tone_begin(false, ROGER_HZ[0], 0, BK4819_ToneWord(ROGER_HZ[0]), 0, true, true);
+	if (style >= RADIO_ROGER_STYLES)
+		style = RADIO_ROGER_STOCK;
+	uint16_t hz = ROGERS[style].note[0].hz;
+	tx_tone_begin(false, hz, 0, BK4819_ToneWord(hz), 0, true, true);
+	s_roger_style = style;
 	s_roger = 1;
-	s_roger_ms = RADIO_ROGER_NOTE_MS;
+	s_roger_ms = ROGERS[style].note[0].ms;
 	s_roger_tail = tail_after;
 	return true;
 }
+
+bool RADIO_Roger(bool tail_after) { return RADIO_RogerAs(RADIO_ROGER_STOCK, tail_after); }
 
 bool RADIO_RogerBusy(void) { return s_roger != 0; }
 
@@ -1670,12 +1694,12 @@ static void roger_tick(void)
 {
 	if (!s_roger || (s_roger_ms = s_roger_ms > 10u ? (uint16_t)(s_roger_ms - 10u) : 0) != 0)
 		return;
-	if (s_roger < 2u) {
-		s_roger++;
-		s_roger_ms = RADIO_ROGER_NOTE_MS;
-		BK4819_TxTonePair(BK4819_ToneWord(ROGER_HZ[1]), 0);
+	if (s_roger < ROGERS[s_roger_style].n) {
+		const RogerNote_t *n = &ROGERS[s_roger_style].note[s_roger++];
+		s_roger_ms = n->ms;
+		BK4819_TxTonePair(n->hz ? BK4819_ToneWord(n->hz) : 0u, 0);
 		if (!s_txbk && gRadioToneHook)
-			(void)gRadioToneHook(ROGER_HZ[1], 0, TX_LOCAL_MS);
+			(void)gRadioToneHook(n->hz, 0, TX_LOCAL_MS);
 		return;
 	}
 	RADIO_TxToneOff();                   /* s_roger = 0 */
