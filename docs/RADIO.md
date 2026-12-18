@@ -21,7 +21,7 @@ was a reference for the BK4819's registers, no code was copied. What has been tr
 | Battery | `src/driver/adc.c`, `src/app/battery.c` | PB3 (ADC channel 6) about once a second, volts bottom right as the stock voltage screen shows them; red and blinking below the second calibrated threshold, as stock blinks its icon |
 | Board I/O | `src/driver/io.c` | amp PB8, RX LED PB9, TX LED PR0, lamp PB6 |
 | BK4819 | `src/driver/bk4819.c` | audio mode, volume, filter, REG_33 GPIOs, squelch registers, interrupts, CTCSS and DCS, PA, TX on, beep |
-| Tones | `src/radio/tones.c` | CTCSS and DCS in the stock encoding and tables; the DCS word; tone squelch in `src/radio/radio.c`; MENU → TONE SCAN finds the tone a signal carries (kept in RX, TX or both by TSCAN SAVE, the stock setting) |
+| Tones | `src/radio/tones.c` | CTCSS and DCS in the stock encoding and tables; the DCS word; tone squelch in `src/radio/radio.c`; FREQ COPY's 0 (MENU → SCAN → FREQ COPY) finds the tone a signal on the VFO carries (kept in RX, TX or both by TSCAN SAVE, the stock setting) |
 | Calibration | `src/store/calib.c` | the radio's own PA bias and squelch thresholds from the external flash (`0xF000`) |
 | Stock settings | `src/store/settings.c` | the stock VFO A/B and settings logs (external flash `0x8010`, `0x9010`), read and written the stock way |
 | Channels | `src/store/channels.c` | the stock channel memory (external flash `0x0000`, 999 × 32 bytes): read, store, delete |

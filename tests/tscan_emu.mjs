@@ -1,4 +1,4 @@
-// TONE SCAN in the built image in the emulator: its own screen, waiting until there is a signal, the tone found shown
+// The tone on the VFO (was TONE SCAN; FREQ COPY then 0 since 2026-12-18) in the built image in the emulator: the COPY screen, waiting until there is a signal, the tone found shown
 // and kept only on MENU (by TSCAN SAVE), UP looking again, EXIT leaving with the tones as they were. The chip's scan
 // result comes from boot_chain.py's CSS line, read only while REG_51 = 0x0300 and the signal is there. The screens
 // are written to build/ui/tscan_*.hex.
@@ -64,12 +64,18 @@ const rx0 = await r.set('RX TONE', 5), tx0 = await r.set('TX TONE', 7);
 check(rx0 !== 'OFF' && tx0 !== 'OFF', `tones before: RX ${rx0}, TX ${tx0}`);
 check(await r.set('TSCAN SAVE', 0) === 'RX+TX', 'TSCAN SAVE: RX+TX');
 
-// F then *: its own screen, waiting while there is no signal (a tone set at the emulated chip is not read without one)
-r.line('CSS C 1000');
+// F then * does nothing now
 await r.key('#'); await r.key('*');
+check(await r.screen() === 'MAIN', 'F then *: nothing (TONE SCAN is FREQ COPY\'s 0 now)');
+
+// F then 4, then 0: the tone on the VFO, waiting while there is no signal (a tone set at the emulated chip is not
+// read without one)
+const open = async () => { await r.key('#'); await r.key('4'); await r.wait(300); await r.key('0'); };
+r.line('CSS C 1000');
+await open();
 await r.wait(1500);
 let s = await r.shot('wait');
-check(await r.screen() === 'TSCAN', 'F then *: the TONE SCAN screen');
+check(await r.screen() === 'TSCAN', 'F then 4, then 0: the tone on the VFO');
 const green0 = count(s, RX, STEP_Y, STEP_Y + 9);
 check(count(s, DIM, STATE_Y, STATE_Y + 8) > 60 && green0 > 100 && green0 < 450, `no signal: WAITING FOR A SIGNAL, dim, only FREQ done (${green0})`);
 check(count(s, FAINT, TONE_Y, TONE_Y + 16) > 20 && count(s, WARN, TONE_Y, TONE_Y + 16) === 0, 'and no tone (--)');
@@ -92,7 +98,7 @@ check(await r.screen() === 'MAIN', 'EXIT: back to the main screen');
 check(await r.get('RX TONE') === rx0 && await r.get('TX TONE') === tx0, `EXIT: tones as they were (RX ${await r.get('RX TONE')}, TX ${await r.get('TX TONE')})`);
 
 // again, MENU saves to both (RX+TX)
-await r.key('#'); await r.key('*');
+await open();
 r.line('RX 1');
 await r.wait(2000);
 await r.key('MENU');
@@ -104,7 +110,7 @@ await r.wait(1000);
 // UP looks again: the tone found goes, waiting while the signal is away; RX only by TSCAN SAVE; DCS
 check(await r.set('TSCAN SAVE', 1) === 'RX', 'TSCAN SAVE: RX');
 r.line('CSS D 763813');
-await r.key('#'); await r.key('*');
+await open();
 r.line('RX 1');
 await r.wait(2000);
 r.line('RX 0');
@@ -121,10 +127,15 @@ r.line('RX 0');
 r.line('CSS 0');
 await r.wait(500);
 
-// MENU with nothing found does nothing; PTT is not tried here
-await r.key('#'); await r.key('*');
+// MENU with nothing found does nothing; 0 goes back to FREQ COPY's seeking (1 FREQ not done: no green); PTT is not
+// tried here
+await open();
 await r.key('MENU');
-check(await r.screen() === 'TSCAN', 'MENU with nothing found: still TONE SCAN');
+check(await r.screen() === 'TSCAN', 'MENU with nothing found: still the tone on the VFO');
+await r.key('0');
+await r.wait(500);
+s = await r.shot('back_seek');
+check(await r.screen() === 'TSCAN' && count(s, RX, STEP_Y, STEP_Y + 9) < 50, '0: back to a radio up close (SEEKING)');
 await r.key('EXIT');
 check(await r.get('RX TONE') === 'D023N', 'EXIT after nothing found: the receive tone as it was');
 

@@ -54,7 +54,7 @@ this radio (reason given). ROADMAP rows in brackets.
 | 2.7 | Scan resume modes (`SetScn`, `ScnRev`) | have | TIME, CARRIER, SEARCH (stock setting) |
 | 2.8 | Scan state restored at start-up | todo | |
 | 2.9 | EXIT stops a scan and goes back to where it started; MENU keeps the last find | have | any key but EXIT and UP/DOWN keeps the find; PC-tested only |
-| 2.10 | CTCSS/DCS scan from the tone menu item | have | MENU → TONE SCAN |
+| 2.10 | CTCSS/DCS scan from the tone menu item | have | MENU → SCAN → FREQ COPY, then 0 (the tone on the VFO) |
 | 2.11 | Scan-list toggle and assign shortcuts (long `*`, long `5`) | todo | |
 
 ## Spectrum analyser (fagci)

@@ -497,6 +497,8 @@ static uint16_t s_tscan_shown;
  * time and moving parts; FREQ COPY's save: 1 picking, 2 asking, where (-1 the VFO), what is typed, its name */
 static bool     s_copy_full, s_cp_saved, s_cp_ok, s_cp_used;
 static uint8_t  s_cp_ms, s_cp_anim, s_cp_ed, s_cp_digits;
+static uint8_t  s_cp_sweep, s_cp_sweep_ms;   /* SEEKING's bar: a segment each CP_SWEEP_MS (Knight Rider), 2026-12-18 */
+#define CP_SWEEP_MS 20u
 static int16_t  s_cp_ch;
 static uint16_t s_cp_typed;
 static char     s_cp_name[11];
@@ -509,7 +511,7 @@ static void     sleep_wake(void);
 static void     light_wake(void);
 static void     app_close(AppsResult_t r);
 static const AppDef_t *s_news;           /* who has a message not seen yet: the top bar's envelope */
-static void     tscan_start(void);
+static void     copy_mode(bool full);
 static void     tscan_stop_as(bool keep);
 static void     copy_start(bool full);
 static void side_switch(void);
@@ -1544,7 +1546,7 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 #define BT_ROW (MON_ENABLE && BT_LE_ENABLE)  /* BLUETOOTH ON/OFF, before the Bluetooth apps */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
                                   M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
-static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_TSCAN, M_FCOPY, M_TSCANSAVE, M_ZONE, SI(34),
+static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_FCOPY, M_TSCANSAVE, M_ZONE, SI(34),
                                     M_PRIO, SI(35), SI(37) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
 static const uint8_t SEC_SYS[] = { SI(31), M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT, SI(28),
@@ -2648,14 +2650,15 @@ static void entry_finish(void)
 }
 
 /* ------------------------------------------------------------------------------------------- COPY
- * FREQ COPY and TONE SCAN on one screen (SCREEN_TSCAN, ui/screen_copy.c), 2026-12-18.
+ * FREQ COPY (F then 4, MENU -> SCAN -> FREQ COPY), one screen (SCREEN_TSCAN, ui/screen_copy.c) in two modes, 2026-12-18.
+ * 0 goes from one to the other (from the first only while it seeks); TONE SCAN's own menu row and F then * went.
  *
- * TONE SCAN (F then *, MENU -> SCAN -> TONE SCAN): as stock's SCAN QT. The radio core waits for a signal on the VFO,
- * restarts the chip's sub-audio scan on it and reads it while it lasts (RADIO_Tscan*). The tone found waits there:
+ * The tone on the VFO (s_copy_full false; was TONE SCAN): as stock's SCAN QT. The radio core waits for a signal on the
+ * VFO, restarts the chip's sub-audio scan on it and reads it while it lasts (RADIO_Tscan*). The tone found waits there:
  * MENU puts it in the receive tone, the transmit tone or both by stock setting 0x2B (0 both, 1 receive, 2 transmit)
  * and goes to the main screen; UP, DOWN or * look again; EXIT leaves with the tones as they were.
  *
- * FREQ COPY (F then 4, MENU -> SCAN -> FREQ COPY): as stock's SEARCH (radio/fcopy.c): a radio keyed up close, its
+ * A radio up close (s_copy_full): as stock's SEARCH (radio/fcopy.c): a radio keyed up close, its
  * frequency from the frequency counter, then its tone, then listening there. # or A/B steps the band (UHF, VHF, 350;
  * the VFO's first); UP, DOWN or * copy again; MENU picks where to save: the VFO, or a channel (UP/DOWN or three digits;
  * in channel mode the first empty one first), a channel in use asked first. */
@@ -2666,6 +2669,15 @@ static void copy_start(bool full)
 	if (s_tscan)
 		tscan_stop_as(false);
 	s_tscan_from = (uint8_t)(s_screen == SCREEN_MENU ? SCREEN_MENU : SCREEN_MAIN);
+	copy_mode(full);
+	s_tscan = true;
+	s_entry_len = 0;
+	go(SCREEN_TSCAN);
+}
+
+/* the mode's engine started, the VFO as it is */
+static void copy_mode(bool full)
+{
 	s_copy_full = full;
 	s_cp_ed = s_cp_saved = s_cp_digits = 0;
 	if (full)
@@ -2677,12 +2689,22 @@ static void copy_start(bool full)
 		RADIO_Apply();
 		RADIO_TscanBegin();
 	}
-	s_tscan = true;
-	s_entry_len = 0;
-	go(SCREEN_TSCAN);
 }
 
-static void tscan_start(void) { copy_start(false); }
+/* 0: the other mode, on the same screen (EXIT still goes back to where FREQ COPY was opened) */
+static void copy_switch(void)
+{
+	if (s_copy_full)
+		FCOPY_End();                     /* the VFO back, as saved */
+	else {
+		RADIO_TscanEnd();
+		gVfo.rx_tone = s_tscan_rx0;
+		gVfo.tx_tone = s_tscan_tx0;
+		RADIO_Apply();
+	}
+	copy_mode(!s_copy_full);
+	RADIO_Beep(800, 40);
+}
 
 /* keep (TONE SCAN): the tone found goes in by TSCAN SAVE; else the tones as they were */
 static void tscan_stop_as(bool keep)
@@ -2811,6 +2833,8 @@ static void key_fcopy(KEY_Code_t k)
 		}
 	} else if (s_cp_ed)
 		;                                /* the rest wait for the pick to end */
+	else if (k == KEY_0 && FCOPY_State() == FCOPY_SEEK && !s_cp_saved)
+		copy_switch();                   /* nothing up close: the tone on the VFO instead */
 	else if (k == KEY_HASH || k == KEY_ACT_AB) {
 		s_cp_saved = false;
 		FCOPY_SetBand((uint8_t)(FCOPY_Band() + 1u));
@@ -2833,6 +2857,8 @@ static void key_tscan(KEY_Code_t k)
 			RADIO_Beep(400, 80);         /* nothing found yet */
 	} else if (k == KEY_ACT_UP || k == KEY_ACT_DOWN || k == KEY_STAR)
 		RADIO_TscanBegin();              /* look again */
+	else if (k == KEY_0)
+		copy_switch();                   /* back to a radio up close */
 	else if (k == KEY_ACT_EXIT)
 		tscan_stop();
 }
@@ -2891,6 +2917,10 @@ static void draw_tscan(bool full)
 		s_cp_ms = 0;
 		s_cp_anim++;
 	}
+	if ((s_cp_sweep_ms += APP_TICK_MS) >= CP_SWEEP_MS) {
+		s_cp_sweep_ms = 0;
+		s_cp_sweep = (uint8_t)((s_cp_sweep + 1u) % (2u * (UI_COPY_SEGS - 2u)));
+	}
 	for (unsigned i = 0; i < 3; i++)
 		v.step[i] = STEPS[i];
 	v.sweep = -1;
@@ -2898,7 +2928,7 @@ static void draw_tscan(bool full)
 	if (!s_copy_full) {
 		RadioTscan_t st = RADIO_TscanState();
 		uint16_t t = RADIO_TscanTone();
-		v.title = "TONE SCAN";
+		v.title = "FREQ COPY";
 		v.right = L_TSAVE[tsave_index()];
 		v.step_st[0] = COPY_DONE;
 		v.step_st[1] = st == RADIO_TSCAN_FOUND ? COPY_DONE : COPY_NOW;
@@ -2928,7 +2958,7 @@ static void draw_tscan(bool full)
 		} else {
 			v.status = st == RADIO_TSCAN_LISTEN ? "LISTENING" : "WAITING FOR A SIGNAL";
 			v.status_color = st == RADIO_TSCAN_LISTEN ? COLOR_WARN : COLOR_DIM;
-			v.k1 = "*", v.l1 = "AGAIN", v.k2 = "EXIT", v.l2 = "BACK";
+			v.k1 = "0", v.l1 = "UP CLOSE", v.k2 = "EXIT", v.l2 = "BACK";
 		}
 		UI_CopyDraw(&v, full);
 		return;
@@ -2944,7 +2974,7 @@ static void draw_tscan(bool full)
 		v.step_st[2] = s_cp_ed ? COPY_NOW : s_cp_saved && s_cp_ok ? COPY_DONE : COPY_WAIT;
 		v.freq = f ? UI_FormatFreq(fb, f) : 0;
 		v.band = FCOPY_BandName(FCOPY_Band());
-		v.sweep = st == FCOPY_SEEK ? (int8_t)(s_cp_anim % 72u) : -1;
+		v.sweep = st == FCOPY_SEEK ? (int8_t)s_cp_sweep : -1;
 		v.lit = st == FCOPY_SEEK ? 0 : cp_lit(FCOPY_Rssi());
 		if (s_cp_ed) {                   /* SAVE TO */
 			v.label = "SAVE TO";
@@ -3024,7 +3054,7 @@ static void draw_tscan(bool full)
 			v.k1 = "*", v.l1 = "AGAIN", v.k2 = "EXIT", v.l2 = "DONE";
 		} else if (st == FCOPY_SEEK) {
 			v.status = "KEY A RADIO UP CLOSE", v.status_color = COLOR_TEXT;
-			v.k1 = "#", v.l1 = "BAND", v.k2 = "EXIT", v.l2 = "BACK";
+			v.k1 = "#", v.l1 = "BAND", v.k2 = "0", v.l2 = "ON VFO";
 		} else {
 			if (st == FCOPY_TONE)
 				v.status = FCOPY_Rssi() >= 120u ? "HOLD IT KEYED" : "KEY IT AGAIN", v.status_color = COLOR_WARN;
@@ -3425,9 +3455,7 @@ static bool key_fn(KEY_Code_t k, bool held)
 		if (held)
 			key_action(KA_SCAN);
 		return held;
-	case KEY_STAR:                       /* F then *: the tone scan (K5: CTCSS / DCS scan); held is the key lock */
-		if (!s_mr)
-			tscan_start();
+	case KEY_STAR:                       /* F then *: nothing now (was TONE SCAN: FREQ COPY's 0); held is the key lock */
 		return true;
 	case KEY_ACT_AB: case KEY_ACT_VM: case KEY_ACT_MENU:
 		if (held) {                      /* BUTTON MAP */
@@ -4325,8 +4353,8 @@ static void menu_enter(void)
 		scan_start(+1);
 		go(SCREEN_MAIN);
 		return;
-	case M_TSCAN:
-		tscan_start();                   /* its own screen; EXIT comes back here */
+	case M_TSCAN:                        /* not in the menu now (FREQ COPY's 0); the id stays for the link */
+		copy_start(false);
 		return;
 	case M_FCOPY:
 		copy_start(true);
@@ -4780,7 +4808,6 @@ static const char HELP_MAIN[] =
 	"9  MONITOR\n"
 	"0  FM RADIO\n"
 	"#  SCAN\n"
-	"F *  TONE SCAN\n"
 	"F UP/DN  SQUELCH\n"
 	"SHORT PRESS:\n"
 	"#  F\n"
@@ -4795,20 +4822,21 @@ static const char HELP_MAIN[] =
 	"HOLD *  KEY LOCK";
 
 static const char HELP_TSCAN[] =
-	"WAITS FOR A SIGNAL,\n"
-	"THEN READS ITS TONE\n"
+	"THE TONE ON THE VFO:\n"
+	"WAITS FOR A SIGNAL\n"
 	"MENU  SAVE THE TONE\n"
 	"  (TSCAN SAVE: RX/TX)\n"
 	"UP/DN  LOOK AGAIN\n"
+	"0  A RADIO UP CLOSE\n"
 	"EXIT  BACK, TONES\n"
 	"  AS THEY WERE\n"
-	"LAMP  LIGHT\n"
 	"HOLD LAMP  THIS PAGE";
 
 static const char HELP_FCOPY[] =
 	"KEY A RADIO UP CLOSE:\n"
 	"ITS FREQUENCY, TONE\n"
 	"#  BAND UHF VHF 350\n"
+	"0  THE TONE ON THE VFO\n"
 	"MENU  SAVE: VFO OR CH\n"
 	"  UP/DN 0-9  CHANNEL\n"
 	"* UP/DN  COPY AGAIN\n"
@@ -4871,7 +4899,7 @@ static void draw_help(void)
 		title = "MENU";
 	} else if (s_help_from == SCREEN_TSCAN) {
 		lines = s_copy_full ? HELP_FCOPY : HELP_TSCAN;
-		title = s_copy_full ? "FREQ COPY" : "TONE SCAN";
+		title = "FREQ COPY";
 	} else if (s_help_from == SCREEN_APP && s_app) {
 		title = s_app->name;
 		lines = s_app->help;
