@@ -840,7 +840,7 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SCOPE SHOWS WAVE (MENU -> DISPLAY/SOUND): while a station is heard the voice goes by from right to left (REG_6F), flat in its pauses
 - [ ] SCOPE SHOWS BARS: the same level as bars that jump in place, tallest in the middle, falling back in the pauses
 - [ ] WAVE while sending: the bars follow your voice (the microphone's level, REG_64)
-- [ ] SCOPE SHOWS SPECTRUM: about a second after the channel goes quiet, bars build up over about a second; a known nearby station stands up in yellow, the frequency's own column in blue; the span is at the right ("525K" at 12.5K)
+- [ ] SCOPE VIEW's spectrum (whatever SCOPE SHOWS says): about a second after the channel goes quiet, bars build up over about a second; a known nearby station stands up in yellow, the frequency's own column in blue; the span is at the right ("525K" at 12.5K)
 - [ ] SPECTRUM: a sweep about every half second; the height follows the strongest lately (a weak station nearby stands up, the noise stays low); a station that stands out shows as "PK 146.57000 S7" in yellow in the STEP row's place, STEP back when it goes
 - [ ] SPECTRUM and the scan map: the floor row stays put (it bobbed a pixel as the quietest column changed); it moves only when the noise moves 2 dB (spectrum) or 3 dB (map)
 - [ ] SPECTRUM: your own frequency (the middle) is a dotted blue line up to the top, its level solid
@@ -849,7 +849,7 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
 - [ ] SCOPE VIEW: the RX row (frequency and tone) over the STEP row ("OFS -0.600" at its right on a repeater) as SINGLE VFO has them, no WAVE/BARS/SCAN/span text, the panel under them lower than before
 - [ ] SCOPE VIEW while scanning (VFO and channels): the panel shows the levels the scan read across the scan, where it is at the right edge as a wider yellow bar dotted up to the top, what it read before trailing off to the left; on a stop WAVE and BARS show the voice; the scan is no slower than in SINGLE VFO
-- [ ] SCOPE SHOWS AUTO: the spectrum while quiet, the wave while heard or sending and 0.5 s after (the spectrum back with its last picture)
+- [ ] SCOPE VIEW is always automatic: the spectrum while quiet, the WAVE or BARS (SCOPE SHOWS, only these two now) while heard or sending and 0.5 s after (the spectrum back with its last picture); a radio saved with BARS keeps BARS, any other old choice becomes WAVE
 
 ## 8.33 kHz airband step
 

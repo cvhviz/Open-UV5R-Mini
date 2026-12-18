@@ -1,6 +1,7 @@
-// WATCH MODE SCOPE VIEW in the built image in the emulator: one side with a panel under its tags. SPECTRUM: a signal
-// 4 steps above the frequency stands up in its column (the middle one is the frequency's own), and a signal on the
-// frequency itself still opens the squelch at once (the sweep stops for it). AUTO: the wave while it is heard.
+// WATCH MODE SCOPE VIEW in the built image in the emulator: one side with a panel under its tags. Nothing heard: the
+// spectrum, where a signal 4 steps above the frequency stands up in its column (the middle one is the frequency's
+// own), and a signal on the frequency itself still opens the squelch at once (the sweep stops for it). Heard: what
+// SCOPE SHOWS picks (WAVE here), then the spectrum again.
 //   make ufw ...; node tests/scope_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -61,7 +62,7 @@ for (const c of '146520') await r.key(c);
 await r.wait(1700);
 check(await r.freq() === 146.52, 'A on 146.520: ' + await r.freq());
 check(await r.set('WATCH MODE', 1) === 'SCOPE VIEW', 'WATCH MODE: SCOPE VIEW');
-check(await r.set('SCOPE SHOWS', 1) === 'SPECTRUM', 'SCOPE SHOWS: SPECTRUM');
+check(await r.set('SCOPE SHOWS', 0) === 'WAVE', 'SCOPE SHOWS: WAVE (the spectrum while nothing is heard)');
 await r.key('EXIT'); await r.key('EXIT');
 
 r.signal(14657000);                                // 146.570: 4 steps of 12.5 kHz above
@@ -91,21 +92,17 @@ check(count(s, RX, 24, 56) > 100, 'a signal on 146.520 opens it within 0.5 s (th
 r.signal(0);
 await r.wait(1500);
 
-check(await r.set('SCOPE SHOWS', 2) === 'AUTO', 'SCOPE SHOWS: AUTO');
-await r.key('EXIT'); await r.key('EXIT');
 r.signal(14652000);
 await r.wait(800);
 s = await r.shot('auto_rx');
-check(lit(s, MID) > 30 && lit(s, FLOOR) === 0, 'AUTO, heard: the wave (its middle line, nothing on the bottom row)');
+check(lit(s, MID) > 30 && lit(s, FLOOR) === 0, 'heard: the wave (its middle line, nothing on the bottom row)');
 r.signal(0);
 await r.wait(1000);
 s = await r.shot('auto_idle');
-check(lit(s, FLOOR) > 30 && lit(s, MID) < 5 && count(s, TEXT, 24, 56) > 100, 'AUTO, 1 s after: the spectrum again (its bottom row)');
+check(lit(s, FLOOR) > 30 && lit(s, MID) < 5 && count(s, TEXT, 24, 56) > 100, '1 s after: the spectrum again (its bottom row)');
 
 check(count(s, TEXT, 80, 88) > 40, 'the RX row over the panel');
 r.signal(0);
-check(await r.set('SCOPE SHOWS', 1) === 'SPECTRUM', 'SCOPE SHOWS: SPECTRUM');
-await r.key('EXIT'); await r.key('EXIT');
 await r.key('#', 900);                             // scan
 await r.wait(3000);
 s = await r.shot('scan');

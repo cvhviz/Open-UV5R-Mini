@@ -273,12 +273,13 @@ static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UN
 static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
 static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25 bit 0) */
 /* WATCH MODE SCOPE VIEW (2026-12-17, in place of SINGLE WATCH): the active side as on SINGLE VFO, and under its tags a
- * panel (ui/screen_main.h) that SCOPE SHOWS: 0 WAVE, the voice's level going by (received or sent); 3 BARS, the same as
- * bars jumping in place; 1 SPECTRUM, the
- * band around the frequency while nothing is heard; 2 AUTO, the spectrum, and the wave while a signal is heard or
- * sent and SCOPE_WAVE_MS after. Kept in MODE_REC 25 bits 1-2. */
+ * panel (ui/screen_main.h): the band around the frequency (the spectrum) while nothing is heard, and while a signal is
+ * heard or sent and SCOPE_WAVE_MS after, what SCOPE SHOWS picks: 0 WAVE, the voice's level going by; 1 BARS, the same
+ * as bars jumping in place. Kept in MODE_REC 25 bits 1-2 as 0 (WAVE) or 3 (BARS), the values of the list it had
+ * before: WAVE, SPECTRUM, AUTO, BARS (the user, 2026-12-17: AUTO always, the setting only for what it switches to). */
 static uint8_t  s_scope_kind;
-enum { SCOPE_WAVE, SCOPE_SPEC, SCOPE_AUTO, SCOPE_BARS };
+enum { SCOPE_WAVE, SCOPE_BARS };
+#define SCOPE_REC_BARS 3u                /* BARS as MODE_REC keeps it */
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
 static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
 static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
@@ -321,12 +322,12 @@ static uint16_t floor_follow(uint16_t cur, uint16_t now, uint16_t hyst)
 	return !cur || now >= cur + hyst || now + hyst <= cur ? now : cur;
 }
 static uint8_t  s_spec_mark = UI_SCOPE_N;
-static uint16_t s_wave_left;             /* AUTO: how long the wave is still shown after a signal */
+static uint16_t s_wave_left;             /* how long the wave (or BARS) is still shown after a signal */
 /* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17) */
 static bool scope_spec_on(void)
 {
 	return !gStock.raw[SET_DUAL_WATCH] && !s_one
-	       && (s_scope_kind == SCOPE_SPEC || (s_scope_kind == SCOPE_AUTO && !s_wave_left));
+	       && !s_wave_left;
 }
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
@@ -432,7 +433,7 @@ static void mode_load(void)
 		uint8_t v[2];
 		EXTFLASH_Read(MODE_REC + 25u, v, sizeof v);
 		s_one = v[1] == 'V' && (v[0] & 1u);
-		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) <= SCOPE_BARS ? v[0] >> 1 & 3u : SCOPE_WAVE;
+		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) == SCOPE_REC_BARS ? SCOPE_BARS : SCOPE_WAVE;
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -1123,7 +1124,7 @@ static void main_view(UiMain_t *v)
 	v->scope = UI_SCOPE_NONE;
 	if (v->single && !s_one) {
 		bool bars = s_scope_kind == SCOPE_BARS;
-		bool wave = bars || s_scope_kind == SCOPE_WAVE || (s_scope_kind == SCOPE_AUTO && s_wave_left);
+		bool wave = s_wave_left != 0;    /* heard or sent: WAVE or BARS; else the spectrum */
 		/* scanning: the scan map, but the wave of a station it stopped on */
 		bool map = SCAN_Active() && !(wave && RADIO_State() != RADIO_RX);
 		v->scope = map ? UI_SCOPE_MAP : wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
@@ -1390,7 +1391,7 @@ static const char *const L_ONOFF[] = { "OFF", "ON" };
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
 static const char *const L_WATCH[] = { "SINGLE VFO", "SCOPE VIEW", "DUAL WATCH" };
-static const char *const L_SCOPE[] = { "WAVE", "SPECTRUM", "AUTO", "BARS" };   /* SCOPE SHOWS (s_scope_kind) */
+static const char *const L_SCOPE[] = { "WAVE", "BARS" };   /* SCOPE SHOWS (s_scope_kind): what a signal shows */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
 /* stock's 0-4, then ours: 30 s to 5 min. CHIRP lists only stock's and shows a longer one as Always On (it writes the
@@ -1484,7 +1485,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("END BEEP",   &s_end_beep,        2, L_ONOFF),           /* row 36: a beep here when a signal heard ends */
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
-	CHOICES("SCOPE SHOWS", &s_scope_kind,     4, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
+	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1670,7 +1671,7 @@ static void mode_save(void)
 	for (unsigned i = 0; i < K_COUNT; i++)
 		r[17u + i] = s_key_sub[i];       /* which of the app's shortcuts */
 	r[17u + K_COUNT] = 'S';
-	r[25] = (uint8_t)(s_one | s_scope_kind << 1);
+	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1);
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
@@ -6176,7 +6177,7 @@ static void scope_tick(void)
 		return;
 	}
 	wave_tick();
-	spec_tick(s_scope_kind == SCOPE_SPEC || (s_scope_kind == SCOPE_AUTO && !s_wave_left));
+	spec_tick(!s_wave_left);
 }
 
 void APP_Tick(void)
