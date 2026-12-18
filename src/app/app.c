@@ -1426,15 +1426,16 @@ static const char *const L_MENU_EXIT[] = { "5S", "10S", "15S", "20S", "25S", "30
                                            "60S" };
 /* What a key of BUTTON MAP does (K5 features 1.13 monitor, 4.18 assignable keys): one of these, or KA_APP0 + an app's id.
  * Saved in 6 bits as the number + 1 (EXT_EQ), so new ones go in at the end, below KA_APP0, and app ids end at 39. The gaps
- * are SPECTRUM, SIG METER, FREQ COPY and WEATHER from before any app could be picked (start_from_stock). MONITOR on a key
+ * are SPECTRUM, SIG METER, FREQ COPY and WEATHER from before any app could be picked (start_from_stock). KA_FCOPY is
+ * the built-in FREQ COPY (2026-12-18: 14 stays the app's, as old settings have it). MONITOR on a key
  * that is held: open while it is; else on until pressed again. While transmitting, = held always sends 1750 Hz. */
 enum { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA_BW, KA_POWER, KA_LAMP, KA_DW, KA_LOCK, KA_SQL_UP = 12, KA_SQL_DOWN,
-       KA_REVERSE = 15, KA_TOVFO, KA_TEMP_SKIP = 18, KA_APP0 = 23, KA_MAX = 63 };
+       KA_REVERSE = 15, KA_TOVFO, KA_TEMP_SKIP = 18, KA_FCOPY, KA_APP0 = 23, KA_MAX = 63 };
 static const char *const L_KEYACT[] = { "NONE", "MONITOR", "SCAN", "A/B", "VFO/MR", "W/N", "POWER",
                                         "LAMP", "WATCH MODE", "KEY LOCK",
-                                        "SQUELCH +", "SQUELCH -", "REVERSE", "CH TO VFO", "TEMP SKIP" };
+                                        "SQUELCH +", "SQUELCH -", "REVERSE", "CH TO VFO", "TEMP SKIP", "FREQ COPY" };
 static const uint8_t KA_IDS[] = { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA_BW, KA_POWER, KA_LAMP, KA_DW, KA_LOCK,
-                                  KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO, KA_TEMP_SKIP };   /* as L_KEYACT */
+                                  KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO, KA_TEMP_SKIP, KA_FCOPY };   /* as L_KEYACT */
 #define KA_N ((int)sizeof KA_IDS)
 enum { K_EQ, K_EQ2, K_EQHOLD, K_LAMP, K_AB, K_VM, K_MENU, K_COUNT };
 static uint8_t s_key_act[K_COUNT] = { [K_EQHOLD] = KA_MONITOR, [K_LAMP] = KA_LAMP };
@@ -5649,6 +5650,9 @@ static void key_action(uint8_t a)
 	switch (a) {
 	case KA_MONITOR: RADIO_Monitor(!RADIO_MonitorOn()); break;
 	case KA_TEMP_SKIP: temp_skip(); break;
+	case KA_FCOPY:                       /* its own screen; EXIT comes back */
+		copy_start(true);
+		return;
 	case KA_SCAN:
 		if (SCAN_Active())
 			SCAN_Stop();
