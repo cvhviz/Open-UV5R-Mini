@@ -913,6 +913,8 @@ built-in one.
 - [ ] MENU: SAVE TO the VFO (VFO mode) or the first empty channel (channel mode); UP/DOWN or three digits pick; a channel in use shows IN USE and NOW and its name, MENU asks REPLACE IT?, MENU again saves
 - [ ] Saved to the VFO with dual watch on: after EXIT side A shows the copied frequency and tone (it is not put back)
 - [ ] UP/DOWN or * copies again; EXIT steps back, then leaves with the VFO as it was; PTT during it ends it
+- [ ] BUTTON MAP on a radio whose keys were never set (after a settings reset): = PRESS SCAN, = DOUBLE FREQ COPY, = HOLD MONITOR, LAMP PRESS LAMP, A/B HOLD WATCH MODE, V/M HOLD ZONE +, MENU HOLD HEARD; a radio with keys saved keeps its own
+- [ ] ZONE + on a key: the next zone in channel mode, as MENU -> ZONE; in VFO mode or with no zones a low beep and nothing else
 - [ ] BUTTON MAP lists FREQ COPY; a key set to it opens the built-in FREQ COPY (EXIT back to the main screen); a key that had the old FREQ COPY app keeps the app
 - [ ] While SEEKING, 0 goes to the tone on the VFO (keys 0 UP CLOSE, EXIT BACK); 0 there comes back to SEEKING; EXIT from either leaves FREQ COPY; F then * does nothing
 
