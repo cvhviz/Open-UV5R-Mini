@@ -86,20 +86,17 @@ typedef struct {
 	char    rt[22];                      /* RDS radio text, the part shown */
 	char    bottom[22];
 	bool    bottom_warn;
-	uint8_t view;                        /* personal build: A/B's steps on from SCOPE SHOWS' choice, 0-2 */
 	char    call[5];                     /* personal build, from RDS: the call sign ("WOPN") or the PI ("7B33"), "" */
 	char    pty[9];                      /* the programme type's name ("COUNTRY"), "" */
 	char    clock[6];                    /* the station's local time ("14:05", in the title bar), "" */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);
-/* Personal build: what FM RADIO's panel under the frequency shows. It opens with the main screen's SCOPE SHOWS (BARS
- * or WAVE), and A/B (UiFm_t view) goes on round LEVEL, BARS and WAVE (fmradio.c). BARS and WAVE are the main
- * screen's own (app.c wave_tick, fed with the FM receiver's sound while FM RADIO is open), so they move the same; the
- * app draws every tick and the panel changes at most every 40 ms. A bottom line with
+/* Personal build: FM RADIO's panel under the frequency shows what SCOPE SHOWS says, BARS or WAVE: the main screen's own
+ * (app.c wave_tick, fed with the FM receiver's sound while FM RADIO is open), so they move the same. The app draws
+ * every tick, and a few of the panel's columns change a call. A bottom line with
  * "|" in it is keys: "=SEEK|A/B VIEW" draws each key in a tag and its words after it
  * (a key of one sign may stand against its word: "=SEEK"). */
-enum { UI_FM_LEVEL, UI_FM_BARS, UI_FM_WAVE };
 
 /* FM radio, all of RDS (A/B on the FM screen): title bar "RDS" and the frequency, then 12 lines of 21 characters,
  * 9 pixels apart from y 13 */

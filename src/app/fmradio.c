@@ -109,7 +109,7 @@ static void say(const char *t, bool warn)
 
 static void hint(void)
 {
-	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK|A/B VIEW", sizeof s_f.bottom);
+	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK|A/B RDS", sizeof s_f.bottom);
 	s_f.bottom_warn = false;
 }
 
@@ -563,14 +563,8 @@ static AppsResult_t key(KEY_Code_t k)
 		}
 	}
 #endif
-	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* the views in turn: LEVEL, BARS, WAVE (ui/screen_apps.h), the RDS page */
-		if (s_rds_view) {                /* from SCOPE SHOWS' choice (BARS or WAVE), round, then the RDS page */
-			s_rds_view = false;
-			s_f.view = 0;
-		} else if (s_f.view < 2u)
-			s_f.view++;
-		else
-			s_rds_view = true;
+	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* all of RDS, or the FM screen (its panel: SCOPE SHOWS) */
+		s_rds_view = !s_rds_view;
 		draw(true);
 		return APPS_STAY;
 	}
@@ -681,7 +675,7 @@ static AppsResult_t tick(bool full)
 			redraw = true;
 		}
 		if (redraw || !s_rds_view)
-			draw(false);                 /* BARS and WAVE move with the sound (LEVEL draws only what changed) */
+			draw(false);                 /* BARS or WAVE move with the sound */
 	}
 	if ((s_ms = (uint16_t)(s_ms + APP_TICK_MS)) >= 1000u) {
 		s_ms = 0;
@@ -695,5 +689,5 @@ static AppsResult_t tick(bool full)
 	return APPS_STAY;
 }
 
-const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     VIEW, RDS PAGE\nEXIT    LEAVE", 0 };
+const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     RDS PAGE\nEXIT    LEAVE", 0 };
 #endif

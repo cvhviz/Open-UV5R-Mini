@@ -336,7 +336,7 @@ static void fm_row_end(uint8_t x, uint8_t y)
 static uint8_t  s_fm_drawn[UI_SCOPE_N]; /* BARS, WAVE: each column's height as drawn; 0xFF: not drawn */
 static uint8_t  s_fm_next;               /* the column to look at next */
 #define FM_COLS_A_CALL 8u                /* columns looked at a call: a few at a time, so RDS keeps its idle time */
-static uint8_t  s_fm_kind;             /* what it shows: UI_FM_LEVEL, UI_FM_BARS or UI_FM_WAVE */
+static bool     s_fm_bars;             /* SCOPE SHOWS BARS, as last drawn (else WAVE) */
 
 #define FM_TOP_Y   13u                   /* the frequency's panel */
 #define FM_TOP_H   31u
@@ -346,12 +346,6 @@ static uint8_t  s_fm_kind;             /* what it shows: UI_FM_LEVEL, UI_FM_BARS
 #define FM_RDS_Y   82u                   /* the station's panel */
 #define FM_RDS_H   32u
 #define FM_HALF    9u                    /* the wave's half height on the panel */
-
-/* the view: SCOPE SHOWS' choice first (BARS or WAVE), and A/B (f->view) going on round LEVEL, BARS and WAVE */
-static uint8_t fm_kind(const UiFm_t *f)
-{
-	return (uint8_t)(((APP_ScopeBars() ? UI_FM_BARS : UI_FM_WAVE) + f->view) % 3u);
-}
 
 static uint16_t fm_step_color(unsigned h, unsigned top)
 {
@@ -364,18 +358,10 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 	const uint8_t mid = FM_VIS_Y + FM_VIS_H / 2u;
 	uint16_t off = fm_mix(tint, COLOR_DIM, 1, 4);
 
-	if (s_fm_kind == UI_FM_LEVEL) {
-		if (!full && f->level == s_fm_shown.level)
-			return;
-		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
-		for (unsigned i = 0; i < 30u; i++)
-			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(mid - 4u), 3, 8,
-			                 i >= lit ? off : fm_step_color(i, 30u));
-		return;
-	}
+	(void)f;
 	/* the main screen's own wave or bars (app.c wave_tick), its colors, taller; drawn whole only after a full drawing,
 	 * else a few columns a call and only those that changed: the RDS is decoded in the time between (gSystemIdle) */
-	const uint8_t *col = APP_ScopeCols(s_fm_kind == UI_FM_BARS);
+	const uint8_t *col = APP_ScopeCols(s_fm_bars);
 	unsigned n = full ? UI_SCOPE_N : FM_COLS_A_CALL;
 	if (full)
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
@@ -439,8 +425,8 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
 	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
 	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
-	if (fm_kind(f) != s_fm_kind) {       /* another view: all again */
-		s_fm_kind = fm_kind(f);
+	if (APP_ScopeBars() != s_fm_bars) {  /* SCOPE SHOWS changed: all again */
+		s_fm_bars = APP_ScopeBars();
 		full = true;
 	}
 	if (full) {
@@ -456,7 +442,7 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 		               COLOR_TEXT, tint, 3);
 		UI_PrintString("MHZ", 104, (uint8_t)(FM_TOP_Y + 17u), COLOR_DIM, tint, 1);
 	}
-	if (s_fm_kind != UI_FM_LEVEL && (full || f->level != o->level)) {   /* the signal, thin, under the frequency */
+	if (full || f->level != o->level) {  /* the signal, a thin line under the frequency */   /* the signal, thin, under the frequency */
 		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
 		for (unsigned i = 0; i < 30u; i++)
 			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(FM_TOP_Y + FM_TOP_H - 3u), 3, 2,

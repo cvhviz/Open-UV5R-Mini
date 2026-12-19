@@ -1065,7 +1065,7 @@ int main(int argc, char **argv)
 		/* FM radio, with its diagnostic lines as they should read when it runs */
 		static UiFm_t fm;
 		memset(&fm, 0, sizeof fm);
-		fm.view = 2;                     /* from BARS (SCOPE SHOWS here), two A/B on: LEVEL */
+		s_pv_bars = false;               /* SCOPE SHOWS WAVE */
 		strcpy(fm.freq, "101.5");
 		fm.stereo = true;
 		fm.level = 72;
@@ -1073,7 +1073,7 @@ int main(int argc, char **argv)
 		strcpy(fm.diag[0], "S9 CK0200/01C2 H10272");
 		strcpy(fm.diag[1], "IRQ/S 1172 PK 9311");
 		strcpy(fm.diag[2], "OUT/S 48000 DR 0 A0");
-		strcpy(fm.bottom, "=SEEK|A/B VIEW");
+		strcpy(fm.bottom, "=SEEK|A/B RDS");
 		gUiStatus.fkey = UI_F_KEY;
 		UI_FmDraw(&fm, true);
 		gUiStatus.fkey = UI_F_NONE;
@@ -1161,18 +1161,16 @@ int main(int argc, char **argv)
 		snprintf(path, sizeof path, "%s/app_fm_rds.ppm", dir);
 		dump(path);
 		/* personal build: A/B to BARS, then WAVE, the sound moving under them */
-		fm.view = 0;                     /* SCOPE SHOWS BARS: FM RADIO opens with them */
-		s_pv_bars = true;
+		s_pv_bars = true;                /* SCOPE SHOWS BARS */
 		gAppsUptimeMs += 60u;
 		UI_FmDraw(&fm, true);
 		snprintf(path, sizeof path, "%s/app_fm_bars.ppm", dir);
 		dump(path);
-		fm.view = 1;                     /* A/B: on to WAVE */
+		s_pv_bars = false;               /* and WAVE */
 		gAppsUptimeMs += 60u;
 		UI_FmDraw(&fm, false);
 		snprintf(path, sizeof path, "%s/app_fm_wave.ppm", dir);
 		dump(path);
-		fm.view = 2;                     /* A/B again: LEVEL */
 
 		/* the RDS page (A/B), as the FM app fills it */
 		static UiRds_t rp;
