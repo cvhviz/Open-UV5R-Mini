@@ -192,9 +192,15 @@ void UI_GameScore(const char *text)
 }
 
 /* ------------------------------------------------------------------------------------------- FM radio */
-static UiFm_t s_fm_shown;
-
-static UiRds_t s_rds_shown;
+/* What is on the screen now, to draw only what changed: the FM screen or the RDS page, never both, so they share it.
+ * s_shown_rds says whose it is; the other's drawing starts again whole. */
+static union {
+	UiFm_t  fm;
+	UiRds_t rds;
+} s_shown;
+static bool s_shown_rds;
+#define s_fm_shown  s_shown.fm
+#define s_rds_shown s_shown.rds
 
 static uint16_t fm_mix(uint16_t b, uint16_t a, int num, int den);
 static void fm_box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill);
@@ -212,6 +218,10 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 	const UiRds_t *o = &s_rds_shown;
 	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
 
+	if (!s_shown_rds) {                  /* the copy was the FM screen's */
+		s_shown_rds = true;
+		full = true;
+	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		fm_box(0, RDS_PS_Y, LCD_WIDTH, 22, tint);
@@ -422,6 +432,11 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 {
 	const UiFm_t *o = &s_fm_shown;
 	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+
+	if (s_shown_rds) {                   /* the copy was the RDS page's */
+		s_shown_rds = false;
+		full = true;
+	}
 	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
 	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
 	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
