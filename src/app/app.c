@@ -2627,7 +2627,9 @@ static void channel_vfo(Vfo_t *v, const Channel_t *ch, const Vfo_t *own)
 	v->power = ch->low_power ? POWER_LOW : POWER_HIGH;
 	v->ptt_id = ch->ptt_id;
 	v->narrow = ch->narrow;
-	v->wfm = false;
+	/* a channel in 87.5-108 MHz is a broadcast station: WFM, as tuning there in the VFO does (bc_tick; personal build,
+	 * 2026-12-18). Not kept in the record: * still goes to W or N while on it. Not on a safe start. */
+	v->wfm = APP_FM_ENABLE && ch->rx >= BCAST_AUTO_MIN && ch->rx <= BCAST_MAX && !CRASH_Safe();
 	v->mod = ch->has_ext ? (Modulation_t)ch->mod : MOD_AUTO;   /* the memory's, not the side's (Sean) */
 	v->step = step;
 	v->squelch = sq;
