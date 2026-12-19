@@ -50,7 +50,7 @@ let r = new Emu();
 await r.cmd('ping');
 let rows = await r.rows();
 check(rows.map(x => x.name).join(', ') === '= PRESS, = DOUBLE, = HOLD, LAMP PRESS, A/B HOLD, V/M HOLD, MENU HOLD', 'the page: ' + rows.map(x => x.name).join(', '));
-check(values(rows) === 'SCAN, FREQ COPY, MONITOR, LAMP, WATCH MODE, ZONE +, HEARD', 'the defaults until changed (personal build): ' + values(rows));
+check(values(rows) === 'SCAN, FREQ COPY, MONITOR, LAMP, WATCH MODE, NONE, HEARD', 'the defaults until changed (personal build): ' + values(rows));
 // the rest as with upstream's defaults: nothing on the keys but = HOLD and LAMP
 for (const k of ['= PRESS', '= DOUBLE', 'A/B HOLD', 'V/M HOLD', 'MENU HOLD'])
   await r.set(k, 'NONE');
@@ -130,7 +130,7 @@ writeFileSync(FILE, ext);
 r = new Emu(FILE);
 await r.cmd('ping');
 rows = await r.rows();
-check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, WATCH MODE, ZONE +, HEARD', 'an older build\'s settings (the keys it had not: the defaults): ' + values(rows));
+check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, WATCH MODE, NONE, HEARD', 'an older build\'s settings (the keys it had not: the defaults): ' + values(rows));
 
 // the page: MENU, SYSTEM, BUTTON MAP; EXIT goes back to its row
 await r.key('MENU');
@@ -143,7 +143,7 @@ await r.key('MENU');                     // LAMP PRESS: LAMP, one on
 await r.key('UP');
 await r.key('MENU');
 rows = await r.rows();
-check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, WATCH MODE, WATCH MODE, ZONE +, HEARD' || rows[3].value === 'POWER', 'changed on the radio: ' + values(rows));
+check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, WATCH MODE, WATCH MODE, NONE, HEARD' || rows[3].value === 'POWER', 'changed on the radio: ' + values(rows));
 await r.key('EXIT');
 await at(r, 'screen MENU', 'EXIT: SYSTEM');
 await r.key('MENU');                     // on BUTTON MAP's row: in again, at its first row

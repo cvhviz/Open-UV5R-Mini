@@ -15,7 +15,6 @@
 #define SCREEN_MAIN 0
 #define M_POWER 0
 #define M_DW 1
-#define M_ZONE 2                         /* ZONE + (personal build) */
 
 Vfo_t gVfo;
 StockSettings_t gStock;
@@ -38,7 +37,7 @@ static uint8_t s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_BARS };
 #define SCOPE_REC_BARS 3u
 static void copy_start(bool full) { (void)full; }   /* BUTTON MAP's FREQ COPY (personal build) */
-#define MOD_HEARD 2                      /* BUTTON MAP's defaults and ZONE + (personal build) */
+#define MOD_HEARD 2                      /* BUTTON MAP's defaults (personal build) */
 static uint8_t s_zones;
 typedef struct { unsigned dummy; } AppDef_t;
 static const AppDef_t *MODULES_Find(unsigned id) { (void)id; return 0; }
