@@ -50,7 +50,7 @@ static bool s_tx;                        /* on air (fmtx.h) */
 
 static UiFm_t   s_f;
 static uint32_t s_khz = 100700u;         /* kept while the radio is on */
-static uint8_t  s_vol = 10;
+static uint8_t  s_vol = 10;              /* the system's VOLUME (gVfo.volume, personal build); the knob does the rest */
 static uint32_t s_typed_v;
 static uint8_t  s_typed;
 static bool     s_seek;
@@ -109,7 +109,7 @@ static void say(const char *t, bool warn)
 
 static void hint(void)
 {
-	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK|A/B VIEW|* F+UP", sizeof s_f.bottom);
+	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK|A/B VIEW", sizeof s_f.bottom);
 	s_f.bottom_warn = false;
 }
 
@@ -339,7 +339,7 @@ static void start(uint32_t mode)
 	if (!s_ok)
 		say(FMRX_TooFast() ? "FM CLOCK WRONG: OFF" : "FM DID NOT START", true);
 	else if (!(mode & FMRX_RX))
-		copy(s_f.bottom, "1KHZ TONE VOL * F+UP", sizeof s_f.bottom);
+		copy(s_f.bottom, "1KHZ TONE", sizeof s_f.bottom);
 	else
 		hint();
 	draw(false);
@@ -465,8 +465,7 @@ static void enter(void)
 {
 	if (APP_FmKhz() >= FMRX_MIN_KHZ && APP_FmKhz() <= FMRX_MAX_KHZ)
 		s_khz = APP_FmKhz();             /* where it was last (saved with the settings) */
-	if (APP_FmVolume() <= 15u)
-		s_vol = APP_FmVolume();
+	s_vol = gVfo.volume > 15u ? 15u : gVfo.volume;   /* the system's volume, as the main screen plays at */
 	s_typed = 0;
 	s_seek = false;
 	s_ms = 0;
@@ -582,14 +581,7 @@ static AppsResult_t key(KEY_Code_t k)
 		s_seek = !s_seek;
 		s_seek_from = s_khz;
 		hint();
-	} else if (k == KEY_STAR || k == KEY_HASH) {
-		if (k == KEY_STAR && s_vol > 0)
-			s_vol--;
-		else if (k == KEY_HASH && s_vol < 15)
-			s_vol++;
-		s_f.vol = s_vol;
-		FMRX_SetVolume(s_vol);
-	}
+	}                                    /* no volume keys: the knob sets it (personal build) */
 	draw(false);
 	return APPS_STAY;
 }
@@ -679,5 +671,5 @@ static AppsResult_t tick(bool full)
 	return APPS_STAY;
 }
 
-const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "* F+DN  VOLUME -\nF+UP    VOLUME +\nA/B     VIEW, RDS PAGE\nEXIT    LEAVE", 0 };
+const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     VIEW, RDS PAGE\nEXIT    LEAVE", 0 };
 #endif

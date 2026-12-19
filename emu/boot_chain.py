@@ -532,6 +532,26 @@ def main():
             for n in ('BCAST_Level', 'BCAST_Bars', 'BCAST_Name'):
                 if n in sysm:
                     m.observe[sysm[n]] = lambda c: ret(0)
+            # an app's own use of the FM receiver (SDR's WFM, personal build): opened, tuned and closed, reported
+            def fmrx_open(c):
+                print('#fmrx open %d' % c.R[0], flush=True)
+                ret(1)
+            def fmrx_tune(c):
+                print('#fmrx tune %d' % c.R[0], flush=True)
+                ret(1)
+            def fmrx_close(c):
+                print('#fmrx close', flush=True)
+                ret()
+            for n, f in (('FMRX_Open', fmrx_open), ('FMRX_Tune', fmrx_tune), ('FMRX_Close', fmrx_close)):
+                if n in sysm:
+                    m.observe[sysm[n]] = f
+            for n in ('FMRX_SetVolume', 'FMRX_BeepPrepare'):
+                if n in sysm:
+                    m.observe[sysm[n]] = lambda c: ret()
+            if 'FMRX_Rssi' in sysm:
+                m.observe[sysm['FMRX_Rssi']] = lambda c: ret(-45 & 0xFFFFFFFF)   # a strong station
+            if 'FMRX_TooFast' in sysm:
+                m.observe[sysm['FMRX_TooFast']] = lambda c: ret(0)
         if a.calib:
             for n, v in (('CALIB_Present', lambda c: 1), ('CALIB_PaBias', lambda c: 40 if c.R[1] & 255 else 100), ('CALIB_PaGain', lambda c: 0x80)):
                 m.observe[sysm[n]] = lambda c, v=v: ret(v(c))

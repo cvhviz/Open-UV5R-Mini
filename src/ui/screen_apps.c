@@ -199,6 +199,8 @@ static UiRds_t s_rds_shown;
 static uint16_t fm_mix(uint16_t b, uint16_t a, int num, int den);
 static void fm_box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill);
 static uint8_t fm_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg);
+static uint8_t fm_tag(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg);
+static void fm_row_end(uint8_t x, uint8_t y);
 
 #define RDS_PS_Y   13u                   /* the station's name */
 #define RDS_TAGS_Y 37u
@@ -233,7 +235,8 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 		const char *p = r->line[1];
 		uint8_t x = 1;
 		unsigned i = 0;
-		ST7735S_FillRect(0, RDS_TAGS_Y, LCD_WIDTH, 9, COLOR_BG);
+		if (full)
+			ST7735S_FillRect(0, RDS_TAGS_Y, 1, 9, COLOR_BG);
 		while (*p) {
 			char t[10];
 			unsigned n = 0;
@@ -244,10 +247,11 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 				p++;
 			if (!n || x + 6u * n + 3u > LCD_WIDTH)
 				break;
-			x = fm_pill(x, RDS_TAGS_Y, t, i == 0 ? COLOR_ACCENT : i == 1 ? COLOR_INFO : COLOR_FAINT,
-			            i < 2 ? COLOR_BG : COLOR_TEXT);
+			x = fm_tag(x, RDS_TAGS_Y, t, i == 0 ? COLOR_ACCENT : i == 1 ? COLOR_INFO : COLOR_FAINT,
+			           i < 2 ? COLOR_BG : COLOR_TEXT);
 			i++;
 		}
+		fm_row_end(x, RDS_TAGS_Y);
 	}
 	for (int i = 0; i < 3; i++)                      /* the radio text */
 		if (full || differ(r->line[2 + i], o->line[2 + i]))
@@ -266,15 +270,17 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 			UI_PrintPadded(l, 2, y, COLOR_DIM, tint, 5);
 			UI_PrintPadded(*v ? v : "-", 32, y, COLOR_TEXT, tint, 15);
 		}
-	if (full || differ(r->line[9], o->line[9]) || differ(r->line[10], o->line[10])) {   /* the decoder */
+	if (full || differ(r->line[10], o->line[10])) {   /* the decoder's tags, when they change */
 		uint8_t x = 1;
-		ST7735S_FillRect(0, 119, LCD_WIDTH, 9, COLOR_BG);
-		x = fm_pill(x, 119, "SYNC", r->line[10][0] == '1' ? COLOR_RX : COLOR_FAINT,
-		            r->line[10][0] == '1' ? COLOR_BG : COLOR_DIM);
-		x = fm_pill(x, 119, "PILOT", r->line[10][1] == '1' ? COLOR_RX : COLOR_FAINT,
-		            r->line[10][1] == '1' ? COLOR_BG : COLOR_DIM);
-		UI_PrintPadded(r->line[9], x, 120, COLOR_DIM, COLOR_BG, (uint8_t)((LCD_WIDTH - x) / 6u));
+		if (full)
+			ST7735S_FillRect(0, 119, LCD_WIDTH, 9, COLOR_BG);
+		x = fm_tag(x, 119, "SYNC", r->line[10][0] == '1' ? COLOR_RX : COLOR_FAINT,
+		           r->line[10][0] == '1' ? COLOR_BG : COLOR_DIM);
+		(void)fm_tag(x, 119, "PILOT", r->line[10][1] == '1' ? COLOR_RX : COLOR_FAINT,
+		             r->line[10][1] == '1' ? COLOR_BG : COLOR_DIM);
 	}
+	if (full || differ(r->line[9], o->line[9]))       /* its count, written over itself */
+		UI_PrintPadded(r->line[9], 67, 120, COLOR_DIM, COLOR_BG, 10);   /* after SYNC and PILOT */
 	s_rds_shown = *r;
 }
 
@@ -312,7 +318,24 @@ static uint8_t fm_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint1
 	return (uint8_t)(x + w + 3u);
 }
 
-static uint32_t s_fm_vis_ms;           /* gAppsUptimeMs when the panel was last drawn */
+/* a tag in a row drawn over the one before, without clearing it first (no flash): the gap after it cleared, and at the
+ * end of the row whatever is left of a longer row */
+static uint8_t fm_tag(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg)
+{
+	x = fm_pill(x, y, t, fill, fg);
+	ST7735S_FillRect((uint8_t)(x - 3u), y, 3, 9, COLOR_BG);
+	return x;
+}
+
+static void fm_row_end(uint8_t x, uint8_t y)
+{
+	if (x < LCD_WIDTH)
+		ST7735S_FillRect(x, y, (uint8_t)(LCD_WIDTH - x), 9, COLOR_BG);
+}
+
+static uint8_t  s_fm_drawn[UI_SCOPE_N]; /* BARS, WAVE: each column's height as drawn; 0xFF: not drawn */
+static uint8_t  s_fm_next;               /* the column to look at next */
+#define FM_COLS_A_CALL 8u                /* columns looked at a call: a few at a time, so RDS keeps its idle time */
 static uint8_t  s_fm_kind;             /* what it shows: UI_FM_LEVEL, UI_FM_BARS or UI_FM_WAVE */
 
 #define FM_TOP_Y   13u                   /* the frequency's panel */
@@ -350,18 +373,26 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 			                 i >= lit ? off : fm_step_color(i, 30u));
 		return;
 	}
-	if (!full && gAppsUptimeMs - s_fm_vis_ms < 40u)
-		return;
-	s_fm_vis_ms = gAppsUptimeMs;
-	/* the main screen's own wave or bars (app.c wave_tick), its colors, taller */
+	/* the main screen's own wave or bars (app.c wave_tick), its colors, taller; drawn whole only after a full drawing,
+	 * else a few columns a call and only those that changed: the RDS is decoded in the time between (gSystemIdle) */
 	const uint8_t *col = APP_ScopeCols(s_fm_kind == UI_FM_BARS);
-	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+	unsigned n = full ? UI_SCOPE_N : FM_COLS_A_CALL;
+	if (full)
+		for (unsigned i = 0; i < UI_SCOPE_N; i++)
+			s_fm_drawn[i] = 0xFF;
+	for (unsigned k = 0; k < n; k++) {
+		unsigned i = s_fm_next;
 		unsigned h = col[i] > UI_WAVE_MAX ? UI_WAVE_MAX : col[i];
 		unsigned px = (h * FM_HALF + UI_WAVE_MAX / 2u) / UI_WAVE_MAX;
+		s_fm_next = (uint8_t)((s_fm_next + 1u) % UI_SCOPE_N);
+		if (s_fm_drawn[i] == px)
+			continue;
 		uint16_t c = h * 6u >= UI_WAVE_MAX * 5u ? COLOR_TX : h * 3u >= UI_WAVE_MAX * 2u ? COLOR_WARN : COLOR_RX;
 		uint8_t x = (uint8_t)(1u + 3u * i);
-		ST7735S_FillRect(x, (uint8_t)(FM_VIS_Y + 1u), 2, FM_VIS_H - 2u, tint);
+		if (s_fm_drawn[i] == 0xFF || px < s_fm_drawn[i])   /* lower than before: the rest of it cleared */
+			ST7735S_FillRect(x, (uint8_t)(FM_VIS_Y + 1u), 2, FM_VIS_H - 2u, tint);
 		ST7735S_FillRect(x, (uint8_t)(mid - px), 2, (uint8_t)(2u * px + 1u), px ? c : off);
+		s_fm_drawn[i] = (uint8_t)px;
 	}
 }
 
@@ -432,18 +463,15 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 			                 i >= lit ? fm_mix(tint, COLOR_DIM, 1, 4) : fm_step_color(i, 30u));
 	}
 	fm_vis(f, full, tint);
-	if (full || f->stereo != o->stereo || f->vol != o->vol || rds != was_rds) {
-		char v[7] = "VOL ";
+	if (full || f->stereo != o->stereo || rds != was_rds) {   /* the volume is the knob's: no tag */
 		uint8_t x = 2;
-		v[4] = (char)('0' + f->vol / 10u);
-		v[5] = (char)('0' + f->vol % 10u);
-		v[6] = 0;
-		ST7735S_FillRect(0, FM_TAGS_Y, LCD_WIDTH, 9, COLOR_BG);
-		x = fm_pill(x, FM_TAGS_Y, f->stereo ? "STEREO" : "MONO", f->stereo ? COLOR_RX : COLOR_FAINT,
-		            f->stereo ? COLOR_BG : COLOR_TEXT);
-		x = fm_pill(x, FM_TAGS_Y, v, COLOR_INFO, COLOR_BG);
+		if (full)
+			ST7735S_FillRect(0, FM_TAGS_Y, 2, 9, COLOR_BG);
+		x = fm_tag(x, FM_TAGS_Y, f->stereo ? "STEREO" : "MONO", f->stereo ? COLOR_RX : COLOR_FAINT,
+		           f->stereo ? COLOR_BG : COLOR_TEXT);
 		if (rds)
-			(void)fm_pill(x, FM_TAGS_Y, "RDS", COLOR_ACCENT, COLOR_BG);
+			x = fm_tag(x, FM_TAGS_Y, "RDS", COLOR_ACCENT, COLOR_BG);
+		fm_row_end(x, FM_TAGS_Y);
 	}
 	if (full || diag != was_diag) {
 		fm_box(0, FM_RDS_Y, LCD_WIDTH, FM_RDS_H, tint);

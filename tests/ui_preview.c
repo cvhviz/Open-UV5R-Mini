@@ -1073,7 +1073,7 @@ int main(int argc, char **argv)
 		strcpy(fm.diag[0], "S9 CK0200/01C2 H10272");
 		strcpy(fm.diag[1], "IRQ/S 1172 PK 9311");
 		strcpy(fm.diag[2], "OUT/S 48000 DR 0 A0");
-		strcpy(fm.bottom, "=SEEK|A/B VIEW|* F+UP");
+		strcpy(fm.bottom, "=SEEK|A/B VIEW");
 		gUiStatus.fkey = UI_F_KEY;
 		UI_FmDraw(&fm, true);
 		gUiStatus.fkey = UI_F_NONE;
