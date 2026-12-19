@@ -288,7 +288,8 @@ static uint8_t  s_skip_time;             /* 0 session, 1/2/3 = 5/10/15 minutes; 
 /* PRIORITY CH, REPLY SIDE, END BEEP (2026-12-16; MENU -> SCAN), kept with TONE SEEN (radio.h) in MODE_REC 29-31 */
 static int16_t  s_prio = -1;             /* PRIORITY CH: the channel (0-based) listened to now and then; -1 OFF */
 static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UNTIL KEY */
-static uint8_t  s_end_beep;              /* END BEEP: a short beep here when a signal heard ends */
+static uint8_t  s_end_beep;              /* END BEEP: OFF, BEEP, TWO-TONE or CHIRP here when a signal heard ends */
+static uint8_t  s_eb_sound;              /* END BEEP's sound (0-2) as kept in MODE_REC byte 25, also while it is OFF */
 static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25 bit 0) */
 /* WATCH MODE SCOPE VIEW (2026-12-17, in place of SINGLE WATCH): the active side as on SINGLE VFO, and under its tags a
  * panel (ui/screen_main.h): the band around the frequency (the spectrum) while nothing is heard, and while a signal is
@@ -458,6 +459,7 @@ static void mode_load(void)
 		s_one = v[1] == 'V' && (v[0] & 1u);
 		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) == SCOPE_REC_BARS ? SCOPE_BARS : SCOPE_WAVE;
 		s_app_calls = v[1] == 'V' && (v[0] >> 3 & 3u) <= APP_CALLS_OFF ? (uint8_t)(v[0] >> 3 & 3u) : APP_CALLS_ALL;
+		s_eb_sound = v[1] == 'V' && (v[0] >> 5 & 3u) <= 2u ? (uint8_t)(v[0] >> 5 & 3u) : 0u;   /* END BEEP's sound */
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -468,7 +470,7 @@ static void mode_load(void)
 			uint16_t p = (uint16_t)(f[0] | f[1] << 8);
 			s_prio = p < CHANNEL_COUNT ? (int16_t)p : -1;
 			s_reply = f[2] & 3u;
-			s_end_beep = f[2] >> 2 & 1u;
+			s_end_beep = (f[2] >> 2 & 1u) ? (uint8_t)(1u + s_eb_sound) : 0u;   /* on: the sound kept in byte 25 */
 			gRadioToneLook = (uint8_t)!(f[2] >> 3 & 1u);
 		}
 	}
@@ -1401,6 +1403,7 @@ typedef struct {
 static void mode_save(void);
 static unsigned watch_mode(void);
 static const char *const L_ONOFF[] = { "OFF", "ON" };
+static const char *const L_END_BEEP[] = { "OFF", "BEEP", "TWO-TONE", "CHIRP" };   /* personal build */
 static const char *const L_ROGER[] = { "OFF", "STOCK", "CHIRP 1", "CHIRP 2" };
 /* WATCH MODE: the stock setting says whether both sides are watched; without it one side is shown, s_one SINGLE VFO,
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
@@ -1504,7 +1507,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("AWAKE LED",  &s_awake_led,       2, L_ONOFF),           /* row 33: the green LED blinks every 5 s while the radio is awake */
 	CHOICES("SKIP TIME",  &s_skip_time,       4, L_SKIP_TIME),       /* row 34: applies to newly skipped entries */
 	CHOICES("REPLY SIDE", &s_reply,           4, L_REPLY),           /* row 35: PTT-A sends where the last signal was heard */
-	CHOICES("END BEEP",   &s_end_beep,        2, L_ONOFF),           /* row 36: a beep here when a signal heard ends */
+	CHOICES("END BEEP",   &s_end_beep,        4, L_END_BEEP),           /* row 36: a beep here when a signal heard ends */
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
 	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
@@ -1719,13 +1722,14 @@ static void mode_save(void)
 	for (unsigned i = 0; i < K_COUNT; i++)
 		r[17u + i] = s_key_sub[i];       /* which of the app's shortcuts */
 	r[17u + K_COUNT] = 'S';
-	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1 | s_app_calls << 3);
+	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1 | s_app_calls << 3
+	                  | (s_end_beep ? s_end_beep - 1u : s_eb_sound) << 5);   /* bits 5-6: END BEEP's sound */
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
 	r[29] = (uint8_t)s_prio;             /* -1 OFF: FFFF */
 	r[30] = (uint8_t)((uint16_t)s_prio >> 8);
-	r[31] = (uint8_t)(0xA0u | s_reply | s_end_beep << 2 | !gRadioToneLook << 3);
+	r[31] = (uint8_t)(0xA0u | s_reply | (s_end_beep != 0) << 2 | !gRadioToneLook << 3);
 	EXTFLASH_Read(MODE_REC, was, sizeof was);
 	for (unsigned i = 0; i < sizeof was; i++)
 		same = same && was[i] == r[i];
@@ -5679,6 +5683,50 @@ static void prio_tick(bool busy)
 static uint8_t  s_reply_side;
 static uint16_t s_reply_ms;              /* left of the reply time; 0 none, 0xFFFF until a key */
 
+/* END BEEP's sounds (personal build): BEEP one note; TWO-TONE high then low, as many handhelds' roger; CHIRP a quick
+ * rise. Each note starts a tick before the one before ends, so the tone only changes pitch between them. */
+typedef struct { uint16_t hz; uint8_t ms; } EbNote_t;
+static const EbNote_t EB_BEEP[] = { { 880, 60 } };
+static const EbNote_t EB_TWO[] = { { 1000, 70 }, { 750, 90 } };
+static const EbNote_t EB_CHIRP[] = { { 700, 20 }, { 900, 20 }, { 1100, 20 }, { 1300, 40 } };
+static const EbNote_t *s_eb;             /* the sound playing; 0 none */
+static uint8_t  s_eb_n, s_eb_i;
+static uint16_t s_eb_ms;
+
+static void end_beep_start(void)
+{
+	static const EbNote_t *const SOUND[] = { EB_BEEP, EB_TWO, EB_CHIRP };
+	static const uint8_t N[] = { 1, 2, 4 };
+	uint8_t k = (uint8_t)(s_end_beep - 1u);
+
+	s_eb = SOUND[k];
+	s_eb_n = N[k];
+	s_eb_i = 0;
+	s_eb_ms = 0;
+}
+
+/* the next note when the one before is about to end; stopped by a new signal */
+static void end_beep_tick(bool rx)
+{
+	if (!s_eb)
+		return;
+	if (rx) {
+		s_eb = 0;
+		return;
+	}
+	if (s_eb_ms > APP_TICK_MS) {
+		s_eb_ms = (uint16_t)(s_eb_ms - APP_TICK_MS);
+		return;
+	}
+	if (s_eb_i >= s_eb_n) {
+		s_eb = 0;
+		return;
+	}
+	RADIO_Beep(s_eb[s_eb_i].hz, s_eb[s_eb_i].ms);
+	s_eb_ms = (uint16_t)(s_eb[s_eb_i].ms > APP_TICK_MS ? s_eb[s_eb_i].ms - APP_TICK_MS : 1u);
+	s_eb_i++;
+}
+
 static void rx_end_tick(void)
 {
 	static bool     open;
@@ -5686,6 +5734,7 @@ static void rx_end_tick(void)
 	static uint16_t open_ms;
 	bool now = RADIO_State() == RADIO_RX_OPEN && !RADIO_MonitorOn() && !s_prio_on && !bc_mode(&gVfo);
 
+	end_beep_tick(now);
 	if (now) {
 		side = (uint8_t)(s_active ^ (s_peek ? 1u : 0u));
 		open_ms = (uint16_t)(open_ms < 60000u ? open_ms + APP_TICK_MS : open_ms);
@@ -5698,7 +5747,7 @@ static void rx_end_tick(void)
 			s_reply_ms = s_reply == 1u ? 5000u : s_reply == 2u ? 10000u : 0xFFFFu;
 		}
 		if (s_end_beep && open_ms >= 500u && !SCAN_Active() && s_screen == SCREEN_MAIN)
-			RADIO_Beep(880, 60);
+			end_beep_start();
 	}
 	open = false;
 	open_ms = 0;

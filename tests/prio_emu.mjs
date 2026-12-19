@@ -13,6 +13,7 @@ import { readConf, readSection, readOptions, putSetting } from '../web/lib/setti
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); return ok; };
 const events = [];
+const beeps = [];                           // [ms, hz, length] from the emulator's FMRX_Beep
 class Emu extends LineLink {
   constructor(ext) {
     super();
@@ -21,6 +22,7 @@ class Emu extends LineLink {
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (/OUTSIDE/.test(l)) check(false, l);
       else if (l.startsWith('#tone ')) events.push(l.split(' '));
+      else if (l.startsWith('#beep ')) beeps.push(l.split(' ').map(Number).slice(1));
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
     });
   }
@@ -134,7 +136,14 @@ await r.idle(400);
 await r.wait(300);
 const t3 = TX();
 check(t3.length && Math.abs(kHz(Number(t3[0][4])) - 146000) <= 1, 'after a key: PTT-A sends on A: ' + (t3[0] || []).join(' '));
-await r.set('END BEEP', 'ON');
+await r.set('END BEEP', 'TWO-TONE');
+r.line('RX 14600000');                      // a signal on A, a second long, then gone: TWO-TONE, high then low
+await r.wait(1200);
+beeps.length = 0;
+r.line('RX 0');
+await r.wait(800);
+const eb = beeps.map(b => b[1]).join(' ');
+check(/1000 750/.test(eb), 'END BEEP TWO-TONE: 1000 then 750 Hz when the signal ends: ' + (eb || 'none'));
 await r.set('TONE SEEN', 'OFF');
 const FILE = 'build/tmp/prio_ext.bin';
 mkdirSync('build/tmp', { recursive: true });
@@ -142,7 +151,7 @@ await r.save(FILE);
 r.end();
 const k = new Emu(FILE);
 await k.cmd('ping');
-for (const [n, v] of [['REPLY SIDE', '5S'], ['END BEEP', 'ON'], ['TONE SEEN', 'OFF']])
+for (const [n, v] of [['REPLY SIDE', '5S'], ['END BEEP', 'TWO-TONE'], ['TONE SEEN', 'OFF']])
   check((await k.row(n))?.value === v, `kept over power-off: ${n} ${v}`);
 k.end();
 console.log(bad ? `prio_emu: ${bad} FAILED` : 'prio_emu: all passed');
