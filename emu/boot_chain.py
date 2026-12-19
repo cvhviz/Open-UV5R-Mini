@@ -516,8 +516,11 @@ def main():
                 print('#beep %d %d %d' % (clock[0], c.R[0], c.R[1]), flush=True)
                 ret(1)
             m.observe[sysm['FMRX_Beep']] = dac_beep
-        for n in filter(None, a.calls.split(',')):   # --calls: when a function starts (it still runs)
-            m.observe[sysm[n]] = (lambda name: lambda c: print('#call %s' % name, flush=True))(n)
+        for n in filter(None, a.calls.split(',')):   # --calls: when a function starts (it still runs), and the instructions so far
+            if n not in sysm:
+                print('#call-unknown %s' % n, flush=True)
+                continue
+            m.observe[sysm[n]] = (lambda name: lambda c: print('#call %s %d' % (name, m.cpu.steps), flush=True))(n)
         if a.fmplay:                     # broadcast FM without the FM block: on from BCAST_Start to BCAST_Stop
             fm_on = [0]
             def fm_start(c):

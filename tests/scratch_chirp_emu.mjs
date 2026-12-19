@@ -28,7 +28,7 @@ class Emu extends LineLink {
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (l.startsWith('EXT WRITE OUTSIDE')) check(false, l);
       else if (l.startsWith('#text ')) this.texts.push(l.slice(6).split(' ').slice(2).join(' '));
-      else if (l.startsWith('#call ')) this.texts.push('CALL ' + l.slice(6));
+      else if (l.startsWith('#call ')) this.texts.push('CALL ' + l.slice(6).split(' ')[0]);
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
     });
     this.p.stdout.on('data', b => { this.rawOut += b.length; });
