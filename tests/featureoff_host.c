@@ -63,6 +63,7 @@ bool APP_MemoryRemove(uint16_t n) { (void)n; return false; }
 /* app/app.c's: the zone table is in every build. The rules are in app.c, which this harness does not build. */
 unsigned APP_Zone(unsigned side) { (void)side; return 0; }
 bool APP_ZoneSet(unsigned zone) { (void)zone; return false; }
+bool APP_ZoneWrite(const uint8_t *sector) { (void)sector; return false; }
 
 /* ui/theme.c's: the theme table is in every build too (tests/theme_host.py tests the record) */
 uint16_t THEME_Get(unsigned role) { (void)role; return 0; }
