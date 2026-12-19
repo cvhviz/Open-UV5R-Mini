@@ -6967,7 +6967,7 @@ static uint8_t voice_steps(uint16_t a)
 	return (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));
 }
 
-static uint8_t  s_wave_hi;
+static uint8_t  s_wave_hi, s_wave_src;   /* s_wave_src: whose level it is (1 FM RADIO, 2 sending, 3 broadcast FM, 4 a signal) */
 static uint16_t s_wave_avg;              /* the recent average level, 16ths of a 1.5 dB step (0: none yet) */
 static uint16_t s_wave_ms, s_bars_ms, s_wave_lv;   /* s_wave_lv: BARS' newest, 16ths of UI_WAVE_MAX's pixels */
 
@@ -6998,6 +6998,13 @@ static void wave_tick(bool fmapp)
 		s_wave_left = SCOPE_WAVE_MS;
 	else if (s_wave_left)
 		s_wave_left = s_wave_left > APP_TICK_MS ? (uint16_t)(s_wave_left - APP_TICK_MS) : 0u;
+	{
+		uint8_t src = fmapp ? 1u : tx ? 2u : fm ? 3u : rx ? 4u : s_wave_src;
+		if (src != s_wave_src) {         /* another source measures in its own way: its own average from now */
+			s_wave_src = src;
+			s_wave_avg = 0;
+		}
+	}
 	if (lv)
 		s_wave_avg = !s_wave_avg ? (uint16_t)(lv * 16u)
 		                         : (uint16_t)((int)s_wave_avg + ((int)lv * 16 - (int)s_wave_avg) / WAVE_AVG_K);
