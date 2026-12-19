@@ -92,7 +92,7 @@ s = await r.state();
 await r.key('MENU');                                  // listen to the first in the list
 await r.wait(800);
 const heard = await r.freq();
-check(Math.abs(heard - 145.6) < 0.013, 'MENU in LIST listens to the signal: ' + heard);
+check(Math.abs(heard - 145.6) < 0.0013, 'MENU in LIST listens to the signal, where it is: ' + heard);
 await r.shot('listen');
 await r.key('AB');
 await r.key('AB');                                   // PAN -> LIST -> LEVEL
@@ -102,8 +102,15 @@ check((await r.state()).includes('app SDR'), 'LEVEL: still in SDR');
 await r.key('AB');                                    // LEVEL -> PAN (EXIT would leave)
 await r.key('2');                                     // zoom in
 await r.wait(1500);
-await r.shot('zoom');
-for (let i = 0; i < 6; i++) await r.key('8');       // zoom out to 6.4 MHz
+s = await r.shot('zoom');
+let before = 0;
+for (let y = 81; y < 112; y++) before += px(s, 64, y) !== px(s, 20, y) ? 1 : 0;
+await r.key('8');                                     // zoom out one: the picture is rescaled, not wiped
+s = await r.shot('zoomout');
+let kept = 0;
+for (let y = 81; y < 112; y++) kept += px(s, 64, y) !== px(s, 20, y) ? 1 : 0;
+check(before > 4 && kept >= before - 2, `zooming keeps the waterfall: the signal's ${before} rows, ${kept} just after zooming out`);
+for (let i = 0; i < 5; i++) await r.key('8');       // on out to 6.4 MHz
 await r.wait(2500);
 await r.shot('wide');
 await r.key('6');                                     // pan a quarter up: what was measured slides over
@@ -194,6 +201,18 @@ await r.key('MENU');                                  // listen at the cursor
 await r.wait(500);
 check(await r.freq() === 146.52, 'SDR opens on the radio\'s frequency, the cursor on it: ' + await r.freq());
 await r.key('MENU');                                  // the listening off
+// The emulator's signal is on one frequency only, so a station off the columns' grid is never seen here, and the
+// flat-topped signal of a radio close by cannot be made: tests/sdr_refine_host.py checks those. Here: AUTO's close
+// look lands on the station, not beside it.
+for (let i = 0; i < 6; i++) await r.key('2');       // the zoom was kept from the air band (312.5 kHz columns): in to 12.5 kHz
+r.signal(14654500);                                   // 146.545, two columns up
+await r.key('3');                                     // AUTO
+await r.wait(3000);
+const af = await r.freq();
+check(Math.abs(af - 146.545) < 0.0013, 'AUTO tunes to the station: ' + af);
+await r.key('3');                                     // AUTO off
+await r.key('MENU');                                  // and the listening
+r.signal(0);
 await r.key('AB');                                    // LIST
 await r.key('EXIT');                                  // one EXIT leaves, from any view
 await r.wait(500);
