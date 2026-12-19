@@ -170,9 +170,10 @@ static int      s_last_t;
 static uint8_t  s_exp, s_nb;
 static int      s_bad;
 static uint16_t s_g[4];
-static uint8_t  s_mask, s_clean;        /* blocks of this group heard, and heard with no bit corrected */
+static uint8_t  s_mask, s_clean;        /* blocks of this group heard, and heard with no bit corrected (bits 0-3);
+                                         * bits 4-7: with one bit corrected (personal build, 2026-12-19) */
 static uint16_t s_pi_cand, s_ps_cand[4];
-static uint8_t  s_rt_ab;
+static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once */
 static bool     s_changed;
 
 static uint16_t syndrome(uint32_t w)
@@ -269,6 +270,13 @@ static void ct(uint16_t b, uint16_t c, uint16_t d)
 	s_changed = true;
 }
 
+/* blocks of this group that came clean or with one bit put right: a 2-bit burst correction of a weak block is
+ * sometimes a wrong guess, and a wrong B puts text in the wrong place, so the texts want these (bit per slot) */
+static unsigned sure(void)
+{
+	return (s_clean | s_clean >> 4) & 15u;
+}
+
 static void group_done(void)
 {
 	uint16_t b = s_g[1];
@@ -316,7 +324,7 @@ static void group_done(void)
 		}
 	} else if (type == 4u && ver == 0u && (s_clean & 14u) == 14u) {   /* 4A: clock time, only from clean blocks */
 		ct(s_g[1], s_g[2], s_g[3]);
-	} else if (type == 10u && ver == 0u && (s_mask & 12u) == 12u) {  /* 10A: programme type name */
+	} else if (type == 10u && ver == 0u && (sure() & 14u) == 14u) {  /* 10A: programme type name, from sure blocks */
 		unsigned seg = b & 1u;
 		set_char(s_info.ptyn, 4u * seg, (uint8_t)(s_g[2] >> 8));
 		set_char(s_info.ptyn, 4u * seg + 1u, (uint8_t)s_g[2]);
@@ -324,18 +332,25 @@ static void group_done(void)
 		set_char(s_info.ptyn, 4u * seg + 3u, (uint8_t)s_g[3]);
 	} else if (type == 2u) {             /* 2A: four characters of radio text, 2B: two */
 		unsigned seg = b & 15u, ab = (b >> 4) & 1u;
-		if (ab != s_rt_ab) {             /* the text A/B flag flipped: new text */
+		if (!(sure() & 2u))              /* B not sure: where the text goes and its A/B are not known */
+			return;
+		if (ab != (s_rt_ab & 1u)) {      /* the text A/B flag flipped: new text, once it is seen twice */
+			if (!(s_rt_ab & 2u)) {
+				s_rt_ab |= 2u;
+				return;
+			}
 			s_rt_ab = (uint8_t)ab;
 			for (unsigned i = 0; i < 64u; i++)
 				s_info.rt[i] = ' ';
 			s_changed = true;
-		}
-		if (ver == 0u && (s_mask & 12u) == 12u) {
+		} else
+			s_rt_ab &= 1u;               /* the same as shown: a flip seen once was noise */
+		if (ver == 0u && (sure() & 12u) == 12u) {
 			set_char(s_info.rt, 4u * seg, (uint8_t)(s_g[2] >> 8));
 			set_char(s_info.rt, 4u * seg + 1u, (uint8_t)s_g[2]);
 			set_char(s_info.rt, 4u * seg + 2u, (uint8_t)(s_g[3] >> 8));
 			set_char(s_info.rt, 4u * seg + 3u, (uint8_t)s_g[3]);
-		} else if (ver == 1u && (s_mask & 8u)) {
+		} else if (ver == 1u && (sure() & 8u)) {
 			set_char(s_info.rt, 2u * seg, (uint8_t)(s_g[3] >> 8));
 			set_char(s_info.rt, 2u * seg + 1u, (uint8_t)s_g[3]);
 		}
@@ -345,6 +360,7 @@ static void group_done(void)
 /* a block for slot s (0 A .. 3 D) */
 static void block(uint32_t w, unsigned slot)
 {
+	uint32_t was = w;
 	bool ok;
 
 	if (slot == 0u)
@@ -356,6 +372,9 @@ static void block(uint32_t w, unsigned slot)
 	else
 		ok = correct(&w, slot == 3u ? 4 : (int)slot);
 	if (ok) {
+		uint32_t x = w ^ was;
+		if (x && !(x & (x - 1u)))        /* one bit put right */
+			s_clean |= (uint8_t)(0x10u << slot);
 		s_info.blocks_ok++;
 		s_g[slot] = (uint16_t)(w >> 10);
 		s_mask |= (uint8_t)(1u << slot);
