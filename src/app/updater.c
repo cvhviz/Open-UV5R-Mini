@@ -967,55 +967,169 @@ static bool deleting(void)
 	return true;
 }
 
+/* Personal build (2026-12-19): the system's look, panels in the accent's tint as the RDS page's, tags and key badges;
+ * each view (asking, waiting, receiving) drawn whole when it comes, each row cleared when it has nothing to show. */
+static uint16_t mix(uint16_t b, uint16_t a, int num, int den)
+{
+	static const uint16_t MASK[3] = { 0xF800, 0x07E0, 0x001F };
+	uint16_t out = 0;
+
+	for (unsigned i = 0; i < 3; i++) {
+		int cb = b & MASK[i], ca = a & MASK[i];
+		out |= (uint16_t)((cb + (ca - cb) * num / den) & MASK[i]);
+	}
+	return out;
+}
+
+static void box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill, uint16_t around)
+{
+	ST7735S_FillRect(x, y, w, h, fill);
+	ST7735S_FillRect(x, y, 1, 1, around);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), y, 1, 1, around);
+	ST7735S_FillRect(x, (uint8_t)(y + h - 1u), 1, 1, around);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), (uint8_t)(y + h - 1u), 1, 1, around);
+}
+
+static unsigned slen(const char *t)
+{
+	unsigned n = 0;
+
+	while (t[n])
+		n++;
+	return n;
+}
+
+/* a word in a tag: its color behind, the panel's corners; the x after it */
+static uint8_t tag(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg, uint16_t around)
+{
+	uint8_t w = (uint8_t)(6u * slen(t) + 3u);
+
+	box(x, y, w, 10, fill, around);
+	UI_PrintString(t, (uint8_t)(x + 2u), (uint8_t)(y + 1u), fg, fill, 1);
+	return (uint8_t)(x + w + 3u);
+}
+
+/* the result's color: OK and DELETED green, FAILED red, LINK LOST yellow, the rest (RESTARTING...) the info color */
+static uint16_t said(const char *m)
+{
+	return m[0] == 'O' || m[0] == 'D' ? COLOR_RX : m[0] == 'F' ? COLOR_TX : m[0] == 'L' ? COLOR_WARN : COLOR_INFO;
+}
+
+#define V_BUSY 1u
+#define V_WAIT 2u
+#define V_ASK  3u
+
 static void draw(bool full)
 {
+	static uint8_t drawn, shown_kind, shown_top, shown_notes;
+	static const char *shown_msg;
 	char b[24], *o;
 	bool del = deleting();
+	uint16_t tint = mix(COLOR_BG, COLOR_ACCENT, 1, 6), faint = mix(COLOR_BG, COLOR_ACCENT, 1, 10);
+	uint8_t view = UPD_Busy() || s_msg ? V_BUSY : s_state == GO ? V_WAIT : V_ASK;
 
+	if (view != drawn)
+		full = true;                         /* another view: nothing of the last one stays */
+	drawn = view;
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		UI_TitleBar(del ? "DELETE" : "UPDATE", "");
 	}
-	if (UPD_Busy() || s_msg) {
-		UI_PrintPadded(s_kind ? "RECEIVING" : "", 2, 24, COLOR_TEXT, COLOR_BG, 21);
-		UI_PrintPadded(s_msg ? s_msg : "", 2, 38, COLOR_INFO, COLOR_BG, 21);
-		if (s_kind && s_len) {
-			uint32_t pc = s_off * 100u / s_len;
-			o = APPS_PutInt(b, (int)pc);
-			*o++ = '%';
-			*o = 0;
-			UI_PrintPadded(b, 2, 52, COLOR_TEXT, COLOR_BG, 6);
-			ST7735S_FillRect(2, 66, (uint8_t)(pc * 124u / 100u + 1u), 6, COLOR_ACCENT);
-			ST7735S_FillRect((uint8_t)(3u + pc * 124u / 100u), 66, (uint8_t)(125u - pc * 124u / 100u), 6, COLOR_FAINT);
+	if (view == V_BUSY) {
+		if (full)
+			box(0, 14, LCD_WIDTH, 52, tint, COLOR_BG);
+		/* what is coming ("RECEIVING" and a tag: SYSTEM, APP), or how it ended, at the top of the panel; drawn when
+		 * it changed only, as the rest: painted over in place, never cleared first, so nothing blinks every 250 ms */
+		if (full || shown_kind != s_kind || shown_msg != s_msg) {
+			shown_kind = (uint8_t)s_kind;
+			shown_msg = s_msg;
+			ST7735S_FillRect(2, 17, 124, 46, tint);
+			if (s_kind)
+				tag((uint8_t)(UI_PrintString("RECEIVING", 4, 18, COLOR_TEXT, tint, 1) + 4u), 17, s_msg ? s_msg : "",
+				    COLOR_INFO, COLOR_BG, tint);
+			else if (s_msg) {            /* how it ended, large when it fits, and why under it */
+				unsigned n = slen(s_msg);
+				if (n <= 10u)
+					UI_PrintString(s_msg, (uint8_t)((LCD_WIDTH - 12u * n) / 2u), 24, said(s_msg), tint, 2);
+				else
+					UI_PrintString(s_msg, (uint8_t)((LCD_WIDTH - 6u * n) / 2u), 28, said(s_msg), tint, 1);
+				if (s_reason)
+					UI_PrintString(s_reason, (uint8_t)(slen(s_reason) < 21u ? (LCD_WIDTH - 6u * slen(s_reason)) / 2u : 1u),
+					               46, COLOR_WARN, tint, 1);
+			}
+			/* under the panel: keep the link while it comes; EXIT once it is over (not while it restarts) */
+			ST7735S_FillRect(0, 96, LCD_WIDTH, 32, COLOR_BG);
+			if (s_kind) {
+				UI_PrintString("KEEP THE LINK AND", 13, 100, COLOR_DIM, COLOR_BG, 1);
+				UI_PrintString("THE RADIO ON", 28, 110, COLOR_DIM, COLOR_BG, 1);
+			} else if (!s_restart_ms)
+				UI_KeyLine("|EXIT BACK", 116);
 		}
-		if (s_reason && !s_kind)
-			UI_PrintPadded(s_reason, 2, 80, COLOR_WARN, COLOR_BG, 21);
-		UI_PrintPadded("KEEP THE LINK AND", 2, 96, COLOR_DIM, COLOR_BG, 21);
-		UI_PrintPadded("THE RADIO ON", 2, 106, COLOR_DIM, COLOR_BG, 21);
+		if (s_kind && s_len) {               /* the percentage, large, in 4 places so it stays centred; the bar */
+			uint32_t pc = s_off * 100u / s_len;
+			uint8_t w = (uint8_t)(pc * 116u / 100u);
+			char *e = APPS_PutInt(b + 4, (int)pc);
+			unsigned n = (unsigned)(e - (b + 4)) + 1u;
+
+			*e++ = '%';
+			*e = 0;
+			o = b + 4;
+			while (n < 4u)
+				*--o = ' ', n++;
+			UI_PrintString(o, 40, 30, COLOR_TEXT, tint, 2);
+			if (w)
+				ST7735S_FillRect(6, 52, w, 8, COLOR_ACCENT);
+			if (w < 116u)
+				ST7735S_FillRect((uint8_t)(6u + w), 52, (uint8_t)(116u - w), 8, faint);
+			ST7735S_FillRect(6, 52, 1, 1, tint);           /* its corners cut */
+			ST7735S_FillRect(121, 52, 1, 1, tint);
+			ST7735S_FillRect(6, 59, 1, 1, tint);
+			ST7735S_FillRect(121, 59, 1, 1, tint);
+		}
 		return;
 	}
-	if (s_state == GO) {
-		UI_PrintPadded("WAITING FOR THE PC", 2, 24, COLOR_TEXT, COLOR_BG, 21);
-		UI_KeyLine("|EXIT CANCEL", 116);
+	if (view == V_WAIT) {
+		if (full) {
+			box(0, 14, LCD_WIDTH, 40, tint, COLOR_BG);
+			UI_PrintString("WAITING FOR THE PC", 10, 20, COLOR_TEXT, tint, 1);
+			UI_PrintString("THE PC OR PHONE", 19, 34, COLOR_DIM, tint, 1);
+			UI_PrintString("SENDS THE UPDATE", 16, 43, COLOR_DIM, tint, 1);
+			UI_KeyLine("|EXIT CANCEL", 116);
+		}
 		return;
 	}
-	UI_PrintPadded(!del ? "UPDATE AVAILABLE" : s_want_mods > 1u ? "DELETE THESE APPS?" : "DELETE THIS APP?", 2, 15, COLOR_WARN, COLOR_BG, 21);
-	UI_PrintPadded(del ? s_label + 7 : s_label, 2, 26, COLOR_TEXT, COLOR_BG, 21);
-	o = b;
-	for (const char *q = s_want_sys ? s_want_mods ? "SYSTEM + " : "SYSTEM" : ""; *q; )
-		*o++ = *q++;
-	if (s_want_mods && (!del || s_want_mods > 1u)) {
-		o = APPS_PutInt(o, s_want_mods);
-		for (const char *q = s_want_mods == 1u ? " APP" : " APPS"; *q; )
+	/* asking: what is offered on a panel, then what is new on a fainter one */
+	if (full) {
+		uint8_t x;
+
+		box(0, 14, LCD_WIDTH, 34, tint, COLOR_BG);
+		x = tag(3, 17, del ? "DELETE" : "UPDATE", COLOR_WARN, COLOR_BG, tint);
+		UI_PrintString(!del ? "AVAILABLE" : s_want_mods > 1u ? "THESE APPS?" : "THIS APP?", x, 18, COLOR_WARN, tint, 1);
+		UI_PrintPadded(del ? s_label + 7 : s_label, 4, 28, COLOR_TEXT, tint, 20);
+		o = b;
+		for (const char *q = s_want_sys ? s_want_mods ? "SYSTEM + " : "SYSTEM" : ""; *q; )
 			*o++ = *q++;
+		if (s_want_mods && (!del || s_want_mods > 1u)) {
+			o = APPS_PutInt(o, s_want_mods);
+			for (const char *q = s_want_mods == 1u ? " APP" : " APPS"; *q; )
+				*o++ = *q++;
+		}
+		*o = 0;
+		if (b[0])
+			tag(3, 37, b, COLOR_INFO, COLOR_BG, tint);
+		box(0, 50, LCD_WIDTH, 53, faint, COLOR_BG);
 	}
-	*o = 0;
-	UI_PrintPadded(b, 2, 36, COLOR_INFO, COLOR_BG, 21);
-	for (unsigned r = 0; r < NOTE_SHOWN; r++)
-		UI_PrintPadded(s_note_top + r < s_notes ? s_note[s_note_top + r] : "", 2, (uint8_t)(49u + 10u * r), COLOR_TEXT, COLOR_BG, 21);
-	/* personal build: the keys as badges (ui/keyline.h); UP/DN when the notes go on above or below */
-	UI_KeyLine(s_note_top || s_notes > s_note_top + NOTE_SHOWN ? "UP/DN MORE" : "", 104);
-	UI_KeyLine(del ? "MENU DELETE|EXIT KEEP" : "MENU INSTALL|EXIT LATER", 116);
+	if (full || shown_top != s_note_top || shown_notes != s_notes) {   /* notes come while it asks; UP/DN moves them */
+		shown_top = s_note_top;
+		shown_notes = s_notes;
+		for (unsigned r = 0; r < NOTE_SHOWN; r++)
+			UI_PrintPadded(s_note_top + r < s_notes ? s_note[s_note_top + r] : "", 3, (uint8_t)(52u + 10u * r),
+			               COLOR_TEXT, faint, 20);
+		/* the keys as badges (ui/keyline.h); UP/DN when the notes go on above or below */
+		UI_KeyLine(s_note_top || s_notes > s_note_top + NOTE_SHOWN ? "UP/DN MORE" : "", 104);
+	}
+	if (full)
+		UI_KeyLine(del ? "MENU DELETE|EXIT KEEP" : "MENU INSTALL|EXIT NO", 116);
 }
 
 static void enter(void)

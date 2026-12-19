@@ -1102,6 +1102,11 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] The wave and the bars (main screen SCOPE VIEW, FM RADIO, while sending): they move over the whole height with
       the sound, also on compressed broadcast FM; mostly green, yellow higher up, red only at the peaks. BARS: the
       newest sound in the middle, moving outward, each bar its own height and color
+- [ ] UPDATE screen (an app or the system from the page): asking on panels with tags, the notes scroll with UP/DOWN,
+      MENU INSTALL and EXIT NO fit the bottom line; waiting; receiving with a large percentage and a bar; OK, DELETED
+      or FAILED large with the reason under it and EXIT BACK; nothing of one view stays on the next
+- [ ] Main screen spectrum: each column in its level's color (green, yellow, red for a strong one), the strongest with
+      a white cap, the own frequency's column blue; the scan map colored the same way
 
 ## Display windows (personal build)
 
