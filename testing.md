@@ -983,6 +983,7 @@ preview; not yet on a radio.
 - [ ] PRIORITY OFF: no more gaps; the setting is kept after a restart
 - [ ] REPLY SIDE 5S with dual watch: after a signal on B, PTT-A sends on B within 5 s, on A after; UNTIL KEY: on B until any key is pressed; PTT-B always on B
 - [ ] END BEEP ON: a short beep here when a signal ends (not for a burst under half a second, not while scanning); a second radio hears nothing of it
+- [ ] END BEEP BEEP, TWO-TONE (high then low) and CHIRP (a quick rise) each sound as named; a new signal cuts it short; the choice is kept over power-off
 - [ ] TONE SEEN: a repeater or radio sending CTCSS (and one sending DCS), received on a VFO with no RX tone: its tone shows in green in the RX row (one side) or as a green tag (two sides) within about half a second; it does not cut or pop the audio; a channel with an RX tone still opens on it as before
 
 ## Menu: more rows

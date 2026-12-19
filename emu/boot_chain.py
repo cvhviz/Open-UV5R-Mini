@@ -510,6 +510,11 @@ def main():
                 print('#dac %d %d %d %d' % (clock[0], c.R[0], c.R[1], c.R[2]), flush=True)
                 ret(1)
             m.observe[sysm['FMRX_Tone2']] = dac_tone
+        if a.tones and 'FMRX_Beep' in sysm:  # a beep on the MCU's DAC (the key beeps, END BEEP): reported, played
+            def dac_beep(c):
+                print('#beep %d %d %d' % (clock[0], c.R[0], c.R[1]), flush=True)
+                ret(1)
+            m.observe[sysm['FMRX_Beep']] = dac_beep
         if a.fmplay:                     # broadcast FM without the FM block: on from BCAST_Start to BCAST_Stop
             fm_on = [0]
             def fm_start(c):
