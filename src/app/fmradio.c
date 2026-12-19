@@ -179,9 +179,15 @@ static void rds_text(void)
 			copy(s_f.pty, RDS_PtyName(r->pty), sizeof s_f.pty);
 	}
 	put_local(s_f.clock, r);
-	if (r->pi)
-		copy(s_f.ps, r->ps, sizeof s_f.ps);
-	else
+	if (r->pi) {
+		bool blank = true;
+
+		for (unsigned i = 0; i < 8u && r->ps[i]; i++)
+			blank = blank && r->ps[i] == ' ';
+		/* personal build: no name yet, or a blank one (a station that scrolls the song through its name sends
+		 * blanks between titles): the call sign, or the PI, in its place, as RDS is coming in */
+		copy(s_f.ps, blank ? s_f.call : r->ps, sizeof s_f.ps);
+	} else
 		s_f.ps[0] = 0;
 	while (n && r->rt[n - 1u] == ' ')
 		n--;

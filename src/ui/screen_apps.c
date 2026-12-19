@@ -591,7 +591,7 @@ static void fm_draw(const UiFm_t *f, bool full)
 			ST7735S_FillRect(2, (uint8_t)(FM_RDS_Y + 2u), 124, 18, tint);
 			if (n)
 				fm_name(f->ps, n, (uint8_t)(FM_RDS_Y + 2u), COLOR_TEXT, tint);
-			else
+			else if (!f->rt[0])          /* personal build: not while radio text comes in */
 				UI_PrintString("NO RDS YET", 34, (uint8_t)(FM_RDS_Y + 7u), COLOR_DIM, tint, 1);
 		}
 		if (full || differ(f->rt, o->rt))

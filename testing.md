@@ -1093,6 +1093,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       G107
 - [ ] RDS keeps sync through short fades: S stays at 0 or 1 where it lost sync often before (sync is lost only when
       more than 35 of 50 blocks are bad, as gr-rds); the name and text keep coming
+- [ ] FM RADIO 2.5: a station whose name is blank or not heard yet, with RDS coming in, shows its call sign large in
+      the name's place, not NO RDS YET; NO RDS YET only with no RDS at all
 
 ## Display windows (personal build)
 
