@@ -1026,4 +1026,5 @@ in the name shows one word after another. PC: `python tests/ui_preview.py` (`bui
 - [ ] BARS and WAVE move with the sound as they do on the main screen, loud or quiet station alike
 - [ ] A station that scrolls the song in its name shows whole words, never two mixed
 - [ ] A station with radio text shows it under the name, and on the RDS page
-- [ ] The bottom line: = SEEK, A/B VIEW, * and F+UP for the volume
+- [ ] The bottom line: = SEEK and A/B VIEW; no volume keys or tag, the knob sets it
+- [ ] RDS fills in on the FM view with BARS or WAVE moving, as fast as on the RDS page; tags do not flash

@@ -15,9 +15,11 @@ class Emu extends LineLink {
   constructor(ext) {
     super();
     this.lcd = '';
-    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--calib', '--lcd', '--ext', ext], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.fmrx = [];
+    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--calib', '--lcd', '--fmplay', '--ext', ext], { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (/OUTSIDE/.test(l)) check(false, l);
+      else if (l.startsWith('#fmrx ')) this.fmrx.push(l.slice(6));
       else if (l.startsWith('#lcd ')) { const x = l.split(' ')[2]; if (x !== 'same') this.lcd = x; }
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
     });
@@ -188,6 +190,19 @@ await r.key('6');                                     // and AIR
 await r.wait(2500);
 await r.shot('band');
 check((await r.state()).includes('app SDR'), 'bands: still in SDR');
+// WFM (1.6): the broadcast band, heard through the FM receiver; MENU again stops it
+for (let i = 0; i < 4; i++) { await r.key('#'); await r.key('6'); }   // AIR -> MARINE, WEATHER, FRS, FM BCAST
+await r.wait(1500);
+await r.key('MENU');
+await r.wait(1200);
+s = await r.shot('wfm');
+check(r.fmrx.includes('open 98000'), 'FM BCAST, MENU: the FM receiver plays 98.0 MHz: ' + r.fmrx.join(', '));
+await r.key('UP');                                    // the cursor up a column while listening: the FM receiver tunes there
+await r.wait(800);
+check(r.fmrx.some(x => x.startsWith('tune ')), 'moved while listening: the FM receiver tunes: ' + r.fmrx.join(', '));
+await r.key('MENU');
+await r.wait(800);
+check(r.fmrx.at(-1) === 'close', 'MENU again: the FM receiver closed, the sweep on: ' + r.fmrx.join(', '));
 r.p.stdin.write('CSS 0\n');
 await r.key('EXIT');
 await r.wait(500);
