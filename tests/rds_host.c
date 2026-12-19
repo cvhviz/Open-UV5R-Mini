@@ -21,7 +21,7 @@ int main(int argc, char **argv)
 		return 2;
 	RDS_Reset((uint32_t)strtoul(argv[2], 0, 10));
 	static char seen_ps[9], seen_rt[65], seen_ptyn[9];
-	static unsigned seen_pty;  /* each change of the texts is printed, for what was on screen */
+	static unsigned seen_pty, seen_flags;  /* each change of the texts is printed, for what was on screen */
 	while (fread(blk, sizeof blk[0], 512, f) == 512) {
 		RDS_FeBlock(blk, 512);
 		RDS_Poll();
@@ -32,6 +32,10 @@ int main(int argc, char **argv)
 			if (strcmp(n->rt, seen_rt)) { strcpy(seen_rt, n->rt); printf("~rt [%s]\n", n->rt); }
 			if (strcmp(n->ptyn, seen_ptyn)) { strcpy(seen_ptyn, n->ptyn); printf("~ptyn [%s]\n", n->ptyn); }
 			if (n->pty != seen_pty) { seen_pty = n->pty; printf("~pty [%u]\n", n->pty); }
+			if ((unsigned)(n->tp | n->ta << 1 | n->ms << 2) != seen_flags) {
+				seen_flags = (unsigned)(n->tp | n->ta << 1 | n->ms << 2);
+				printf("~flags [%u%u%u]\n", n->tp, n->ta, n->ms);
+			}
 		}
 		if (!first_sync && RDS_Info()->sync)
 			first_sync = nblk;

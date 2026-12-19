@@ -1041,3 +1041,4 @@ closed first. About 4 KB of RAM is free again.
 - [ ] A power-on picture and a font sent from the web page arrive whole
 - [ ] FM RADIO: A/B to the RDS page and back draws each screen whole, with nothing left over from the other
 - [ ] FM RADIO on a weak station: the type tag (COUNTRY, NEWS...) stays on the station's own and does not cycle
+- [ ] The RDS page on a weak station: TP, TA and MUSIC/SPEECH stay as the station sends them and do not cycle

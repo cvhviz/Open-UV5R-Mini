@@ -174,6 +174,7 @@ static uint8_t  s_mask, s_clean;        /* blocks of this group heard, and heard
                                          * bits 4-7: with one bit corrected (personal build, 2026-12-19) */
 static uint16_t s_pi_cand, s_ps_cand[4];
 static uint8_t  s_pty_cand, s_pty_runs;   /* the programme type heard, and how many groups running (personal build) */
+static uint8_t  s_flag_cand, s_flag_runs[3];   /* TP, TA, MS as heard (a bit each), and how many groups running */
 static uint8_t  s_ps_twice;             /* the name's pairs heard the same twice running, a bit each (personal build) */
 static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once;
                                          * bits 4-7: the station name's pairs heard in this round (personal build) */
@@ -280,6 +281,20 @@ static unsigned sure(void)
 	return (s_clean | s_clean >> 4) & 15u;
 }
 
+/* A flag of block B (TP, TA, MS): shown only once a sure B gives the same three times running, as the type (personal
+ * build: on a weak station the RDS page's tags went between TP and MUSIC) */
+static void flag_seen(unsigned i, bool v, bool *shown)
+{
+	if ((bool)((s_flag_cand >> i) & 1u) != v) {
+		s_flag_cand ^= (uint8_t)(1u << i);
+		s_flag_runs[i] = 0;
+	}
+	if (s_flag_runs[i] < 3u && ++s_flag_runs[i] == 3u && *shown != v) {
+		*shown = v;
+		s_changed = true;
+	}
+}
+
 static void group_done(void)
 {
 	uint16_t b = s_g[1];
@@ -301,7 +316,8 @@ static void group_done(void)
 			s_changed = true;
 		}
 	}
-	s_info.tp = (b >> 10) & 1u;
+	if (sure() & 2u)
+		flag_seen(0, (b >> 10) & 1u, &s_info.tp);
 	if (s_mask & 1u) {                   /* PI: the same twice before it is shown */
 		if (s_g[0] == s_pi_cand && s_info.pi != s_g[0]) {
 			s_info.pi = s_g[0];
@@ -311,12 +327,14 @@ static void group_done(void)
 	}
 	if (type == 0u) {                    /* 0A/0B: flags, two characters of the station name, two AFs (0A) */
 		unsigned seg = b & 3u;
-		s_info.ta = (b >> 4) & 1u;
-		s_info.ms = (b >> 3) & 1u;
-		if (b & 4u)                      /* DI: one bit a segment, segment 0 is the most significant */
-			s_info.di |= (uint8_t)(8u >> seg);
-		else
-			s_info.di &= (uint8_t)~(8u >> seg);
+		if (sure() & 2u) {               /* the flags only from a sure B */
+			flag_seen(1, (b >> 4) & 1u, &s_info.ta);
+			flag_seen(2, (b >> 3) & 1u, &s_info.ms);
+			if (b & 4u)                  /* DI: one bit a segment, segment 0 is the most significant */
+				s_info.di |= (uint8_t)(8u >> seg);
+			else
+				s_info.di &= (uint8_t)~(8u >> seg);
+		}
 		if ((sure() & 10u) == 10u) {
 			/* the whole name at once, from the four pairs of one round (personal build, 2026-12-19): many stations
 			 * send the song a word at a time in the name ("scrolling PS"), and pairs shown as they came mixed two
@@ -532,6 +550,9 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_ps_twice = 0;
 	s_pty_cand = 0;
 	s_pty_runs = 0;
+	s_flag_cand = 0;
+	for (int i = 0; i < 3; i++)
+		s_flag_runs[i] = 0;
 	s_rt_ab = 2;
 	s_info = (RdsInfo_t){ 0 };
 	for (int i = 0; i < 8; i++)
