@@ -925,6 +925,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	u->step = u->air833 ? 833u : (uint16_t)(RADIO_StepAt(vf->step) / (vf->mod == MOD_USB ? 25u : 1u));   /* as RADIO_Step tunes */
 	u->dbm = u->dbm_now = u->noise = 0;
 	u->fm_level = 0;
+	u->pk = 0;
 	u->fm_on = false;
 	u->scan_skip = u->ptt_id = false;
 }
@@ -1093,31 +1094,55 @@ static void main_view(UiMain_t *v)
 		 * on, again when the signal ends or the side changes */
 		static Level_t sig;
 		static uint8_t sig_side;
+		static int16_t bar16;            /* personal build: the bar's level, dBm x 16: up at once, down smoothly */
+		static uint8_t pk, pk_hold, pk_ms;   /* and its peak hold, 0..100 of the bar (as FM RADIO's, the SDR app's meter) */
 		if (st != RADIO_TX && meter_live()) {
 			int dbm = (int)RADIO_Rssi() / 2 - 160;
 			dbm = dbm < -159 ? -159 : dbm > -1 ? -1 : dbm;
-			u->dbm_now = (int16_t)dbm;
 			if (sig_side != tuned)
-				sig.q = 0;
+				sig.q = 0, bar16 = 0, pk = 0;
+			bar16 = !bar16 || dbm * 16 >= bar16 ? (int16_t)(dbm * 16)
+			                                    : (int16_t)(bar16 - (bar16 - dbm * 16) / 32 - 1);   /* a quarter in 100 ms */
+			u->dbm_now = (int16_t)((bar16 - 8) / 16);
 			sig_side = (uint8_t)tuned;
 			u->dbm = level_shown(&sig, dbm);
 		} else
-			sig.q = 0;
+			sig.q = 0, bar16 = 0;
 		if (BCAST_On()) {                /* broadcast FM playing: its own level */
 			u->state = UI_STATE_RX;
 			/* the FM receiver's level, read twice a second (the FM app reads it once a second). On a radio
 			 * (2026-12-15) it is negative, dBm-like: strong stations -40 and -30. The bars span -100 to -20, 80 dB
 			 * as the BK4819's; a positive reading keeps the old 0-60 scale */
-			static uint16_t fm_ms = 500u;
-			if ((fm_ms = (uint16_t)(fm_ms + APP_TICK_MS)) >= 500u) {
+			/* personal build: 10 times a second, up at once and down a quarter of the way (as FM RADIO's bar) */
+			static uint16_t fm_ms = 100u;
+			static uint8_t fm_lv;
+			if ((fm_ms = (uint16_t)(fm_ms + APP_TICK_MS)) >= 100u) {
 				fm_ms = 0;
 				s_fm_raw = (int16_t)BCAST_Level();
+				int l = s_fm_raw > 0 ? s_fm_raw : (s_fm_raw + 100) * 60 / 80;
+				l = l < 0 ? 0 : l > 60 ? 60 : l;
+				fm_lv = l >= fm_lv ? (uint8_t)l : (uint8_t)(fm_lv - (fm_lv - l + 3) / 4);
 			}
-			int lv = s_fm_raw > 0 ? s_fm_raw : (s_fm_raw + 100) * 60 / 80;
-			lv = lv < 0 ? 0 : lv > 60 ? 60 : lv;
+			int lv = fm_lv;
 			u->fm_level = (uint8_t)lv;
 			u->meter = (int8_t)(lv * UI_METER_BARS / 60);
 			u->fm_on = true;
+		}
+		{                                /* the peak hold: up at once, a second still, then down 2 every 100 ms */
+			int pct = st == RADIO_TX ? 0 : u->dbm_now ? (u->dbm_now + 130) * 100 / 80 : u->fm_level * 100 / 60;
+			pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+			if (!pct)
+				pk = 0;
+			else if (pct >= pk)
+				pk = (uint8_t)pct, pk_hold = 10u;
+			else if ((pk_ms = (uint8_t)(pk_ms + APP_TICK_MS)) >= 100u) {
+				pk_ms = 0;
+				if (pk_hold)
+					pk_hold--;
+				else
+					pk = pk > pct + 2 ? (uint8_t)(pk - 2u) : (uint8_t)pct;
+			}
+			u->pk = pk;
 		}
 		if (!s_peek)
 			s_meter_kept = u->meter;

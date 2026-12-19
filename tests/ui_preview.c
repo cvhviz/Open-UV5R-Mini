@@ -302,6 +302,7 @@ static int single_scenes(const char *dir)
 		UiMain_t h = s;
 		h.side[0].state = UI_STATE_RX;
 		h.side[0].dbm = h.side[0].dbm_now = -85;
+		h.side[0].pk = 70;               /* personal build: the peak hold, -74 dBm (a white segment) */
 		h.side[0].rx_tone[0] = h.side[0].tx_tone[0] = h.side[0].tone[0] = 0;
 		h.side[0].tone_kind = UI_TONE_NONE;
 		strcpy(h.side[0].heard, "100.0");
@@ -703,6 +704,7 @@ int main(int argc, char **argv)
 		w.side[0].state = UI_STATE_RX;
 		w.side[0].meter = 5;
 		w.side[0].fm_level = 44;         /* app.c: the FM receiver's level, 0-60 */
+		w.side[0].pk = 85;               /* personal build: the peak hold */
 		w.active = 0;
 		w.entry[0] = 0;
 		w.scan = w.battery_low = w.warning = false;
