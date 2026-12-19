@@ -39,6 +39,9 @@ int PROGRAM_PollBt(void);
 
 /* Set up the cable UART at 115200 (call once at start-up). */
 void PROGRAM_Init(void);
+/* Personal build: the sector being written goes to the flash and the scratch RAM it was in is free again (before an
+ * app or an update takes gScratch, app/scratch.h). */
+void PROGRAM_SectorDrop(void);
 
 /* Call every main-loop tick. When the programming software says hello (on the cable, or with PROGRAM_BT over
  * Bluetooth), this runs the whole session on that link (blocking, with the PROGRAM screen) and returns how it ended:

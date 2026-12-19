@@ -53,6 +53,7 @@ def main():
     ap.add_argument('--lcd', action='store_true', help='with --serve: the display is drawn, and LCD prints the screen')
     ap.add_argument('--tones', action='store_true', help='with --serve: the BK4819 tone registers (0x30, 0x70-0x72) and the DAC sidetone (FMRX_Tone2, answered as played) as event lines')
     ap.add_argument('--fmplay', action='store_true', help='with --serve: the FM receiver (bcast.c) starts and plays, its sound rising and falling (BCAST_AudioPeak), as the emulator has no FM block')
+    ap.add_argument('--calls', default='', help='with --serve: a #call NAME line each time one of these system functions (comma-separated) starts')
     ap.add_argument('--pins', action='store_true', help='with --serve: changes of the lamp/backlight/LED pins and the P33 red LED, as event lines')
     ap.add_argument('--drop', type=lambda x: int(x, 16), help='a module address to leave empty')
     ap.add_argument('--add', action='append', default=[], metavar='ADDR=FILE', help='a module put into the flash at an address')
@@ -515,6 +516,8 @@ def main():
                 print('#beep %d %d %d' % (clock[0], c.R[0], c.R[1]), flush=True)
                 ret(1)
             m.observe[sysm['FMRX_Beep']] = dac_beep
+        for n in filter(None, a.calls.split(',')):   # --calls: when a function starts (it still runs)
+            m.observe[sysm[n]] = (lambda name: lambda c: print('#call %s' % name, flush=True))(n)
         if a.fmplay:                     # broadcast FM without the FM block: on from BCAST_Start to BCAST_Stop
             fm_on = [0]
             def fm_start(c):

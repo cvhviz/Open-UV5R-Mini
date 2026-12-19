@@ -4,6 +4,7 @@
 #include "app/battery.h"
 #include "app/keys.h"
 #include "app/monitor.h"
+#include "app/program.h"
 #include "app/scratch.h"
 #include "app/version.h"
 #include "bsp/ac695n.h"
@@ -541,6 +542,7 @@ static bool take_out(uint32_t at)
 {
 	uint32_t n = owned(at);
 
+	PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
 	s_kind = T_NONE;                     /* gScratch is used here */
 	if (n > 1u ? erase(MAP_FL(at), MAP_SECTOR) : unit_write(MAP_FL(at), 0)) {
 		own(at, 0);
@@ -859,6 +861,7 @@ bool UPD_Command(const char *s)
 			return fail("memory");
 		s_len = v[0];
 		s_off = 0;
+		PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
 		s_kind = T_SYS;
 		s_msg = "SYSTEM";
 		return true;
@@ -873,6 +876,7 @@ bool UPD_Command(const char *s)
 		s_len = v[1];
 		s_crc = v[2];
 		s_off = 0;
+		PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
 		s_kind = T_MOD;
 		s_reason = 0;
 		s_msg = "APP";
@@ -889,6 +893,7 @@ bool UPD_Command(const char *s)
 		s_len = v[0];
 		s_crc = v[1];
 		s_off = 0;
+		PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
 		s_kind = v[0] > SCRATCH_LEN ? T_XBIG : T_SHELF;
 		s_reason = 0;
 		s_msg = "APP";

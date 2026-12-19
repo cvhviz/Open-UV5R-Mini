@@ -8,5 +8,8 @@
 #define SCRATCH_LEN 0x4000u
 extern uint8_t gScratch[SCRATCH_LEN];
 uint8_t *SCRATCH_Get(uint32_t *len);     /* for the apps */
+/* Personal build: for programming's 4 KB sector (CHIRP, the power-on picture, the fonts: app/program.c). The app that
+ * has the scratch RAM is closed first (a background one ended); none has it after. */
+uint8_t *SCRATCH_ForProgram(void);
 
 #endif
