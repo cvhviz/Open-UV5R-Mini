@@ -1028,19 +1028,31 @@ void UI_MainDraw(const UiMain_t *v, bool full)
 	bool text = full || differ(v->bottom, s_shown.bottom) || v->bottom_color != s_shown.bottom_color
 	            || v->bottom_split != s_shown.bottom_split || v->bottom_color2 != s_shown.bottom_color2
 	            || v->bottom_side != s_shown.bottom_side || v->bottom_num != s_shown.bottom_num;
+	/* personal build (2026-12-19): with a side's badge the text starts after the spaces left for it, so a change in the
+	 * text (the noise floor at the right, a few times a second) does not paint over the badge and its number, which
+	 * are drawn again only when they change: they flickered */
+	uint8_t skip = 0;
+	bool badge = v->bottom_side && (full || v->bottom_side != s_shown.bottom_side || v->bottom_num != s_shown.bottom_num
+	                                || v->bottom_color != s_shown.bottom_color);
+	if (v->bottom_side)
+		while (skip < 6u && v->bottom[skip] == ' ')
+			skip++;
 	if (text && v->bottom_split && v->bottom_split < 21u) {
 		/* two colors: the RX time, then the DTMF heard */
 		char left[22];
-		uint8_t k = 0;
+		uint8_t k = skip;
 		for (; k < v->bottom_split && v->bottom[k]; k++)
-			left[k] = v->bottom[k];
-		left[k] = 0;
-		UI_PrintPadded(left, 0, BOTTOM_Y + 2, v->bottom_color, COLOR_BG, v->bottom_split);
-		UI_PrintPadded(v->bottom + k, (uint8_t)(6u * v->bottom_split), BOTTOM_Y + 2, v->bottom_color2, COLOR_BG,
-		               (uint8_t)(21u - v->bottom_split));
+			left[k - skip] = v->bottom[k];
+		left[k - skip] = 0;
+		if (v->bottom_split > skip)
+			UI_PrintPadded(left, (uint8_t)(6u * skip), BOTTOM_Y + 2, v->bottom_color, COLOR_BG,
+			               (uint8_t)(v->bottom_split - skip));
+		UI_PrintPadded(v->bottom + k, (uint8_t)(6u * k), BOTTOM_Y + 2, v->bottom_color2, COLOR_BG,
+		               (uint8_t)(21u - k));
 	} else if (text)
-		UI_PrintPadded(v->bottom, 0, BOTTOM_Y + 2, v->bottom_color, COLOR_BG, 21);
-	if (text && v->bottom_side) {        /* the side's badge and number tag, as on its panel ("(B) [003] PMR3") */
+		UI_PrintPadded(v->bottom + skip, (uint8_t)(6u * skip), BOTTOM_Y + 2, v->bottom_color, COLOR_BG, (uint8_t)(21u - skip));
+	if (badge) {                         /* the side's badge and number tag, as on its panel ("(B) [003] PMR3") */
+		ST7735S_FillRect(0, BOTTOM_Y + 1, (uint8_t)(6u * skip), 10, COLOR_BG);
 		UI_DrawIcon(v->bottom_side == 2u ? &ICON_SIDE_B : &ICON_SIDE_A, 0, BOTTOM_Y + 1, v->bottom_color, COLOR_BG);
 		if (v->bottom_num != UI_NUM_NONE) {
 			char t[4];
