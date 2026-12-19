@@ -401,8 +401,11 @@ static void fm_row_end(uint8_t x, uint8_t y)
 
 static uint8_t  s_fm_drawn[UI_SCOPE_N]; /* BARS, WAVE: each column's height as drawn; 0xFF: not drawn */
 static uint8_t  s_fm_next;               /* the column to look at next */
-#define FM_COLS_A_CALL 8u                /* columns looked at a call: a few at a time, so RDS keeps its idle time */
-static bool     s_fm_bars;             /* SCOPE SHOWS BARS, as last drawn (else WAVE) */
+#define FM_COLS_A_CALL UI_SCOPE_N        /* columns looked at a call: all of them (personal build, 2026-12-19: 8 a call
+                                          * drew a frame over 5 ticks while BARS and WAVE move every 60 ms, so a pass
+                                          * showed half old, half new; only the changed ones are drawn, a few ms) */
+static const bool s_fm_bars = true;     /* personal build (2026-12-19): FM RADIO shows BARS always, whatever SCOPE SHOWS
+                                          * says for the main screen */
 
 #define FM_TOP_Y   13u                   /* the frequency's panel */
 #define FM_TOP_H   31u
@@ -535,10 +538,6 @@ static void fm_draw(const UiFm_t *f, bool full)
 	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
 	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
 	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
-	if (APP_ScopeBars() != s_fm_bars) {  /* SCOPE SHOWS changed: all again */
-		s_fm_bars = APP_ScopeBars();
-		full = true;
-	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		title_bar("FM RADIO", f->clock[0] ? f->clock : 0);
