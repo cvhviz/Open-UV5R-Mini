@@ -106,6 +106,112 @@ def main():
     reads = 0
     check('zone with only deleted members', lib.ZONES_Next(0, -1, 1), -1)
     check(f'zone lookup read budget ({reads:,} reads)', reads <= 2 * 999, True)
+
+    # writing (ZONES_Write, ZONES_Member): built again with saving in, the erase and program the test's
+    dll2 = os.path.join(out, 'zones_w.dll')
+    subprocess.run(['gcc', '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared', '-DCHANNELS_HOST_TEST',
+                    '-DSETTINGS_ENABLE_SAVE=1', '-I', os.path.join(ROOT, 'src')]
+                   + [os.path.join(ROOT, 'src', p) for p in ('store/zones.c', 'store/channels.c', 'radio/tones.c')]
+                   + ['-o', dll2], check=True)
+    w = ctypes.CDLL(dll2)
+    erase_t = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint32)
+    prog_t = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32)
+    w.zones_host_read.argtypes = [read]
+    w.zones_host_write.argtypes = [erase_t, prog_t]
+    w.ZONES_Write.argtypes = [ctypes.c_char_p]
+    w.ZONES_Write.restype = ctypes.c_bool
+    w.ZONES_Member.restype = ctypes.c_bool
+    w.STORE_Sector.restype = ctypes.c_void_p
+    cut = [None]                                       # programs left before the power goes, or None
+    writes = []
+
+    def erase(a):
+        if not 0xC000 <= a < 0xD000:
+            return -1
+        FLASH[a:a + 0x1000] = b'\xFF' * 0x1000
+        writes.append(('erase', a))
+        return 0
+
+    def prog(a, buf, n):
+        if cut[0] is not None:
+            if cut[0] == 0:
+                return -1
+            cut[0] -= 1
+        if not 0xC000 <= a < 0xD000:
+            return -1
+        data = ctypes.string_at(buf, n)
+        FLASH[a:a + n] = bytes(x & y for x, y in zip(FLASH[a:a + n], data))
+        writes.append(('prog', a, n))
+        return 0
+
+    cb_r, cb_e, cb_p = read(read_flash), erase_t(erase), prog_t(prog)
+    w.zones_host_read(cb_r)
+    w.zones_host_write(cb_e, cb_p)
+
+    def wname(z):
+        b = ctypes.create_string_buffer(13)
+        w.ZONES_Name(z, b)
+        return b.value
+
+    def image(zones):
+        sec = bytearray(4096)
+        sec[5] = len(zones)
+        for i, (name, members) in enumerate(zones):
+            sec[0x200 + 16 * i:0x200 + 16 * i + 12] = name.encode().ljust(12, b'\0')
+            for n in members:
+                sec[0x400 + 128 * i + (n >> 3)] |= 1 << (n & 7)
+        return bytes(sec)
+
+    channels([0, 5, 9, 500, 998])
+    FLASH[0xC000:0xD000] = b'\xFF' * 0x1000
+    writes.clear()
+    check('a new table from blank flash', w.ZONES_Write(image([('HOME', [5]), ('NEW', [])])), True)
+    check('it reads as two zones', w.ZONES_Check(), 2)
+    check('the header written last', writes[-1], ('prog', 0xC000, 64))
+    check('an empty zone is kept', [wname(1), w.ZONES_Next(1, -1, 1)], [b'NEW', -1])
+    check('member count filled in', struct.unpack_from('<H', FLASH, 0xC20C)[0], 1)
+    check('channel 9 into NEW', w.ZONES_Member(1, 9, True), True)
+    check('NEW has it, HOME is as it was', [bool(w.ZONES_Has(1, 9) & 1), bool(w.ZONES_Has(0, 5) & 1),
+                                            bool(w.ZONES_Has(0, 9) & 1)], [True, True, False])
+    check('and its count', struct.unpack_from('<H', FLASH, 0xC21C)[0], 1)
+    check('channel 5 out of HOME', w.ZONES_Member(0, 5, False), True)
+    check('HOME has no member, still two zones', [bool(w.ZONES_Has(0, 5) & 1), w.ZONES_Check()], [False, 2])
+    check('putting in what is in: no write', (writes.clear(), w.ZONES_Member(1, 9, True), writes)[1:], (True, []))
+    check('zone past the count refused', w.ZONES_Member(2, 9, True), False)
+    check('channel 999 refused', w.ZONES_Member(0, 999, True), False)
+    before = bytes(FLASH[0xC000:0xD000])
+    bad_name = bytearray(image([('OK', [1]), ('', [2])]))
+    check('an empty name refuses the write', w.ZONES_Write(bytes(bad_name)), False)
+    bad_name[0x210:0x213] = b'A\0B'
+    check('a name not zero padded is refused', w.ZONES_Write(bytes(bad_name)), False)
+    bad_name[0x210:0x213] = b'\x01BC'
+    check('a name not printable is refused', w.ZONES_Write(bytes(bad_name)), False)
+    check('the flash left as it was', bytes(FLASH[0xC000:0xD000]) == before, True)
+    tail = bytearray(image([('T', [998])]))
+    tail[0x400 + 124] |= 0x80
+    tail[0x400 + 127] = 0xFF
+    check('bits from 999 on are cleared, not refused', [w.ZONES_Write(bytes(tail)), w.ZONES_Check()], [True, 1])
+    big = image([('Z%d' % i, [i]) for i in range(24)])
+    check('24 zones', [w.ZONES_Write(big), w.ZONES_Check()], [True, 24])
+    check('25 refused', w.ZONES_Write(b'\0' * 5 + b'\x19' + b'\0' * 4090), False)
+    # a zone deleted: the later ones move down, and the channels are not touched
+    chans = bytes(FLASH[0:999 * 32])
+    dele = bytearray(image([('A', [0]), ('B', [5]), ('C', [500])]))
+    w.ZONES_Write(bytes(dele))
+    dele[0x210:0x230] = dele[0x220:0x240]
+    dele[0x480:0x500] = dele[0x500:0x580]
+    dele[5] = 2
+    check('a zone deleted', [w.ZONES_Write(bytes(dele)), w.ZONES_Check(), wname(1)], [True, 2, b'C'])
+    check('its members are channels still', [bytes(FLASH[0:999 * 32]) == chans, bool(w.ZONES_Has(1, 500) & 1)],
+          [True, True])
+    # the power goes partway through: the header is the last write, so the radio sees no table, never a wrong one
+    for left in (0, 1):                                # before the body; after the body, before the header
+        w.ZONES_Write(image([('A', [0]), ('B', [5])]))
+        cut[0] = left
+        w.ZONES_Write(image([('A', [0, 5, 9])]))
+        cut[0] = None
+        check('cut after %d of 2 writes: no table, not a wrong one' % left, w.ZONES_Check(), 0)
+
     print('ALL OK' if not bad else '%d FAILED' % bad)
     sys.exit(1 if bad else 0)
 

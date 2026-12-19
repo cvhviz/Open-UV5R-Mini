@@ -124,6 +124,7 @@ static const ZoneFeature_t ZONE_FEATURE = {
 	.rev = ZONE_FEATURE_REV,
 	.get = APP_Zone,
 	.set = APP_ZoneSet,
+	.write = APP_ZoneWrite,
 };
 
 #if MON_ENABLE
