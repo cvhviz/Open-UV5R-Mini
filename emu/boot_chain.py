@@ -52,6 +52,7 @@ def main():
     ap.add_argument('--texts', action='store_true', help='with --serve: what is printed, and the power-hold latch (PB10), as event lines')
     ap.add_argument('--lcd', action='store_true', help='with --serve: the display is drawn, and LCD prints the screen')
     ap.add_argument('--tones', action='store_true', help='with --serve: the BK4819 tone registers (0x30, 0x70-0x72) and the DAC sidetone (FMRX_Tone2, answered as played) as event lines')
+    ap.add_argument('--fmplay', action='store_true', help='with --serve: the FM receiver (bcast.c) starts and plays, its sound rising and falling (BCAST_AudioPeak), as the emulator has no FM block')
     ap.add_argument('--pins', action='store_true', help='with --serve: changes of the lamp/backlight/LED pins and the P33 red LED, as event lines')
     ap.add_argument('--drop', type=lambda x: int(x, 16), help='a module address to leave empty')
     ap.add_argument('--add', action='append', default=[], metavar='ADDR=FILE', help='a module put into the flash at an address')
@@ -509,6 +510,28 @@ def main():
                 print('#dac %d %d %d %d' % (clock[0], c.R[0], c.R[1], c.R[2]), flush=True)
                 ret(1)
             m.observe[sysm['FMRX_Tone2']] = dac_tone
+        if a.fmplay:                     # broadcast FM without the FM block: on from BCAST_Start to BCAST_Stop
+            fm_on = [0]
+            def fm_start(c):
+                fm_on[0] = 1
+                print('#fm start %d' % c.R[0], flush=True)
+                ret(1)
+            def fm_stop(c):
+                fm_on[0] = 0
+                ret()
+            def fm_peak(c):                # a sound that swells and fades over two seconds: 100..20000
+                ph = clock[0] % 2000
+                ret(fm_on[0] * (100 + (ph if ph < 1000 else 2000 - ph) * 20))
+            m.observe[sysm['BCAST_Start']] = fm_start
+            m.observe[sysm['BCAST_Stop']] = fm_stop
+            m.observe[sysm['BCAST_On']] = lambda c: ret(fm_on[0])
+            m.observe[sysm['BCAST_AudioPeak']] = fm_peak
+            for n in ('BCAST_Tune', 'BCAST_Volume', 'BCAST_Tick', 'BCAST_ClockCheck'):
+                if n in sysm:
+                    m.observe[sysm[n]] = lambda c: ret()
+            for n in ('BCAST_Level', 'BCAST_Bars', 'BCAST_Name'):
+                if n in sysm:
+                    m.observe[sysm[n]] = lambda c: ret(0)
         if a.calib:
             for n, v in (('CALIB_Present', lambda c: 1), ('CALIB_PaBias', lambda c: 40 if c.R[1] & 255 else 100), ('CALIB_PaGain', lambda c: 0x80)):
                 m.observe[sysm[n]] = lambda c, v=v: ret(v(c))

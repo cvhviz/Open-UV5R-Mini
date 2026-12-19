@@ -1,9 +1,11 @@
 // Memory channels in 87.5-108 MHz open in WFM (personal build, 2026-12-18), as tuning there in the VFO does: also from one
 // broadcast channel to the next, where the VFO's rule (into the band from outside it) did not turn it on. A channel
-// outside the band stays on its own width, and * still leaves WFM for W.   node tests/wfm_channel_emu.mjs
+// outside the band stays on its own width. A width chosen with * on a channel is that channel's from then on (W or N on a
+// broadcast one: byte 18 bit 7 of its record). The FM receiver is emu/boot_chain.py's --fmplay stand-in.
+//   node tests/wfm_channel_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, putSetting } from '../web/lib/settings.js';
 import { PYTHON, ISA } from './python.mjs';
@@ -14,9 +16,11 @@ class Emu extends LineLink {
   constructor(ext) {
     super();
     this.menu = '';
-    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--ext', ext], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.fm = [];
+    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--fmplay', '--ext', ext], { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (/OUTSIDE/.test(l)) check(false, l);
+      else if (l.startsWith('#fm start ')) this.fm.push(Number(l.slice(10)));
       else if (l.startsWith('#menu ')) this.menu = l.slice(6);
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
     });
@@ -43,6 +47,11 @@ class Emu extends LineLink {
     await this.home();
     return v;
   }
+  async rec(n) {                                     // channel n's record (0-based), from the emulated flash
+    this.p.stdin.write('EXT build/tmp/wfm_now.bin\n');
+    await this.idle(3);
+    return readFileSync('build/tmp/wfm_now.bin').subarray(32 * n, 32 * n + 32);
+  }
   end() { this.p.stdin.write('QUIT\n'); this.p.kill(); }
 }
 
@@ -67,6 +76,8 @@ if (!/ MR \d/.test(await r.state())) await r.key('VM');
 await r.wait(500);
 check(/ MR 0 /.test(await r.state()) && (await r.state()).includes('freq 98.100'), 'on channel 1, 98.1: ' + await r.state());
 check(await r.width() === 'BROADCAST', 'channel 1 (98.1) opens in WFM');
+await r.wait(1000);
+check(r.fm.includes(9810000), 'the FM receiver started on 98.1: ' + r.fm.join(', '));
 await r.key('UP');
 await r.wait(500);
 check((await r.state()).includes('freq 101.500'), 'channel 2: ' + await r.state());
@@ -80,9 +91,28 @@ await r.wait(500);
 check(await r.width() === 'BROADCAST', 'back on channel 1 from 146.52: WFM');
 await r.key('*');                                   // W/N: BROADCAST -> WIDE
 check(await r.width() === 'WIDE', '* leaves WFM for WIDE on the channel');
+let rec = await r.rec(0);
+check((rec[18] & 0x80) !== 0 && (rec[15] & 0x40) === 0 && (0x5A ^ (rec[16] + rec[17] + rec[18])) % 256 === rec[19],
+  'kept in channel 1: byte 18 bit 7 set, wide, the check byte right: ' + rec.subarray(15, 20).toString('hex'));
 await r.key('UP'); await r.wait(500);
 await r.key('DOWN'); await r.wait(500);
-check(await r.width() === 'BROADCAST', 'loaded again: WFM again (the choice is not kept in the channel)');
+check(await r.width() === 'WIDE', 'loaded again from a broadcast channel: still WIDE');
+await r.key('DOWN'); await r.wait(500);               // channel 3, 146.52
+await r.key('*');                                   // WIDE -> NARROW on a 2 m channel
+check(await r.width() === 'NARROW', 'channel 3: * gives NARROW');
+check(((await r.rec(2))[15] & 0x40) !== 0, 'kept in channel 3 as narrow (stock byte 15 bit 6)');
+await r.key('UP'); await r.wait(500);                // from 146.52 into the band: the VFO's rule does not override it
+check(await r.width() === 'WIDE', 'channel 1 from 146.52: still WIDE, its own');
+await r.key('DOWN'); await r.wait(500);
+check(await r.width() === 'NARROW', 'channel 3 loaded again: NARROW');
+await r.key('UP'); await r.wait(500);
+await r.key('*'); await r.key('*');                 // channel 1: WIDE -> NARROW -> BROADCAST
+check(await r.width() === 'BROADCAST', 'channel 1: * twice more, back to WFM');
+rec = await r.rec(0);
+check((rec[18] & 0x80) === 0, 'byte 18 bit 7 clear again: ' + rec.subarray(15, 20).toString('hex'));
+await r.key('DOWN'); await r.wait(500);
+await r.key('UP'); await r.wait(500);
+check(await r.width() === 'BROADCAST', 'and WFM when loaded again');
 r.end();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

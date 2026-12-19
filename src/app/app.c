@@ -2142,13 +2142,14 @@ static int channel_write(int n)
 	c.mod = (uint8_t)gVfo.mod;
 	c.step = gVfo.step;
 	c.squelch = gVfo.squelch;
+	c.no_wfm = !gVfo.wfm && c.rx >= BCAST_AUTO_MIN && c.rx <= BCAST_MAX;
 	return CHANNEL_Save((uint16_t)n, &c);
 }
 
 /* In channel mode, squelch, step and modulation changed: into the channel shown, right away, so they are that channel's and
  * not the side's (a channel saved before 1.0.14, or by CHIRP, gets them the first time). Sean, 2026-12-03: "squelch is
  * following the vfo and not the channel". */
-static void channel_keep_as(bool power)
+static void channel_keep_as(bool power, bool width)
 {
 #if SETTINGS_ENABLE_SAVE
 	Channel_t c;
@@ -2162,6 +2163,10 @@ static void channel_keep_as(bool power)
 		else if (!c.tx)
 			c.tx = gVfo.tx_freq ? gVfo.tx_freq : gVfo.freq;
 	}
+	if (width) {                         /* W, N or WFM (personal build, 2026-12-18): the channel's own */
+		c.narrow = gVfo.narrow;
+		c.no_wfm = !gVfo.wfm && c.rx >= BCAST_AUTO_MIN && c.rx <= BCAST_MAX;
+	}
 	c.has_ext = true;
 	c.mode = (uint8_t)s_mode[s_active];
 	c.mode_idx = (uint8_t)(s_mode[s_active] >> 8);
@@ -2171,10 +2176,11 @@ static void channel_keep_as(bool power)
 	(void)CHANNEL_Save((uint16_t)s_ch, &c);
 #else
 	(void)power;
+	(void)width;
 #endif
 }
 
-static void channel_keep(void) { channel_keep_as(false); }
+static void channel_keep(void) { channel_keep_as(false, false); }
 
 /* a name typed: the channel's or the radio's. 0: kept */
 static const char *put_name(int id, const char *v)
@@ -2351,6 +2357,7 @@ static void menu_change(int i, int dir)
 		gVfo.wfm = i == 2;
 		if (i < 2)
 			gVfo.narrow = i == 1;
+		channel_keep_as(false, true);    /* on a channel: its own from now on */
 		break;
 	}
 	case M_MOD: {                        /* AUTO, FM, AM, USB, then the modes of apps */
@@ -2404,7 +2411,7 @@ static void menu_change(int i, int dir)
 			if (k < 2)
 				gVfo.power = k ? POWER_LOW : POWER_HIGH;
 		}
-		channel_keep_as(true);           /* the channel's own (Sean, 2026-12-03: OFF was gone after leaving it) */
+		channel_keep_as(true, false);    /* the channel's own (Sean, 2026-12-03: OFF was gone after leaving it) */
 		break;
 #if SETTINGS_ENABLE_SAVE
 	case M_CHSAVE:
@@ -2628,8 +2635,8 @@ static void channel_vfo(Vfo_t *v, const Channel_t *ch, const Vfo_t *own)
 	v->ptt_id = ch->ptt_id;
 	v->narrow = ch->narrow;
 	/* a channel in 87.5-108 MHz is a broadcast station: WFM, as tuning there in the VFO does (bc_tick; personal build,
-	 * 2026-12-18). Not kept in the record: * still goes to W or N while on it. Not on a safe start. */
-	v->wfm = APP_FM_ENABLE && ch->rx >= BCAST_AUTO_MIN && ch->rx <= BCAST_MAX && !CRASH_Safe();
+	 * 2026-12-18), unless W or N was chosen on it (no_wfm, kept by channel_keep_as). Not on a safe start. */
+	v->wfm = APP_FM_ENABLE && ch->rx >= BCAST_AUTO_MIN && ch->rx <= BCAST_MAX && !ch->no_wfm && !CRASH_Safe();
 	v->mod = ch->has_ext ? (Modulation_t)ch->mod : MOD_AUTO;   /* the memory's, not the side's (Sean) */
 	v->step = step;
 	v->squelch = sq;
@@ -2669,7 +2676,10 @@ static bool memory_put(uint16_t n, const Channel_t *ch)
 	if (ch) {
 		if (!FREQ_OK(ch->rx) || ch->rx > FREQ_SAVED_MAX || (ch->tx && (!FREQ_OK(ch->tx) || ch->tx > FREQ_SAVED_MAX)))
 			return false;
-		if (CHANNEL_Save(n, ch) != 0)
+		Channel_t c = *ch, old;
+		c.no_wfm = CHANNEL_Load(n, &old) && old.no_wfm && old.rx == c.rx;   /* not the app's: apps built before
+		                                                                          * leave this padding byte unset */
+		if (CHANNEL_Save(n, &c) != 0)
 			return false;
 	} else if (CHANNEL_Delete(n) != 0) {
 		return false;
@@ -6352,8 +6362,8 @@ static void bc_tick(void)
 		bool auto_now = f >= BCAST_AUTO_MIN && f <= BCAST_MAX, auto_was = was >= BCAST_AUTO_MIN && was <= BCAST_MAX;
 		if (f < BCAST_MIN || f > BCAST_MAX)
 			gVfo.wfm = false;            /* tuned away: the BK4819 again, on W or N as before */
-		else if (auto_now && !auto_was && !CRASH_Safe())
-			gVfo.wfm = true;             /* into the broadcast band: WFM (not on a safe start) */
+		else if (auto_now && !auto_was && !s_mr && !CRASH_Safe())
+			gVfo.wfm = true;             /* into the broadcast band: WFM (not on a safe start); a channel has its own */
 		if (f != was)
 			s_bc_wait = 0;
 		s_bc_last[s_active] = f;
@@ -6713,7 +6723,8 @@ static uint8_t  s_wave_top = WAVE_RANGE, s_wave_hi;
 static uint16_t s_wave_ms, s_bars_ms, s_wave_fall, s_wave_lv;   /* s_wave_lv: BARS' level, 16ths of UI_WAVE_MAX's pixels */
 static uint32_t s_wave_rng = 1u;
 
-/* The voice's level: while sending the microphone's (REG_64), while a signal is heard REG_6F's low 7 bits taken as dB
+/* The voice's level: while sending the microphone's (REG_64), while broadcast FM plays its loudest sample
+ * (FMRX_AudioPeak), while a signal is heard REG_6F's low 7 bits taken as dB
  * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not), WAVE_RANGE under the
  * recent loudest, which falls back by a step every 150 ms, so any level of voice fills the panel.
  * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
@@ -6723,12 +6734,15 @@ static void wave_tick(void)
 {
 	uint8_t lv = 0, c;
 	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && !s_peek;
+	bool fm = !tx && BCAST_On();         /* broadcast FM: the FM receiver's sound, in the same 1.5 dB steps (2026-12-18) */
 
 	if (tx)
 		lv = voice_steps(BK4819_GetVoiceLevel());
+	else if (fm)
+		lv = voice_steps(BCAST_AudioPeak());
 	else if (rx)
 		lv = (uint8_t)((BK4819_GetAfLevel() & 0x7Fu) * 2u / 3u);
-	if (tx || rx)
+	if (tx || rx || fm)
 		s_wave_left = SCOPE_WAVE_MS;
 	else if (s_wave_left)
 		s_wave_left = s_wave_left > APP_TICK_MS ? (uint16_t)(s_wave_left - APP_TICK_MS) : 0u;

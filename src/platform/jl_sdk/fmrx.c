@@ -182,6 +182,7 @@ __attribute__((noinline)) static uint32_t test_loop(void)    /* about 0.3 ms at 
 	return (uint16_t)(t_now() - t0);
 }
 static volatile FmrxStats_t s_st;
+static volatile uint16_t s_peak_hold __attribute__((section(".ram2.fmpeak")));   /* FMRX_AudioPeak; .bss is full */
 static uint32_t s_mode;
 volatile FmrxCrumb_t gFmCrumb __attribute__((section(".ram2.crumb")));
 
@@ -423,6 +424,8 @@ __attribute__((section(".ramfunc.fm"))) void fm_sample_output_handler(int16_t *b
 	if (n)
 		dac_put(out, n);
 	s_st.peak = peak;
+	if (peak > s_peak_hold)
+		s_peak_hold = peak;
 	{
 		uint16_t t = t_now();
 		s_h_sum += (uint16_t)(t - s_per_last);
@@ -1450,6 +1453,14 @@ bool FMRX_Tune(uint32_t khz)
 int FMRX_Rssi(void) { return s_open && (s_mode & FMRX_RX) ? fm_inside_rssi_read() : 0; }
 bool FMRX_Stereo(void) { return s_open && (s_mode & FMRX_RX) && fm_inside_st_read() != 0; }
 void FMRX_SetVolume(uint8_t v) { s_vol = v > 15 ? 15 : v; }
+
+uint16_t FMRX_AudioPeak(void)
+{
+	uint16_t p = s_peak_hold;            /* a sample the interrupt adds between the two is left for the next call */
+
+	s_peak_hold = 0;
+	return p;
+}
 
 void FMRX_Stats(FmrxStats_t *s)
 {
