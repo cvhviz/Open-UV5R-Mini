@@ -306,7 +306,9 @@ enum { SCOPE_WAVE, SCOPE_BARS };
 enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };
 static uint8_t  s_app_calls;
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
-static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the level of the last moments, the newest in the middle */
+static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the level as bars jumping in place */
+static uint8_t  s_bars16[UI_SCOPE_N];    /* the same in 16ths of a pixel, so they fall smoothly */
+static uint32_t s_wave_rng = 1u;
 static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
 static uint32_t s_spec_f, s_spec_step;
 static uint8_t  s_spec_pk[UI_SCOPE_N];   /* the peak hold, 16ths of a pixel */
@@ -6941,7 +6943,7 @@ static void app_result(AppsResult_t r)
 /* ------------------------------------------------------------------------------------------- SCOPE VIEW */
 #define SCOPE_WAVE_MS    500u            /* AUTO: the wave stays this long after a signal (3 s was the whole wave going by) */
 #define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
-#define WAVE_FRAME_MS     60u            /* BARS: a step outward this often (21 steps, 1.3 s, middle to edge) */
+#define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
 /* personal build (2026-12-19): the height against the recent average, not the recent loudest. Broadcast FM is
  * compressed: its peaks stay within a few dB of the loudest, so a scale from the loudest down (36 dB, then the recent
  * quietest up) stayed at the top, red. The average sits at WAVE_AVG_H and a 1.5 dB step moves WAVE_STEP_H, so red is
@@ -6976,8 +6978,9 @@ static uint16_t s_wave_ms, s_bars_ms, s_wave_lv;   /* s_wave_lv: BARS' newest, 1
  * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not); its height against the
  * recent average (WAVE_AVG_H), so any level of voice shows how it moves.
  * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
- * BARS (personal build, 2026-12-19): every WAVE_FRAME_MS the loudest of it goes into the two middle bars and the rest
- * move a bar outward, so each bar is a moment of the sound and has that moment's height and color. */
+ * BARS: every WAVE_FRAME_MS each bar takes the loudest of it, 60 % at the ends to all of it in the middle, a random
+ * 50-100 % of that its own (so they move apart); up at once, down a third of the way a frame (personal build,
+ * 2026-12-19: bars that moved outward from the middle were not liked). */
 static void wave_tick(bool fmapp)
 {
 	uint8_t lv = 0, c;
@@ -7027,11 +7030,16 @@ static void wave_tick(bool fmapp)
 	if ((s_scope_kind != SCOPE_BARS && !fmapp) || (s_bars_ms += APP_TICK_MS) < WAVE_FRAME_MS)
 		return;
 	s_bars_ms = 0;
-	for (unsigned i = 0; i + 1u < UI_SCOPE_N / 2u; i++) {          /* outward: the left half left, the right half right */
-		s_bars[i] = s_bars[i + 1u];
-		s_bars[UI_SCOPE_N - 1u - i] = s_bars[UI_SCOPE_N - 2u - i];
+	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+		int k = 2 * (int)i - (UI_SCOPE_N - 1);                               /* -41..41: from the middle */
+		uint32_t shape = 256u - (uint32_t)(k * k) * 102u / (uint32_t)((UI_SCOPE_N - 1) * (UI_SCOPE_N - 1));
+		uint32_t jit, want;
+		s_wave_rng = s_wave_rng * 1103515245u + 12345u;
+		jit = 128u + (s_wave_rng >> 16) % 129u;                            /* 50-100 % */
+		want = ((uint32_t)s_wave_lv * shape * jit + (1u << 15)) >> 16;      /* 16ths of a pixel */
+		s_bars16[i] = want >= s_bars16[i] ? (uint8_t)want : (uint8_t)(s_bars16[i] - (s_bars16[i] - want + 2u) / 3u);
+		s_bars[i] = (uint8_t)((s_bars16[i] + 8u) / 16u);
 	}
-	s_bars[UI_SCOPE_N / 2u - 1u] = s_bars[UI_SCOPE_N / 2u] = (uint8_t)((s_wave_lv + 8u) / 16u);
 	s_wave_lv = 0;
 }
 

@@ -1101,8 +1101,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       station with a name that stays shows the name large as before; tuning starts over
 - [ ] The wave and the bars (main screen SCOPE VIEW, FM RADIO, while sending): measured against the recent average,
       so they move with the sound also on compressed broadcast FM; mostly green, yellow higher up, red only on a beat
-      (about 6 dB over the average). BARS: the newest sound in the middle, moving outward, each bar its own height and
-      color; on FM RADIO each pass whole, no half-drawn frames
+      (about 6 dB over the average). BARS jump in place, each its own height and color, up at once and down smoothly;
+      on FM RADIO no half-drawn frames
 - [ ] FM RADIO shows BARS whatever SCOPE SHOWS is set to for the main screen
 - [ ] UPDATE screen (an app or the system from the page): asking on panels with tags, the notes scroll with UP/DOWN,
       MENU INSTALL and EXIT NO fit the bottom line; waiting; receiving with a large percentage and a bar; OK, DELETED
