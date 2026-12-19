@@ -1099,9 +1099,9 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] FM RADIO 2.6: on a station whose name changes (the song a word at a time, or a line sliding along), after three
       changes the radio text scrolls large in the name's place and the name's words show on the line under it; a
       station with a name that stays shows the name large as before; tuning starts over
-- [ ] The wave and the bars (main screen SCOPE VIEW, FM RADIO, while sending): measured against the recent average,
-      so they move with the sound also on compressed broadcast FM; mostly green, yellow higher up, red only on a beat
-      (about 6 dB over the average). BARS jump in place, each its own height and color, up at once and down smoothly;
+- [ ] The wave and the bars (main screen SCOPE VIEW, FM RADIO, while sending): scaled to how the sound has been, so
+      they move with it also on compressed broadcast FM; about two thirds green, a quarter yellow and a tenth red, on
+      any station (a steady tone stays green). BARS jump in place, each its own height and color, up at once and down smoothly;
       on FM RADIO no half-drawn frames
 - [ ] FM RADIO shows BARS whatever SCOPE SHOWS is set to for the main screen
 - [ ] UPDATE screen (an app or the system from the page): asking on panels with tags, the notes scroll with UP/DOWN,

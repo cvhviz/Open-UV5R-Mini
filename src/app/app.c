@@ -6944,14 +6944,16 @@ static void app_result(AppsResult_t r)
 #define SCOPE_WAVE_MS    500u            /* AUTO: the wave stays this long after a signal (3 s was the whole wave going by) */
 #define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
 #define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
-/* personal build (2026-12-19): the height against the recent average, not the recent loudest. Broadcast FM is
- * compressed: its peaks stay within a few dB of the loudest, so a scale from the loudest down (36 dB, then the recent
- * quietest up) stayed at the top, red. The average sits at WAVE_AVG_H and a 1.5 dB step moves WAVE_STEP_H, so red is
- * about 6 dB over the average: a beat, not the level. A model of compressed music (peaks +-3 dB with the beat, +-1.5 dB
- * noise) gave about 60 % green, 25 % yellow and 14 % red; a flat sound stays green. */
-#define WAVE_AVG_H        24             /* the average's height, 16ths of a pixel of UI_WAVE_MAX's (80): 3/10 */
-#define WAVE_STEP_H       10             /* a 1.5 dB step, 16ths of a pixel */
-#define WAVE_AVG_K        64             /* the average follows by a 64th a tick: about 0.6 s */
+/* personal build (2026-12-19): the height from how this sound has been, not from fixed dB. Broadcast FM is
+ * compressed, and a scale from the loudest down stayed at the top; one against the average (in 16ths of a step it
+ * also stuck up to 4 steps off: the division rounded toward zero) was red most of the time on a radio, as a column is
+ * the loudest of 60 ms and real sound swings widely in that. Now two levels are followed on the columns themselves:
+ * the one a tenth of them stay under (WAVE_LO_H, near the bottom) and the one a tenth go over (WAVE_HI_H, where red
+ * starts), at least 3 dB apart (a steady sound stays green). A model gave 61-67 % green, 21-27 % yellow and 10-11 %
+ * red for sounds swinging 3 to 14 dB. */
+#define WAVE_LO_H         16             /* the lower level's height, 16ths of a pixel of UI_WAVE_MAX's (80) */
+#define WAVE_HI_H         72             /* the upper level's: red from here (rounded to 5 of 5 pixels) */
+#define WAVE_SPAN_LEAST  128             /* the two at least 2 steps (3 dB) apart, 64ths of a step */
 #define SPEC_EVERY_MS    100u            /* a burst of the spectrum this often while nothing is heard */
 #define SPEC_BURST         8u            /* its columns: about 26 ms off the frequency (4 made a sweep 1 s long) */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
@@ -6969,18 +6971,35 @@ static uint8_t voice_steps(uint16_t a)
 	return (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));
 }
 
-static uint8_t  s_wave_hi, s_wave_src;   /* s_wave_src: whose level it is (1 FM RADIO, 2 sending, 3 broadcast FM, 4 a signal) */
-static uint16_t s_wave_avg;              /* the recent average level, 16ths of a 1.5 dB step (0: none yet) */
-static uint16_t s_wave_ms, s_bars_ms, s_wave_lv;   /* s_wave_lv: BARS' newest, 16ths of UI_WAVE_MAX's pixels */
+static uint8_t  s_wave_raw, s_bars_raw;  /* the loudest of this column, of this BARS frame (1.5 dB steps) */
+static uint8_t  s_wave_src;              /* whose level it is (1 FM RADIO, 2 sending, 3 broadcast FM, 4 a signal) */
+static int32_t  s_wave_q_lo, s_wave_q_hi;   /* the levels a tenth of the columns stay under, go over (64ths of a step; 0 none) */
+static uint16_t s_wave_ms, s_bars_ms;
 
 /* The voice's level: while sending the microphone's (REG_64), while broadcast FM plays its loudest sample
  * (FMRX_AudioPeak), while a signal is heard REG_6F's low 7 bits taken as dB
- * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not); its height against the
- * recent average (WAVE_AVG_H), so any level of voice shows how it moves.
+ * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not); its height between the
+ * levels it has lately kept under and gone over (WAVE_LO_H, WAVE_HI_H), so any voice shows how it moves.
  * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
  * BARS: every WAVE_FRAME_MS each bar takes the loudest of it, 60 % at the ends to all of it in the middle, a random
  * 50-100 % of that its own (so they move apart); up at once, down a third of the way a frame (personal build,
  * 2026-12-19: bars that moved outward from the middle were not liked). */
+/* a level (1.5 dB steps) as a height in 16ths of a pixel, 0 to UI_WAVE_MAX's 80, between the levels followed */
+static uint16_t wave_h16(uint8_t raw)
+{
+	int32_t r = (int32_t)raw << 6, span, h;
+
+	if (!raw)
+		return 0;
+	if (!s_wave_q_hi) {                  /* the first: a little room either way until the levels have settled */
+		s_wave_q_lo = r - (2 << 6);
+		s_wave_q_hi = r + (1 << 6);
+	}
+	span = s_wave_q_hi - s_wave_q_lo < WAVE_SPAN_LEAST ? WAVE_SPAN_LEAST : s_wave_q_hi - s_wave_q_lo;
+	h = WAVE_LO_H + (r - s_wave_q_lo) * (WAVE_HI_H - WAVE_LO_H) / span;
+	return (uint16_t)(h < 0 ? 0 : h > UI_WAVE_MAX * 16 ? UI_WAVE_MAX * 16 : h);
+}
+
 static void wave_tick(bool fmapp)
 {
 	uint8_t lv = 0, c;
@@ -7003,44 +7022,46 @@ static void wave_tick(bool fmapp)
 		s_wave_left = s_wave_left > APP_TICK_MS ? (uint16_t)(s_wave_left - APP_TICK_MS) : 0u;
 	{
 		uint8_t src = fmapp ? 1u : tx ? 2u : fm ? 3u : rx ? 4u : s_wave_src;
-		if (src != s_wave_src) {         /* another source measures in its own way: its own average from now */
+		if (src != s_wave_src) {         /* another source measures in its own way: its own levels from now */
 			s_wave_src = src;
-			s_wave_avg = 0;
+			s_wave_q_lo = s_wave_q_hi = 0;
 		}
 	}
-	if (lv)
-		s_wave_avg = !s_wave_avg ? (uint16_t)(lv * 16u)
-		                         : (uint16_t)((int)s_wave_avg + ((int)lv * 16 - (int)s_wave_avg) / WAVE_AVG_K);
-	{
-		int h = lv ? WAVE_AVG_H + ((int)lv * 16 - (int)s_wave_avg) * WAVE_STEP_H / 16 : 0;
-		uint16_t h16 = h < 0 ? 0u : h > UI_WAVE_MAX * 16 ? UI_WAVE_MAX * 16u : (uint16_t)h;
-		c = (uint8_t)((h16 + 8u) / 16u);
-		if (c > s_wave_hi)
-			s_wave_hi = c;
-		if (h16 > s_wave_lv)
-			s_wave_lv = h16;
-	}
+	if (lv > s_wave_raw)
+		s_wave_raw = lv;
+	if (lv > s_bars_raw)
+		s_bars_raw = lv;
 	if ((s_wave_ms += APP_TICK_MS) >= WAVE_COL_MS) {
+		uint8_t raw = s_wave_raw;
 		s_wave_ms = 0;
+		s_wave_raw = 0;
+		c = (uint8_t)((wave_h16(raw) + 8u) / 16u);
+		if (raw) {                       /* the levels follow: up 9 parts and down 1 (a tenth over), the other way */
+			int32_t r = (int32_t)raw << 6;
+			s_wave_q_hi += r > s_wave_q_hi ? 18 : -2;
+			s_wave_q_lo += r > s_wave_q_lo ? 2 : -18;
+		}
 		for (unsigned i = 0; i + 1u < UI_SCOPE_N; i++)
 			s_wave[i] = s_wave[i + 1u];
-		s_wave[UI_SCOPE_N - 1u] = s_wave_hi;
-		s_wave_hi = 0;
+		s_wave[UI_SCOPE_N - 1u] = c;
 	}
+	if (s_scope_kind != SCOPE_BARS && !fmapp)
+		s_bars_raw = 0;                  /* no BARS shown: nothing kept for them */
 	if ((s_scope_kind != SCOPE_BARS && !fmapp) || (s_bars_ms += APP_TICK_MS) < WAVE_FRAME_MS)
 		return;
 	s_bars_ms = 0;
+	uint16_t lv16 = wave_h16(s_bars_raw);   /* the loudest of this frame, 16ths of a pixel */
+	s_bars_raw = 0;
 	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
 		int k = 2 * (int)i - (UI_SCOPE_N - 1);                               /* -41..41: from the middle */
 		uint32_t shape = 256u - (uint32_t)(k * k) * 102u / (uint32_t)((UI_SCOPE_N - 1) * (UI_SCOPE_N - 1));
 		uint32_t jit, want;
 		s_wave_rng = s_wave_rng * 1103515245u + 12345u;
 		jit = 128u + (s_wave_rng >> 16) % 129u;                            /* 50-100 % */
-		want = ((uint32_t)s_wave_lv * shape * jit + (1u << 15)) >> 16;      /* 16ths of a pixel */
+		want = ((uint32_t)lv16 * shape * jit + (1u << 15)) >> 16;      /* 16ths of a pixel */
 		s_bars16[i] = want >= s_bars16[i] ? (uint8_t)want : (uint8_t)(s_bars16[i] - (s_bars16[i] - want + 2u) / 3u);
 		s_bars[i] = (uint8_t)((s_bars16[i] + 8u) / 16u);
 	}
-	s_wave_lv = 0;
 }
 
 static uint8_t  s_spec_pos;
