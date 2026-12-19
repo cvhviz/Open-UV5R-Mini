@@ -26,6 +26,7 @@ static int16_t s_sin8[WAVE_PERIOD + WAVE_QUARTER];
 #define RING       512u                  /* 8 values a bit: 54 ms; the main loop reads every 10 ms */
 
 static volatile uint32_t s_wr, s_rd;
+static volatile uint32_t s_drop;        /* samples not kept: the ring was full (personal build) */
 /* The sums leave the interrupt scaled down by 12 bits, so each I/Q sample needs two signed 20-bit values.
  * Keep the two low halves in one word and their two high nibbles in one byte. The ring keeps all 512 samples. */
 #if APP_FMTX_ENABLE
@@ -101,7 +102,8 @@ RDS_RAMFUNC void RDS_FeBlock(const volatile int32_t *x, uint32_t n)
 				s_iq_lo[slot] = (i_sum >> 12 & 0xFFFFu) | (q_sum >> 12 << 16);
 				s_iq_hi[slot] = (uint8_t)((i_sum >> 28) | (q_sum >> 24 & 0xF0u));
 				s_wr = w + 1u;
-			}
+			} else
+				s_drop++;
 			aI = aQ = 0;
 		}
 	}
@@ -433,6 +435,7 @@ static void block(uint32_t w, unsigned slot)
 		s_bad += 2;
 		if (s_bad > 40) {                /* lost: look for sync again */
 			s_info.sync = false;
+			s_info.sync_lost++;
 			s_changed = true;
 			s_last_t = -1;
 		}
@@ -531,6 +534,7 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_inc0 = inc;
 	s_fe_reset = true;
 	s_rd = s_wr;
+	s_drop = 0;
 	for (int i = 0; i < 26; i++)
 		s_syn1[i] = syndrome(1u << i);
 	for (unsigned a = 0; a < 8u; a++)
@@ -584,6 +588,10 @@ bool RDS_Poll(void)
 
 		sample(i, q);
 		s_rd++;
+	}
+	if (s_info.dropped != s_drop) {
+		s_info.dropped = s_drop;
+		s_changed = true;
 	}
 	if (s_info.pilot != s_lock) {
 		s_info.pilot = s_lock;

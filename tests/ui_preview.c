@@ -1177,7 +1177,7 @@ int main(int argc, char **argv)
 		static const char *const RL[UI_RDS_LINES] = {
 			"WOPN    ", "WOPN|COUNTRY|TP|MUSIC", "NOW PLAYING: SOME SON", "G BY SOMEONE ON WOPN ",
 			"101.1                ", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|02:45 11-27 -5H", "AF|101.1 103.3",
-			"453/0 0 2 4 A", "11", "" };
+			"E12 S3 D0", "11", "" };
 		memset(&rp, 0, sizeof rp);
 		strcpy(rp.right, "101.1");
 		for (int i = 0; i < UI_RDS_LINES; i++)
