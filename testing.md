@@ -1095,6 +1095,7 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       more than 35 of 50 blocks are bad, as gr-rds); the name and text keep coming
 - [ ] FM RADIO 2.5: a station whose name is blank or not heard yet, with RDS coming in, shows its call sign large in
       the name's place, not NO RDS YET; NO RDS YET only with no RDS at all
+- [ ] FM screen, BARS and WAVE: no red or amber dashes stay along the bottom of the panel after loud sound
 
 ## Display windows (personal build)
 
