@@ -1100,7 +1100,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       changes the radio text scrolls large in the name's place and the name's words show on the line under it; a
       station with a name that stays shows the name large as before; tuning starts over
 - [ ] The wave and the bars (main screen SCOPE VIEW, FM RADIO, while sending): they move over the whole height with
-      the sound, also on compressed broadcast FM; mostly green, yellow higher up, red only at the peaks
+      the sound, also on compressed broadcast FM; mostly green, yellow higher up, red only at the peaks. BARS: the
+      newest sound in the middle, moving outward, each bar its own height and color
 
 ## Display windows (personal build)
 

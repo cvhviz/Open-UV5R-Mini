@@ -306,7 +306,7 @@ enum { SCOPE_WAVE, SCOPE_BARS };
 enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };
 static uint8_t  s_app_calls;
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
-static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
+static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the level of the last moments, the newest in the middle */
 static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
 static uint32_t s_spec_f, s_spec_step;
 static uint8_t  s_spec_pk[UI_SCOPE_N];   /* the peak hold, 16ths of a pixel */
@@ -6941,7 +6941,7 @@ static void app_result(AppsResult_t r)
 /* ------------------------------------------------------------------------------------------- SCOPE VIEW */
 #define SCOPE_WAVE_MS    500u            /* AUTO: the wave stays this long after a signal (3 s was the whole wave going by) */
 #define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
-#define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
+#define WAVE_FRAME_MS     60u            /* BARS: a step outward this often (21 steps, 1.3 s, middle to edge) */
 #define WAVE_RANGE        24             /* the wave's height: 36 dB (1.5 dB steps) under its recent top */
 #define WAVE_SPAN_MIN     4              /* personal build: the height covers the recent quietest to the recent loudest,
                                           * at least 6 dB and at most WAVE_RANGE (2026-12-19): broadcast FM is compressed
@@ -6965,8 +6965,7 @@ static uint8_t voice_steps(uint16_t a)
 
 static uint8_t  s_wave_top = WAVE_RANGE, s_wave_hi, s_wave_floor = 255u;
 static uint16_t s_wave_rise;             /* the recent quietest rises a step every 150 ms, as the loudest falls */
-static uint16_t s_wave_ms, s_bars_ms, s_wave_fall, s_wave_lv;   /* s_wave_lv: BARS' level, 16ths of UI_WAVE_MAX's pixels */
-static uint32_t s_wave_rng = 1u;
+static uint16_t s_wave_ms, s_bars_ms, s_wave_fall, s_wave_lv;   /* s_wave_lv: BARS' newest, 16ths of UI_WAVE_MAX's pixels */
 
 /* The voice's level: while sending the microphone's (REG_64), while broadcast FM plays its loudest sample
  * (FMRX_AudioPeak), while a signal is heard REG_6F's low 7 bits taken as dB
@@ -6974,8 +6973,8 @@ static uint32_t s_wave_rng = 1u;
  * recent loudest, which falls back by a step every 150 ms, so any level of voice fills the panel; the bottom is the
  * recent quietest (WAVE_SPAN_MIN), which rises a step every 150 ms, so the height shows how the sound moves.
  * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
- * BARS: the level rises at once and falls by an eighth every WAVE_FRAME_MS; the bars show it tallest in the middle and
- * a fifth of it at the ends, each a random 60-100 % of its share every frame so they move. */
+ * BARS (personal build, 2026-12-19): every WAVE_FRAME_MS the loudest of it goes into the two middle bars and the rest
+ * move a bar outward, so each bar is a moment of the sound and has that moment's height and color. */
 static void wave_tick(bool fmapp)
 {
 	uint8_t lv = 0, c;
@@ -7034,15 +7033,12 @@ static void wave_tick(bool fmapp)
 	if ((s_scope_kind != SCOPE_BARS && !fmapp) || (s_bars_ms += APP_TICK_MS) < WAVE_FRAME_MS)
 		return;
 	s_bars_ms = 0;
-	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-		int k = 2 * (int)i - (UI_SCOPE_N - 1);                               /* -41..41: from the middle */
-		uint32_t bell = 256u - (uint32_t)(k * k) * 205u / (uint32_t)((UI_SCOPE_N - 1) * (UI_SCOPE_N - 1));
-		uint32_t jit;
-		s_wave_rng = s_wave_rng * 1103515245u + 12345u;
-		jit = 154u + (s_wave_rng >> 16) % 103u;                            /* 60-100 % */
-		s_bars[i] = (uint8_t)(((uint32_t)s_wave_lv * bell * jit + (8u << 16)) >> 20);
+	for (unsigned i = 0; i + 1u < UI_SCOPE_N / 2u; i++) {          /* outward: the left half left, the right half right */
+		s_bars[i] = s_bars[i + 1u];
+		s_bars[UI_SCOPE_N - 1u - i] = s_bars[UI_SCOPE_N - 2u - i];
 	}
-	s_wave_lv = (uint16_t)(s_wave_lv - (s_wave_lv + 7u) / 8u);
+	s_bars[UI_SCOPE_N / 2u - 1u] = s_bars[UI_SCOPE_N / 2u] = (uint8_t)((s_wave_lv + 8u) / 16u);
+	s_wave_lv = 0;
 }
 
 static uint8_t  s_spec_pos;
