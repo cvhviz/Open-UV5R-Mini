@@ -173,6 +173,7 @@ static uint16_t s_g[4];
 static uint8_t  s_mask, s_clean;        /* blocks of this group heard, and heard with no bit corrected (bits 0-3);
                                          * bits 4-7: with one bit corrected (personal build, 2026-12-19) */
 static uint16_t s_pi_cand, s_ps_cand[4];
+static uint8_t  s_pty_cand, s_pty_runs;   /* the programme type heard, and how many groups running (personal build) */
 static uint8_t  s_ps_twice;             /* the name's pairs heard the same twice running, a bit each (personal build) */
 static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once;
                                          * bits 4-7: the station name's pairs heard in this round (personal build) */
@@ -288,7 +289,18 @@ static void group_done(void)
 		return;
 	s_info.groups++;
 	s_info.group_seen |= (uint16_t)(1u << type);
-	s_info.pty = (uint8_t)((b >> 5) & 31u);
+	if (sure() & 2u) {                   /* PTY: from a sure B, the same three times running (a weak signal's wrong
+	                                      * correction showed WEATHER, NEWS, OLDIES in turn: personal build) */
+		uint8_t pty = (uint8_t)((b >> 5) & 31u);
+		if (pty != s_pty_cand) {
+			s_pty_cand = pty;
+			s_pty_runs = 0;
+		}
+		if (s_pty_runs < 3u && ++s_pty_runs == 3u && s_info.pty != pty) {
+			s_info.pty = pty;
+			s_changed = true;
+		}
+	}
 	s_info.tp = (b >> 10) & 1u;
 	if (s_mask & 1u) {                   /* PI: the same twice before it is shown */
 		if (s_g[0] == s_pi_cand && s_info.pi != s_g[0]) {
@@ -518,6 +530,8 @@ void RDS_Reset(uint32_t fs_mpx)
 	for (int i = 0; i < 4; i++)
 		s_ps_cand[i] = 0;
 	s_ps_twice = 0;
+	s_pty_cand = 0;
+	s_pty_runs = 0;
 	s_rt_ab = 2;
 	s_info = (RdsInfo_t){ 0 };
 	for (int i = 0; i < 8; i++)

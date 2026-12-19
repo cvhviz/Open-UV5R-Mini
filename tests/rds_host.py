@@ -146,7 +146,7 @@ def main():
     print('SNR %.1f dB in the RDS band, %.1f s:' % (a.snr_db, a.seconds))
     print('\n'.join(l for l in r.splitlines() if not l.startswith('~')))
     # what was on screen on the way: a character shown that the station did not send there, and a text wiped
-    want = {'ps': PS, 'rt': (RT + ' ').ljust(64), 'ptyn': PTYN}
+    want = {'ps': PS, 'rt': (RT + ' ').ljust(64), 'ptyn': PTYN, 'pty': '10'}
     wrong = {k: 0 for k in want}
     wiped = {k: 0 for k in want}
     last = {k: '' for k in want}
@@ -155,7 +155,10 @@ def main():
             continue
         k, v = l[1:].split(' ', 1)
         v = v[1:-1]
-        if k == 'ps' and DYNAMIC:
+        if k == 'pty':                           # the type tag: only the station's, never another on the way
+            if v != '10':
+                wrong[k] += 1
+        elif k == 'ps' and DYNAMIC:
             if v.strip() and v not in WORDS:     # only whole words, never two mixed
                 wrong[k] += 1
         elif any(c != ' ' and c != w for c, w in zip(v, want[k])):
