@@ -3769,36 +3769,116 @@ bool gDebug = true;                      /* app/apps.h DEBUG_ON: only used in DE
 /* MENU -> ABOUT: name, version and build; 1 opens SYSTEM INFO (ENABLE_APP_SYSINFO), any other key goes back to the
  * menu. In DEBUGGING builds MENU switches the
  * debugging aids on and off (Sean, 2026-11-27); kept with the settings (our byte 19). */
+/* ABOUT as tiles (personal build, 2026-12-19), in the main screen's look: panels in the accent's faint tint with the
+ * corners rounded off, the version in a pill, the keys as pills. A value too long for its tile's first line goes on
+ * a second one, broken at a dash or a space (the build line is 27 characters). */
+static uint16_t about_mix(uint16_t b, uint16_t a, int num, int den)
+{
+	static const uint16_t MASK[3] = { 0xF800, 0x07E0, 0x001F };
+	uint16_t out = 0;
+
+	for (unsigned i = 0; i < 3; i++) {
+		int cb = b & MASK[i], ca = a & MASK[i];
+		out |= (uint16_t)((cb + (ca - cb) * num / den) & MASK[i]);
+	}
+	return out;
+}
+
+static unsigned about_len(const char *s)
+{
+	unsigned n = 0;
+
+	while (s[n])
+		n++;
+	return n;
+}
+
+/* a filled box with its four corner pixels in the background: rounded off, as the tags */
+static void about_box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill)
+{
+	ST7735S_FillRect(x, y, w, h, fill);
+	ST7735S_FillRect(x, y, 1, 1, COLOR_BG);
+	ST7735S_FillRect((uint8_t)(x + w - 1), y, 1, 1, COLOR_BG);
+	ST7735S_FillRect(x, (uint8_t)(y + h - 1), 1, 1, COLOR_BG);
+	ST7735S_FillRect((uint8_t)(x + w - 1), (uint8_t)(y + h - 1), 1, 1, COLOR_BG);
+}
+
+static uint8_t about_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg)
+{
+	uint8_t w = (uint8_t)(6u * about_len(t) + 3u);
+
+	about_box(x, y, w, 9, fill);
+	UI_PrintString(t, (uint8_t)(x + 2), (uint8_t)(y + 1), fg, fill, 1);
+	return (uint8_t)(x + w);
+}
+
+/* a tile: the label dim at the left, the value at the right; returns the y for the next one */
+static uint8_t about_tile(uint8_t y, const char *label, const char *value, uint16_t tint)
+{
+	char a[22];
+	unsigned lab = about_len(label), n = about_len(value), room = (118u - 6u * lab) / 6u, cut = n;
+	bool two = n > room;
+	uint8_t h = two ? 20u : 11u;
+
+	if (two) {                           /* the first line up to the last dash or space that fits */
+		cut = 0;
+		for (unsigned i = 1; i <= room && i < n; i++)
+			if (value[i] == '-' || value[i] == ' ')
+				cut = value[i] == '-' ? i + 1u : i;
+		if (!cut)
+			cut = room;
+	}
+	about_box(2, y, 124, h, tint);
+	UI_PrintString(label, 5, (uint8_t)(y + 2), COLOR_DIM, tint, 1);
+	for (unsigned i = 0; i < cut && i < sizeof a - 1u; i++)
+		a[i] = value[i];
+	a[cut < sizeof a - 1u ? cut : sizeof a - 1u] = 0;
+	UI_PrintString(a, (uint8_t)(123u - 6u * about_len(a)), (uint8_t)(y + 2), COLOR_TEXT, tint, 1);
+	if (two) {
+		const char *r = value + cut;
+		while (*r == ' ')
+			r++;
+		n = about_len(r);
+		if (n > 19u)
+			n = 19u;
+		for (unsigned i = 0; i < n; i++)
+			a[i] = r[i];
+		a[n] = 0;
+		UI_PrintString(a, (uint8_t)(123u - 6u * n), (uint8_t)(y + 11), COLOR_TEXT, tint, 1);
+	}
+	return (uint8_t)(y + h + 3u);
+}
+
+/* a key and what it does: the key in an accent pill, the words after it */
+static uint8_t about_key(uint8_t y, const char *key, const char *what, uint16_t color)
+{
+	uint8_t x = about_pill(4, y, key, COLOR_ACCENT, COLOR_BG);
+
+	UI_PrintString(what, (uint8_t)(x + 4), (uint8_t)(y + 1), color, COLOR_BG, 1);
+	return (uint8_t)(y + 11u);
+}
+
 static void draw_about(void)
 {
+	uint16_t tint = about_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+	const char *v = VERSION_Show();
+	uint8_t y;
+
 	ST7735S_FillRect(0, 0, 128, 128, COLOR_BG);
 	UI_TitleBar("ABOUT", 0);
-	UI_PrintString(FW_NAME, 22, 20, COLOR_ACCENT, COLOR_BG, 1);
-	UI_PrintString("VERSION", 4, 38, COLOR_DIM, COLOR_BG, 1);
-	UI_PrintString(VERSION_Show(), 58, 38, COLOR_TEXT, COLOR_BG, 1);
-	UI_PrintString("BUILD", 4, 52, COLOR_DIM, COLOR_BG, 1);
-	UI_PrintString(VERSION_Build(), 58, 52, COLOR_TEXT, COLOR_BG, 1);
-	UI_PrintString("RADIO", 4, 66, COLOR_DIM, COLOR_BG, 1);
-	UI_PrintString(VERSION_Radio(), 4, 78, COLOR_TEXT, COLOR_BG, 1);
+	about_box(2, 14, 124, 24, tint);     /* the name, and the version in a pill under it */
+	UI_PrintString(FW_NAME, (uint8_t)(64u - 3u * about_len(FW_NAME)), 17, COLOR_ACCENT, tint, 1);
+	about_pill((uint8_t)(64u - (6u * about_len(v) + 3u) / 2u), 27, v, COLOR_RX, COLOR_BG);
+	y = about_tile(41, "RADIO", VERSION_Radio(), tint);
+	y = about_tile(y, "BUILD", VERSION_Build(), tint);
+	y = (uint8_t)(y + 2u);
 #if DEBUGGING
-	UI_PrintString("DEBUG", 4, 94, COLOR_DIM, COLOR_BG, 1);
-	UI_PrintString(gDebug ? "ON " : "OFF", 58, 94, gDebug ? COLOR_WARN : COLOR_TEXT, COLOR_BG, 1);
-	UI_PrintString("RESCUE", 4, 105, COLOR_DIM, COLOR_BG, 1);
-	UI_PrintString("*", 58, 105, COLOR_TEXT, COLOR_BG, 1);
-	if (MODULES_Find(MOD_SYSINFO)) {
-		UI_PrintString("INFO", 76, 105, COLOR_DIM, COLOR_BG, 1);
-		UI_PrintString("1", 106, 105, COLOR_TEXT, COLOR_BG, 1);
-	}
-	UI_PrintString("MENU:DEBUG  ELSE:BACK", 0, 118, COLOR_DIM, COLOR_BG, 1);
-#else
-	UI_PrintString("RESCUE", 4, 94, COLOR_DIM, COLOR_BG, 1);   /* every build since 1.0.0 (Sean) */
-	UI_PrintString("*", 76, 94, COLOR_TEXT, COLOR_BG, 1);
-	if (MODULES_Find(MOD_SYSINFO)) {
-		UI_PrintString("SYSTEM INFO", 4, 105, COLOR_DIM, COLOR_BG, 1);
-		UI_PrintString("1", 76, 105, COLOR_TEXT, COLOR_BG, 1);
-	}
-	UI_PrintString("ANY KEY: BACK", 0, 118, COLOR_DIM, COLOR_BG, 1);
+	y = about_key(y, "MENU", gDebug ? "DEBUG ON" : "DEBUG OFF", gDebug ? COLOR_WARN : COLOR_DIM);
 #endif
+	y = about_key(y, "*", "RESCUE MODE", COLOR_DIM);   /* every build since 1.0.0 (Sean) */
+	if (MODULES_Find(MOD_SYSINFO))
+		(void)about_key(y, "1", "SYSTEM INFO", COLOR_DIM);
+	UI_PrintString("OTHER KEYS: BACK", 16, 118, COLOR_FAINT, COLOR_BG, 1);
 }
 
 /* Restart into the boot ROM's USB download mode (the rescue mode), without the USB key. In every build, not only
@@ -7538,7 +7618,7 @@ void APP_Tick(void)
 		} else if (s_screen == SCREEN_ABOUT) {
 			s_fkey = false;
 			if (k == KEY_STAR) {             /* rescue mode, every build: the serial (USB) lines let go, then the restart */
-				UI_PrintPadded("RESCUE...", DEBUGGING ? 58 : 76, DEBUGGING ? 105 : 94, COLOR_WARN, COLOR_BG, DEBUGGING ? 11 : 9);
+				UI_PrintPadded("RESCUE MODE...", 16, 118, COLOR_WARN, COLOR_BG, 16);   /* on the bottom line (ABOUT as tiles) */
 				reboot_to_rescue();
 			}
 			if (MODULES_Find(MOD_SYSINFO) && k == KEY_1) {   /* SYSTEM INFO lives here since 1.0.0 (Sean); EXIT comes back */
