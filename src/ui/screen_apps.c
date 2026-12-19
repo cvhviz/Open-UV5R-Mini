@@ -585,7 +585,17 @@ static void fm_draw(const UiFm_t *f, bool full)
 			if (full || differ(f->diag[i], o->diag[i]))
 				UI_PrintPadded(f->diag[i], 1, (uint8_t)(FM_RDS_Y + 2u + 10u * (unsigned)i), COLOR_DIM, tint, 21);
 	} else {
-		if (full || differ(f->ps, o->ps)) {
+		if (f->title[0]) {               /* personal build: the radio text scrolls large in the name's place */
+			if (full || !o->title[0])
+				ST7735S_FillRect(2, (uint8_t)(FM_RDS_Y + 2u), 124, 18, tint);
+			if (full || differ(f->title, o->title)) {
+				if (UFONT_Ready() && 10u * UFONT_Width() <= 124u && UFONT_Height() <= 18u)
+					(void)UFONT_Print(f->title, (uint8_t)(2u + (124u - 10u * UFONT_Width()) / 2u),
+					                  (uint8_t)(FM_RDS_Y + 2u + (18u - UFONT_Height()) / 2u), COLOR_TEXT, tint, 10);
+				else
+					UI_PrintString(f->title, 4, (uint8_t)(FM_RDS_Y + 3u), COLOR_TEXT, tint, 2);
+			}
+		} else if (full || o->title[0] || differ(f->ps, o->ps)) {
 			unsigned n = text_len(f->ps);
 			while (n && f->ps[n - 1u] == ' ')   /* centred on the name, not its padding */
 				n--;

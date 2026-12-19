@@ -89,6 +89,8 @@ typedef struct {
 	char    call[5];                     /* personal build, from RDS: the call sign ("WOPN") or the PI ("7B33"), "" */
 	char    pty[9];                      /* the programme type's name ("COUNTRY"), "" */
 	char    clock[6];                    /* the station's local time ("14:05", in the title bar), "" */
+	char    title[11];                   /* personal build: 10 characters shown large in the name's place, from the
+	                                      * left (the radio text scrolling there), "" for the name in ps */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);
