@@ -66,13 +66,20 @@ void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c)
 uint16_t gAppTickMs = 10;
 uint32_t gAppsUptimeMs = 400000u, gAppsTune;
 
-/* FM RADIO's BARS and WAVE: a sound that rises and falls */
-uint16_t FMRX_AudioPeak(void)
+/* FM RADIO's BARS and WAVE (app.c in the radio): a wave and bars as the main screen's, SCOPE SHOWS as set here */
+static bool s_pv_bars = true;
+const uint8_t *APP_ScopeCols(bool bars)
 {
-	static unsigned n;
-	static const uint16_t P[] = { 900, 2400, 6000, 15000, 30000, 21000, 9000, 3000, 12000, 26000, 8000, 400 };
-	return P[n++ % (sizeof P / sizeof P[0])];
+	static uint8_t w[UI_SCOPE_N], b[UI_SCOPE_N];
+	static const uint8_t P[] = { 0, 1, 1, 2, 3, 2, 4, 5, 3, 2, 1, 3, 4, 2, 1, 0, 1, 2 };
+	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+		int k = 2 * (int)i - (UI_SCOPE_N - 1);
+		w[i] = P[i % sizeof P];
+		b[i] = (uint8_t)(5 - k * k * 4 / ((UI_SCOPE_N - 1) * (UI_SCOPE_N - 1)) - (i * 7u % 3u));
+	}
+	return bars ? b : w;
 }
+bool APP_ScopeBars(void) { return s_pv_bars; }
 int      gAppsChannel;
 static uint32_t listening;
 void     RADIO_ProbeBegin(void) {}
@@ -1058,6 +1065,7 @@ int main(int argc, char **argv)
 		/* FM radio, with its diagnostic lines as they should read when it runs */
 		static UiFm_t fm;
 		memset(&fm, 0, sizeof fm);
+		fm.view = 2;                     /* from BARS (SCOPE SHOWS here), two A/B on: LEVEL */
 		strcpy(fm.freq, "101.5");
 		fm.stereo = true;
 		fm.level = 72;
@@ -1147,21 +1155,18 @@ int main(int argc, char **argv)
 		snprintf(path, sizeof path, "%s/app_fm_rds.ppm", dir);
 		dump(path);
 		/* personal build: A/B to BARS, then WAVE, the sound moving under them */
-		fm.view = UI_FM_BARS;
-		for (int i = 0; i < 6; i++) {
-			gAppsUptimeMs += 60u;
-			UI_FmDraw(&fm, i == 0);
-		}
+		fm.view = 0;                     /* SCOPE SHOWS BARS: FM RADIO opens with them */
+		s_pv_bars = true;
+		gAppsUptimeMs += 60u;
+		UI_FmDraw(&fm, true);
 		snprintf(path, sizeof path, "%s/app_fm_bars.ppm", dir);
 		dump(path);
-		fm.view = UI_FM_WAVE;
-		for (int i = 0; i < 40; i++) {
-			gAppsUptimeMs += 60u;
-			UI_FmDraw(&fm, false);
-		}
+		fm.view = 1;                     /* A/B: on to WAVE */
+		gAppsUptimeMs += 60u;
+		UI_FmDraw(&fm, false);
 		snprintf(path, sizeof path, "%s/app_fm_wave.ppm", dir);
 		dump(path);
-		fm.view = UI_FM_LEVEL;
+		fm.view = 2;                     /* A/B again: LEVEL */
 
 		/* the RDS page (A/B), as the FM app fills it */
 		static UiRds_t rp;
