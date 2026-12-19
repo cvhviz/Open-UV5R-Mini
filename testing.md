@@ -1109,6 +1109,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10
+- [ ] One side with SCOPE VIEW: the bottom line's B badge and channel number stay still while the noise floor at the
+      right changes; two sides: the badge stays still while the receive time counts
 - [ ] UPDATE screen (an app or the system from the page): asking on panels with tags, the notes scroll with UP/DOWN,
       MENU INSTALL and EXIT NO fit the bottom line; waiting; receiving with a large percentage and a bar; OK, DELETED
       or FAILED large with the reason under it and EXIT BACK; nothing of one view stays on the next
