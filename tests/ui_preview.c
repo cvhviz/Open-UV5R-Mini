@@ -65,6 +65,14 @@ void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c)
 /* the WEATHER and HEARD apps (the real files) with a made-up receiver and list */
 uint16_t gAppTickMs = 10;
 uint32_t gAppsUptimeMs = 400000u, gAppsTune;
+
+/* FM RADIO's BARS and WAVE: a sound that rises and falls */
+uint16_t FMRX_AudioPeak(void)
+{
+	static unsigned n;
+	static const uint16_t P[] = { 900, 2400, 6000, 15000, 30000, 21000, 9000, 3000, 12000, 26000, 8000, 400 };
+	return P[n++ % (sizeof P / sizeof P[0])];
+}
 int      gAppsChannel;
 static uint32_t listening;
 void     RADIO_ProbeBegin(void) {}
@@ -1057,7 +1065,7 @@ int main(int argc, char **argv)
 		strcpy(fm.diag[0], "S9 CK0200/01C2 H10272");
 		strcpy(fm.diag[1], "IRQ/S 1172 PK 9311");
 		strcpy(fm.diag[2], "OUT/S 48000 DR 0 A0");
-		strcpy(fm.bottom, "=SEEK A/B RDS * F+UP");
+		strcpy(fm.bottom, "=SEEK|A/B VIEW|* F+UP");
 		gUiStatus.fkey = UI_F_KEY;
 		UI_FmDraw(&fm, true);
 		gUiStatus.fkey = UI_F_NONE;
@@ -1138,13 +1146,29 @@ int main(int argc, char **argv)
 		UI_FmDraw(&fm, true);
 		snprintf(path, sizeof path, "%s/app_fm_rds.ppm", dir);
 		dump(path);
+		/* personal build: A/B to BARS, then WAVE, the sound moving under them */
+		fm.view = UI_FM_BARS;
+		for (int i = 0; i < 6; i++) {
+			gAppsUptimeMs += 60u;
+			UI_FmDraw(&fm, i == 0);
+		}
+		snprintf(path, sizeof path, "%s/app_fm_bars.ppm", dir);
+		dump(path);
+		fm.view = UI_FM_WAVE;
+		for (int i = 0; i < 40; i++) {
+			gAppsUptimeMs += 60u;
+			UI_FmDraw(&fm, false);
+		}
+		snprintf(path, sizeof path, "%s/app_fm_wave.ppm", dir);
+		dump(path);
+		fm.view = UI_FM_LEVEL;
 
 		/* the RDS page (A/B), as the FM app fills it */
 		static UiRds_t rp;
 		static const char *const RL[UI_RDS_LINES] = {
-			"PI 7B33 WOPN", "PS  WOPN", "PTY 10 COUNTRY", "PTYN COUNTRY!", "TP1 TA0 MUSIC DI 0001",
-			"UTC 2026-11-27 07:45", "LOCAL 02:45 -5.0H", "AF 101.1 103.3", "NOW PLAYING: SOME SON",
-			"G BY SOMEONE ON WOPN ", "101.1                ", "S P 453/0 0 2 4 A" };
+			"WOPN    ", "WOPN|COUNTRY|TP|MUSIC", "NOW PLAYING: SOME SON", "G BY SOMEONE ON WOPN ",
+			"101.1                ", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|02:45 11-27 -5H", "AF|101.1 103.3",
+			"453/0 0 2 4 A", "11", "" };
 		memset(&rp, 0, sizeof rp);
 		strcpy(rp.right, "101.1");
 		for (int i = 0; i < UI_RDS_LINES; i++)

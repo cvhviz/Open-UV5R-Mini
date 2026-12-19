@@ -86,13 +86,23 @@ typedef struct {
 	char    rt[22];                      /* RDS radio text, the part shown */
 	char    bottom[22];
 	bool    bottom_warn;
+	uint8_t view;                        /* personal build: UI_FM_LEVEL, UI_FM_BARS or UI_FM_WAVE */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);
+/* Personal build: what FM RADIO's panel under the frequency shows (UiFm_t view), A/B going round them (fmradio.c).
+ * BARS and WAVE move with the sound (the FM receiver's peak), so the app draws every tick while one is shown; the
+ * panel changes at most every 50 ms. A bottom line with
+ * "|" in it is keys: "=SEEK|A/B VIEW" draws each key in a tag and its words after it
+ * (a key of one sign may stand against its word: "=SEEK"). */
+enum { UI_FM_LEVEL, UI_FM_BARS, UI_FM_WAVE };
 
 /* FM radio, all of RDS (A/B on the FM screen): title bar "RDS" and the frequency, then 12 lines of 21 characters,
  * 9 pixels apart from y 13 */
 #define UI_RDS_LINES 12
+/* The RDS page (personal build, tiles): line 0 the station name; 1 tags, "|" between them, the first the call sign or
+ * PI; 2-4 the radio text; 5-8 rows "LABEL|value"; 9 the decoder's count and groups; 10 "SP" flags, '1' when the
+ * RDS sync, the stereo pilot are there. */
 typedef struct {
 	char right[8];
 	char line[UI_RDS_LINES][22];

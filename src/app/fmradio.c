@@ -109,7 +109,7 @@ static void say(const char *t, bool warn)
 
 static void hint(void)
 {
-	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK A/B RDS * F+UP", sizeof s_f.bottom);
+	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK|A/B VIEW|* F+UP", sizeof s_f.bottom);
 	s_f.bottom_warn = false;
 }
 
@@ -190,7 +190,7 @@ static char *put_2(char *p, unsigned v)
 	return p;
 }
 
-/* the RDS page: everything the decoder has */
+/* the RDS page: everything the decoder has, in the tiles UI_RdsDraw draws (ui/screen_apps.h) */
 static void rds_page(bool full)
 {
 	const RdsInfo_t *r = RDS_Info();
@@ -199,83 +199,77 @@ static void rds_page(bool full)
 	for (unsigned i = 0; i < UI_RDS_LINES; i++)
 		s_r.line[i][0] = 0;
 	put_mhz(s_r.right, s_khz / 100u);
-
-	p = put_str(s_r.line[0], "PI ");               /* "PI 7B33 WOPN ECC A0" */
+	if (r->pi)
+		put_str(s_r.line[0], r->ps);
+	cs[0] = 0;
+	if (r->pi)                                       /* tags: "WOPN|ROCK|TP|MUSIC" */
+		RDS_CallSign(r->pi, cs);
+	p = s_r.line[1];
+	if (cs[0])
+		p = put_str(p, cs);
+	else if (r->pi)
+		p = put_hex(p, r->pi, 4);
+	else
+		p = put_str(p, "NO PI");
+	if (r->pty) {
+		*p++ = '|';
+		p = put_str(p, RDS_PtyName(r->pty));
+	}
+	if (r->tp)
+		p = put_str(p, "|TP");
+	if (r->ta)
+		p = put_str(p, "|TA");
+	put_str(p, r->ms ? "|MUSIC" : "|SPEECH");
+	for (unsigned l = 0; l < 3u; l++) {             /* the radio text, 3 lines */
+		for (unsigned i = 0; i < 21u; i++)
+			s_r.line[2 + l][i] = r->rt[21u * l + i];
+		s_r.line[2 + l][21] = 0;
+	}
+	p = put_str(s_r.line[5], "PI|");                 /* "PI|7B33 ECC A0" */
 	if (r->pi) {
 		p = put_hex(p, r->pi, 4);
-		RDS_CallSign(r->pi, cs);
-		if (cs[0]) {
-			*p++ = ' ';
-			p = put_str(p, cs);
+		if (r->ecc) {
+			p = put_str(p, " ECC ");
+			put_hex(p, r->ecc, 2);
 		}
-	} else
-		p = put_str(p, "----");
-	if (r->ecc) {
-		p = put_str(p, " ECC ");
-		put_hex(p, r->ecc, 2);
 	}
-	p = put_str(s_r.line[1], "PS  ");
-	put_str(p, r->ps);
-	p = put_str(s_r.line[2], "PTY ");
-	p = APPS_PutInt(p, r->pty);
-	*p++ = ' ';
-	put_str(p, RDS_PtyName(r->pty));
-	p = put_str(s_r.line[3], "PTYN ");
+	p = put_str(s_r.line[6], "PTYN|");
 	put_str(p, r->ptyn);
-	p = put_str(s_r.line[4], r->tp ? "TP1 " : "TP0 ");   /* "TP1 TA0 MUSIC DI 0001" */
-	p = put_str(p, r->ta ? "TA1 " : "TA0 ");
-	p = put_str(p, r->ms ? "MUSIC DI " : "SPEECH DI ");
-	for (int b = 3; b >= 0; b--)
-		*p++ = (char)('0' + ((r->di >> b) & 1u));
-	*p = 0;
-	if (r->ct) {                                     /* "UTC 2026-11-27 07:45", "LOCAL 02:45 -5.0H" */
-		int32_t m;
-		p = put_str(s_r.line[5], "UTC ");
-		p = APPS_PutInt(p, r->ct_year);
-		*p++ = '-';
-		p = put_2(p, r->ct_month);
-		*p++ = '-';
-		p = put_2(p, r->ct_day);
-		*p++ = ' ';
-		p = put_2(p, r->ct_hour);
-		*p++ = ':';
-		put_2(p, r->ct_min);
-		m = (int32_t)r->ct_hour * 60 + r->ct_min + r->ct_offset * 30;
+	p = put_str(s_r.line[7], "TIME|");               /* "TIME|02:45 11-27 -5H", the local time */
+	if (r->ct) {
+		int32_t m = (int32_t)r->ct_hour * 60 + r->ct_min + r->ct_offset * 30;
+		unsigned h = (unsigned)(r->ct_offset < 0 ? -r->ct_offset : r->ct_offset);
 		m = (m % 1440 + 1440) % 1440;
-		p = put_str(s_r.line[6], "LOCAL ");
 		p = put_2(p, (unsigned)(m / 60));
 		*p++ = ':';
 		p = put_2(p, (unsigned)(m % 60));
 		*p++ = ' ';
-		*p++ = r->ct_offset < 0 ? '-' : '+';
-		{
-			unsigned h = (unsigned)(r->ct_offset < 0 ? -r->ct_offset : r->ct_offset);
-			p = APPS_PutInt(p, (int)(h / 2u));
-			p = put_str(p, h & 1u ? ".5H" : ".0H");
-		}
-	} else
-		put_str(s_r.line[5], "UTC NOT YET (4A)");
-	p = put_str(s_r.line[7], "AF");                  /* as many as fit */
-	for (unsigned i = 0; i < r->naf && p - s_r.line[7] <= 15; i++) {
+		p = put_2(p, r->ct_month);
+		*p++ = '-';
+		p = put_2(p, r->ct_day);
 		*p++ = ' ';
+		*p++ = r->ct_offset < 0 ? '-' : '+';
+		p = APPS_PutInt(p, (int)(h / 2u));
+		put_str(p, h & 1u ? ".5H" : "H");
+	}
+	p = put_str(s_r.line[8], "AF|");                 /* as many as fit */
+	for (unsigned i = 0; i < r->naf && p - s_r.line[8] <= 14; i++) {
+		if (i)
+			*p++ = ' ';
 		p = put_mhz(p, 875u + r->af[i]);
 	}
-	for (unsigned l = 0; l < 3u; l++) {             /* radio text, 3 lines */
-		for (unsigned i = 0; i < 21u; i++)
-			s_r.line[8 + l][i] = r->rt[21u * l + i];
-		s_r.line[8 + l][21] = 0;
-	}
-	p = put_str(s_r.line[11], r->sync ? "S " : "- ");   /* "S P 109/199 0 2 4 A" */
-	p = put_str(p, r->pilot ? "P " : "- ");
-	p = APPS_PutInt(p, (int)(r->blocks_ok > 9999u ? 9999u : r->blocks_ok));
+	p = APPS_PutInt(s_r.line[9], (int)(r->blocks_ok > 9999u ? 9999u : r->blocks_ok));   /* "109/3 0 2 4 A" */
 	*p++ = '/';
 	p = APPS_PutInt(p, (int)(r->blocks_bad > 9999u ? 9999u : r->blocks_bad));
-	for (unsigned t = 0; t < 16u && p - s_r.line[11] < 19; t++)   /* group types seen, hex */
+	for (unsigned t = 0; t < 16u && p - s_r.line[9] < 9; t++)   /* group types seen, hex */
 		if (r->group_seen & (1u << t)) {
 			*p++ = ' ';
 			*p++ = (char)(t < 10u ? '0' + t : 'A' + t - 10u);
 		}
 	*p = 0;
+	s_r.line[10][0] = r->sync ? '1' : '0';
+	s_r.line[10][1] = r->pilot ? '1' : '0';
+	s_r.line[10][2] = 0;
 	UI_RdsDraw(&s_r, full);
 }
 
@@ -546,8 +540,14 @@ static AppsResult_t key(KEY_Code_t k)
 		}
 	}
 #endif
-	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* all of RDS, or the FM screen */
-		s_rds_view = !s_rds_view;
+	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* the views in turn: LEVEL, BARS, WAVE, the RDS page */
+		if (s_rds_view) {
+			s_rds_view = false;
+			s_f.view = UI_FM_LEVEL;
+		} else if (s_f.view < UI_FM_WAVE)
+			s_f.view++;
+		else
+			s_rds_view = true;
 		draw(true);
 		return APPS_STAY;
 	}
@@ -664,8 +664,8 @@ static AppsResult_t tick(bool full)
 			rt_window();
 			redraw = true;
 		}
-		if (redraw)
-			draw(false);
+		if (redraw || (!s_rds_view && s_f.view != UI_FM_LEVEL))
+			draw(false);                 /* BARS and WAVE move with the sound */
 	}
 	if ((s_ms = (uint16_t)(s_ms + APP_TICK_MS)) >= 1000u) {
 		s_ms = 0;
@@ -679,5 +679,5 @@ static AppsResult_t tick(bool full)
 	return APPS_STAY;
 }
 
-const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "* F+DN  VOLUME -\nF+UP    VOLUME +\nA/B     RDS PAGE\nEXIT    LEAVE", 0 };
+const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "* F+DN  VOLUME -\nF+UP    VOLUME +\nA/B     VIEW, RDS PAGE\nEXIT    LEAVE", 0 };
 #endif
