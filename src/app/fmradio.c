@@ -282,14 +282,17 @@ static void rds_page(bool full)
 			*p++ = ' ';
 		p = put_mhz(p, 875u + r->af[i]);
 	}
-	/* personal build: "G12 S3 D0": the longest wait for a read in ms (the main loop late; 108 is the ring full), times
-	 * sync was lost, samples dropped; 9 = 9 or more */
+	/* personal build: "G108D S3 D420", the last 5 s: the longest wait for a read in ms (the main loop late; 108 is the
+	 * ring full) and where the FM app was when it fell 50 ms behind (gRdsAt, radio/rds.h), times sync was lost,
+	 * samples dropped */
 	p = put_str(s_r.line[9], "G");
 	p = APPS_PutInt(p, (int)(r->late_ms > 999u ? 999u : r->late_ms));
+	if (r->late_at)
+		*p++ = (char)r->late_at;
 	p = put_str(p, " S");
-	p = APPS_PutInt(p, (int)(r->sync_lost > 9u ? 9u : r->sync_lost));
+	p = APPS_PutInt(p, r->win_lost);
 	p = put_str(p, " D");
-	p = APPS_PutInt(p, (int)(r->dropped > 9u ? 9u : r->dropped));
+	p = APPS_PutInt(p, r->win_drop > 9999u ? 9999 : (int)r->win_drop);
 	*p = 0;
 	s_r.line[10][0] = r->sync ? '1' : '0';
 	s_r.line[10][1] = r->pilot ? '1' : '0';

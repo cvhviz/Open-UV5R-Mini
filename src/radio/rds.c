@@ -29,7 +29,14 @@ static int16_t s_sin8[WAVE_PERIOD + WAVE_QUARTER];
 
 static volatile uint32_t s_wr, s_rd;
 static volatile uint32_t s_drop;        /* samples not kept: the ring was full (personal build) */
-static uint32_t s_back_max;             /* the most samples waiting at a read since the reset (personal build) */
+/* Personal build: the last 5 s of reads (counted in samples, 9500 a second): the most samples waiting at a read, and
+ * where the FM app was when the samples waiting reached LATE_NOTE (50 ms) */
+#define LATE_NOTE  475u
+#define WINDOW     (5u * 9500u)
+RDS_AT_DEFINE;
+static volatile uint8_t s_late_at;
+static uint32_t s_win0, s_win_back, s_win_drop, s_win_lost;
+static uint8_t  s_win_at;
 /* The sums leave the interrupt scaled down by 12 bits, so each I/Q sample needs two signed 20-bit values.
  * Keep the two low halves in one word and their two high nibbles in one byte. */
 #if APP_FMTX_ENABLE
@@ -105,6 +112,8 @@ RDS_RAMFUNC void RDS_FeBlock(const volatile int32_t *x, uint32_t n)
 				s_iq_lo[slot] = (i_sum >> 12 & 0xFFFFu) | (q_sum >> 12 << 16);
 				s_iq_hi[slot] = (uint8_t)((i_sum >> 28) | (q_sum >> 24 & 0xF0u));
 				s_wr = w + 1u;
+				if (w + 1u - s_rd == LATE_NOTE)
+					s_late_at = gRdsAt;  /* the main loop 50 ms late: note where it is (personal build) */
 			} else
 				s_drop++;
 			aI = aQ = 0;
@@ -538,7 +547,9 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_fe_reset = true;
 	s_rd = s_wr;
 	s_drop = 0;
-	s_back_max = 0;
+	s_win0 = s_wr;
+	s_win_back = s_win_drop = s_win_lost = 0;
+	s_win_at = 0;
 	for (int i = 0; i < 26; i++)
 		s_syn1[i] = syndrome(1u << i);
 	for (unsigned a = 0; a < 8u; a++)
@@ -582,10 +593,13 @@ bool RDS_Poll(void)
 {
 	uint32_t w = s_wr;
 
-	if (w - s_rd > s_back_max) {          /* how late this read is: 9500 samples a second (8 a bit) */
-		s_back_max = w - s_rd > RING ? RING : w - s_rd;
-		s_info.late_ms = (uint16_t)(s_back_max * 1000u / 9500u);
-		s_changed = true;
+	{                                     /* how late this read is: 9500 samples a second (8 a bit), and where */
+		uint32_t late = w - s_rd > RING ? RING : w - s_rd;
+
+		if (late > s_win_back) {
+			s_win_back = late;
+			s_win_at = late >= LATE_NOTE ? s_late_at : 0u;
+		}
 	}
 	if (w - s_rd > RING)
 		s_rd = w - RING;
@@ -600,6 +614,20 @@ bool RDS_Poll(void)
 	}
 	if (s_info.dropped != s_drop) {
 		s_info.dropped = s_drop;
+		s_changed = true;
+	}
+	if (w - s_win0 >= WINDOW) {           /* the last 5 s, shown (personal build) */
+		uint32_t d = s_drop - s_win_drop;
+
+		s_info.late_ms = (uint16_t)(s_win_back * 1000u / 9500u);
+		s_info.late_at = s_win_at;
+		s_info.win_drop = (uint16_t)(d > 65535u ? 65535u : d);
+		s_info.win_lost = (uint8_t)(s_info.sync_lost - s_win_lost > 99u ? 99u : s_info.sync_lost - s_win_lost);
+		s_win0 = w;
+		s_win_back = 0;
+		s_win_at = 0;
+		s_win_drop = s_drop;
+		s_win_lost = s_info.sync_lost;
 		s_changed = true;
 	}
 	if (s_info.pilot != s_lock) {

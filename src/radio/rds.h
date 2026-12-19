@@ -44,9 +44,20 @@ typedef struct {
 	uint32_t blocks_ok, blocks_bad;      /* blocks with sync: good (after correction), bad */
 	uint16_t sync_lost;                  /* personal build: times sync was lost (too many bad blocks) */
 	uint32_t dropped;                    /* personal build: samples the interrupt could not keep, the main loop late */
-	uint16_t late_ms;                    /* personal build: the longest wait for a read since the reset, from the
-	                                      * samples waiting (9500 a second); the ring holds RING of them */
+	uint16_t late_ms;                    /* personal build: the longest wait for a read in the last 5 s, from the
+	                                      * samples waiting (9500 a second); the ring holds RING of them (108 ms) */
+	uint8_t  late_at;                    /* personal build: where the FM app was (gRdsAt) when that read fell 50 ms
+	                                      * behind; 0 when it did not */
+	uint8_t  win_lost;                   /* personal build: times sync was lost in the last 5 s */
+	uint16_t win_drop;                   /* personal build: samples dropped in the last 5 s */
 } RdsInfo_t;
+
+/* Personal build: where the main loop is, a letter the system sets: 'K' an app's key, 'T' an app's tick, 'D' the FM
+ * screens' drawing (in a tick or a key), 'S' saving settings, 'B' Bluetooth, 'P' programming and the remote, 'O' the
+ * rest. The FM interrupt notes it when a read falls 50 ms behind, so RdsInfo_t.late_at says what held the main loop.
+ * Defined weak in each file that sets or reads it (the host tests build them apart). */
+extern volatile uint8_t gRdsAt;
+#define RDS_AT_DEFINE __attribute__((weak)) volatile uint8_t gRdsAt = 'O'
 
 /* fs_mpx: the raw FM sample rate (samples a second), for the pilot loop's starting frequency */
 void RDS_Reset(uint32_t fs_mpx);
