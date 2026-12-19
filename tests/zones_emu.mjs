@@ -1,5 +1,5 @@
 // Zones written on the radio (personal build): the CHANNEL menu's CH ZONES puts the channel in a zone and takes it out,
-// and ZONES+ 2.2 (../zones-plus-2.2, or ZONES_APP) adds a zone with a typed name, deletes one with its channels left as
+// and ZONES+ 2.2 (../apps/zones-plus, or ZONES_APP) adds a zone with a typed name, deletes one with its channels left as
 // they are, and undoes. The table is read back from the emulated flash after each step and checked as the radio's
 // ZONES_Check does.   node tests/zones_emu.mjs   (needs build/site/toolchain)
 import { spawn } from 'node:child_process';
@@ -84,7 +84,7 @@ const bcd = v => Buffer.from([0, 1, 2, 3].map(i => { const two = Math.floor(v / 
   t.writeUInt16LE(crc16(Buffer.concat([t.subarray(0, 62), t.subarray(0x200, 0x220), t.subarray(0x400, 0x500)])), 62);
   t.copy(ext, 0xC000);
 }
-const dir = process.env.ZONES_APP || '../zones-plus-2.2';
+const dir = process.env.ZONES_APP || '../apps/zones-plus';
 const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
 const app = await buildCode(codeOf({ manifest, code: readFileSync(`${dir}/${manifest.source}`, 'utf8') }));
 check(app && app.name === 'ZONES+', `ZONES+ ${manifest.version} builds: ${app.size} bytes`);
