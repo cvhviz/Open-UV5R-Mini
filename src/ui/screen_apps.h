@@ -87,6 +87,9 @@ typedef struct {
 	char    bottom[22];
 	bool    bottom_warn;
 	uint8_t view;                        /* personal build: A/B's steps on from SCOPE SHOWS' choice, 0-2 */
+	char    call[5];                     /* personal build, from RDS: the call sign ("WOPN") or the PI ("7B33"), "" */
+	char    pty[9];                      /* the programme type's name ("COUNTRY"), "" */
+	char    clock[6];                    /* the station's local time ("14:05", in the title bar), "" */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);

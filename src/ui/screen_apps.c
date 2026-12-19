@@ -445,7 +445,7 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
-		title_bar("FM RADIO", 0);
+		title_bar("FM RADIO", f->clock[0] ? f->clock : 0);
 		fm_box(0, FM_TOP_Y, LCD_WIDTH, FM_TOP_H, tint);
 		fm_box(0, FM_VIS_Y, LCD_WIDTH, FM_VIS_H, tint);
 	}
@@ -463,14 +463,21 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 			                 i >= lit ? fm_mix(tint, COLOR_DIM, 1, 4) : fm_step_color(i, 30u));
 	}
 	fm_vis(f, full, tint);
-	if (full || f->stereo != o->stereo || rds != was_rds) {   /* the volume is the knob's: no tag */
+	if (!full && differ(f->clock, o->clock))
+		UI_TitleRight(f->clock, COLOR_DIM);   /* the station's time, when RDS sends it */
+	if (full || f->stereo != o->stereo || rds != was_rds || differ(f->call, o->call) || differ(f->pty, o->pty)) {
+		/* STEREO or MONO, the call sign (RDS for a name with none yet), the programme type; the volume is the knob's */
 		uint8_t x = 2;
 		if (full)
 			ST7735S_FillRect(0, FM_TAGS_Y, 2, 9, COLOR_BG);
 		x = fm_tag(x, FM_TAGS_Y, f->stereo ? "STEREO" : "MONO", f->stereo ? COLOR_RX : COLOR_FAINT,
 		           f->stereo ? COLOR_BG : COLOR_TEXT);
-		if (rds)
+		if (f->call[0])
+			x = fm_tag(x, FM_TAGS_Y, f->call, COLOR_ACCENT, COLOR_BG);
+		else if (rds)
 			x = fm_tag(x, FM_TAGS_Y, "RDS", COLOR_ACCENT, COLOR_BG);
+		if (f->pty[0] && x + 6u * text_len(f->pty) + 3u <= LCD_WIDTH)
+			x = fm_tag(x, FM_TAGS_Y, f->pty, COLOR_INFO, COLOR_BG);
 		fm_row_end(x, FM_TAGS_Y);
 	}
 	if (full || diag != was_diag) {
