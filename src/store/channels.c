@@ -145,6 +145,11 @@ void CHANNEL_Encode(uint8_t rec[CHANNEL_SIZE], const Channel_t *ch, const uint8_
  * place; anything else reads the sector, erases it and writes it back, then reads the record back to check. */
 static uint8_t s_sec[4096];
 
+uint8_t *STORE_Sector(void)
+{
+	return s_sec;
+}
+
 int STORE_Put(uint32_t a, const uint8_t rec[CHANNEL_SIZE])
 {
 	uint32_t base = a & ~0xFFFu;

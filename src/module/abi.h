@@ -62,7 +62,7 @@ _Static_assert(sizeof(void *) != 4 || (sizeof(LaunchFeature_t) == 12 && offsetof
                "LaunchFeature_t changed: an app built against the old one reads it wrong");
 _Static_assert(sizeof(void *) != 4 || (sizeof(MemoryFeature_t) == 12 && offsetof(MemoryFeature_t, size) == 0 && offsetof(MemoryFeature_t, rev) == 2 && offsetof(MemoryFeature_t, save) == 4 && offsetof(MemoryFeature_t, remove) == 8),
                "MemoryFeature_t changed: an app built against the old one reads it wrong");
-_Static_assert(sizeof(void *) != 4 || (sizeof(ZoneFeature_t) == 12 && offsetof(ZoneFeature_t, size) == 0 && offsetof(ZoneFeature_t, rev) == 2 && offsetof(ZoneFeature_t, get) == 4 && offsetof(ZoneFeature_t, set) == 8),
+_Static_assert(sizeof(void *) != 4 || (sizeof(ZoneFeature_t) == 16 && offsetof(ZoneFeature_t, size) == 0 && offsetof(ZoneFeature_t, rev) == 2 && offsetof(ZoneFeature_t, get) == 4 && offsetof(ZoneFeature_t, set) == 8 && offsetof(ZoneFeature_t, write) == 12),
                "ZoneFeature_t changed: an app built against the old one reads it wrong");
 _Static_assert(sizeof(void *) != 4 || (sizeof(SetRow_t) == 52 && offsetof(SetRow_t, name) == 0 && offsetof(SetRow_t, value) == 4 && offsetof(SetRow_t, kind) == 8 && offsetof(SetRow_t, a) == 12 && offsetof(SetRow_t, b) == 16 && offsetof(SetRow_t, buf) == 20),
                "SetRow_t changed: an app built against the old one reads it wrong");

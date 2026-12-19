@@ -71,6 +71,8 @@ bool APP_MemoryRemove(uint16_t n) { (void)n; return false; }
 static unsigned s_zone_side, s_zone_set;
 unsigned APP_Zone(unsigned side) { s_zone_side = side; return 0; }
 bool APP_ZoneSet(unsigned zone) { s_zone_set = zone; return false; }
+static const uint8_t *s_zone_wrote;
+bool APP_ZoneWrite(const uint8_t *sector) { s_zone_wrote = sector; return false; }
 
 /* ui/theme.c's and ui/userfont.c's: this test asks what SYS_Feature hands out, not what the flash does
  * (tests/theme_host.py and tests/userfont_host.py test that) */
@@ -153,6 +155,11 @@ int main(void)
 	ok(SYS_Feature(SYS_FEATURE_ZONE, ZONE_FEATURE_REV + 1) == 0, "a newer zone revision: NULL");
 	ok(zn && zn->get(1) == 0 && s_zone_side == 1, "the table's get is the system's APP_Zone");
 	ok(zn && zn->set(3) == false && s_zone_set == 3, "and its set is the system's APP_ZoneSet");
+	{
+		static const uint8_t sec[4] = { 0 };
+		ok(zn && zn->rev >= 2u && zn->size >= 16u && zn->write(sec) == false && s_zone_wrote == sec,
+		   "revision 2: its write is the system's APP_ZoneWrite");
+	}
 
 	/* the screen's colors: the table, at its revision, with its three calls */
 	const ThemeFeature_t *th = SYS_Feature(SYS_FEATURE_THEME, THEME_FEATURE_REV);

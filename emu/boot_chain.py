@@ -249,7 +249,7 @@ def main():
             ret()
 
         def ext_ok(at, n):
-            good = at + n <= 0xB000 or 0xB000 <= at and at + n <= 0xC000 or 0xC0000 <= at and at + n <= 0xC8000 or 0xC8000 <= at and at + n <= 0xC9000 or 0xC9000 <= at and at + n <= 0x100000 or 0x100000 <= at and at + n <= 0x200000
+            good = at + n <= 0xB000 or 0xB000 <= at and at + n <= 0xC000 or 0xC000 <= at and at + n <= 0xD000 or 0xC0000 <= at and at + n <= 0xC8000 or 0xC8000 <= at and at + n <= 0xC9000 or 0xC9000 <= at and at + n <= 0x100000 or 0x100000 <= at and at + n <= 0x200000
             if not good:
                 print('EXT WRITE OUTSIDE %x' % at, flush=True)
             return good
@@ -392,6 +392,11 @@ def main():
             s = lambda a: bus.read(a, 22).split(b'\0')[0].decode('latin1') if a else ''
             print('#menu %s|%s' % tuple(s(int.from_bytes(bus.read(c.R[0] + o, 4), 'little')) for o in (92, 96)), flush=True)
         m.observe[sysm['UI_MenuDraw']] = menu
+        def menu_sys(c):                         # the system's own menu (UiMenuSys_t: its value and note at 112, 116)
+            s = lambda a: bus.read(a, 22).split(b'\0')[0].decode('latin1') if a else ''
+            print('#menu %s|%s' % tuple(s(int.from_bytes(bus.read(c.R[0] + o, 4), 'little')) for o in (112, 116)), flush=True)
+        if 'UI_MenuDrawSys' in sysm:
+            m.observe[sysm['UI_MenuDrawSys']] = menu_sys
         def adv_start(c):                        # Bluetooth advertising: what it would send, as an event line
             print('#adv %d %s' % (c.R[2] & 0xFFFF, bus.read(c.R[0], c.R[1] & 0xFF).hex()), flush=True)
             ret(1)

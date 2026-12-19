@@ -77,7 +77,7 @@ ABI = [
      [('size', 0), ('rev', 2), ('flashlight', 4), ('backlight', 8), ('led', 12), ('level', 16)]),
     ('LaunchFeature_t', 'app/launch.h', 12, [('size', 0), ('rev', 2), ('open', 4), ('read', 8)]),
     ('MemoryFeature_t', 'app/memory.h', 12, [('size', 0), ('rev', 2), ('save', 4), ('remove', 8)]),
-    ('ZoneFeature_t', 'app/zone.h', 12, [('size', 0), ('rev', 2), ('get', 4), ('set', 8)]),
+    ('ZoneFeature_t', 'app/zone.h', 16, [('size', 0), ('rev', 2), ('get', 4), ('set', 8), ('write', 12)]),
     ('SetRow_t', 'app/menu.h', 52,
      [('name', 0), ('value', 4), ('kind', 8), ('a', 12), ('b', 16), ('buf', 20)]),
     ('MenuFeature_t', 'app/menu.h', 48,

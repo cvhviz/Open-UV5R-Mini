@@ -258,8 +258,17 @@ static uint8_t  s_active;                /* 0 = A, 1 = B */
 /* Zones (store/zones.h): how many the table has, and each side's, 0 = all channels. UP, DOWN and the channel scan stay
  * in the side's zone; a channel entered by number need not be in it. Kept in bytes 14-16 of MODE_REC. */
 static uint8_t  s_zones, s_zone[2];
+static uint8_t  s_zpick __attribute__((section(".ram2.zpick")));   /* CH ZONES: the zone being chosen (.bss is full) */
 
 static unsigned zone_of(unsigned side) { return s_zone[side] <= s_zones ? s_zone[side] : 0u; }
+
+static void zones_reload(void)          /* after the table was written here (APP_ZoneWrite, the CHANNEL menu's ZONES) */
+{
+	s_zones = s_xf_ok ? (uint8_t)ZONES_Check() : 0u;
+	for (unsigned s = 0; s < 2u; s++)
+		if (s_zone[s] > s_zones)
+			s_zone[s] = 0;
+}
 
 static int ch_next(int n, int dir)       /* CHANNEL_Next, within the active side's zone */
 {
@@ -1518,7 +1527,8 @@ static const SetItem_t SET_ITEMS[] = {
 #define M_BTNMAP   (M_TASKS + 1)         /* the BUTTON MAP page */
 #define M_ABOUT    (M_BTNMAP + 1)
 #define M_PRIO     (M_ABOUT + 1)         /* PRIORITY CH: OFF or a channel (s_prio) */
-#define M_NORMAL   (M_PRIO + 1)        /* the normal menu: items 1..M_NORMAL */
+#define M_CHZONES  (M_PRIO + 1)          /* CH ZONES: the zones the channel is in; MENU puts it in one or takes it out */
+#define M_NORMAL   (M_CHZONES + 1)       /* the normal menu: items 1..M_NORMAL */
 /* Hidden items, after the normal ones: shown only when the radio was switched on with = held (the update mode's key
  * without PTT-A), which opens the menu at the first of them. They go again when the menu is left. */
 #define M_REGION   M_NORMAL
@@ -1535,7 +1545,7 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
 #define SI(n) (M_SET0 + (n))             /* SET_ITEMS row n */
 #define BT_ROW (MON_ENABLE && BT_LE_ENABLE)  /* BLUETOOTH ON/OFF, before the Bluetooth apps */
 static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
-                                  M_STEP, M_SQL, M_SCANADD, M_CHSAVE, M_CHDEL };
+                                  M_STEP, M_SQL, M_SCANADD, M_CHZONES, M_CHSAVE, M_CHDEL };
 static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_FCOPY, M_TSCANSAVE, M_ZONE, SI(34),
                                     M_PRIO, SI(35), SI(37) };
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
@@ -1657,6 +1667,7 @@ static const char *menu_name(int i)
 	case M_PCINST:  return "PC INSTALL";
 	case M_BATRST:  return "BATT RESET";
 	case M_PRIO:    return "PRIORITY";
+	case M_CHZONES: return "CH ZONES";
 	default:        return "";
 	}
 }
@@ -1994,6 +2005,33 @@ static const char *menu_value(int i, char *b)
 	case M_CHSAVE: case M_CHDEL: case M_SCANADD: return "NO SAVE";
 #endif
 	case M_SLEEPNOW: case M_BTNMAP: return "PRESS MENU";
+	case M_CHZONES: {                    /* "IN 2 OF 5"; while choosing, the zone and whether the channel is in it */
+		unsigned in = 0;
+		if (!s_zones)
+			return "NO ZONES";
+		if (!s_mr || s_ch < 0)
+			return "VFO: NONE";
+		if (s_menu_edit) {
+			char *q;
+			ZONES_Name(s_zpick < s_zones ? s_zpick : 0u, b);
+			for (q = b; *q; q++)
+				;
+			copy_text(q, ZONES_Has(s_zpick, (unsigned)s_ch) ? " IN" : " OUT", 5);
+			return b;
+		}
+		for (unsigned z = 0; z < s_zones; z++)
+			in += ZONES_Has(z, (unsigned)s_ch);
+		if (!in)
+			return "IN NONE";
+		{
+			char *q;
+			copy_text(b, "IN ", 4);
+			q = put_num(b + 3, in);
+			copy_text(q, " OF ", 5);
+			*put_num(q + 4, s_zones) = 0;
+		}
+		return b;
+	}
 	case M_NAME:
 		return s_menu_edit ? s_name_buf : gRadioName;
 	case M_PRIO: {                       /* "OFF", or the channel's number and name: "005 TOWER" */
@@ -2171,6 +2209,10 @@ static void menu_change(int i, int dir)
 		return;
 	}
 	switch (i) {
+	case M_CHZONES:                      /* while choosing: the next zone */
+		if (s_zones)
+			s_zpick = (uint8_t)((s_zpick + s_zones + (dir < 0 ? -1 : 1)) % s_zones);
+		return;
 	case M_PRIO: {                       /* the next filled channel, then OFF */
 		int n;
 		if (!s_xf_ok) {
@@ -2611,6 +2653,26 @@ bool APP_ZoneSet(unsigned zone)
 	save_soon();
 #endif
 	return true;
+}
+
+/* The table written (store/zones.h ZONES_Write) and read again; a side past the new count is in all channels. */
+bool APP_ZoneWrite(const uint8_t *sector)
+{
+#if SETTINGS_ENABLE_SAVE
+	uint8_t *sec = STORE_Sector();
+	bool ok;
+
+	if (!s_xf_ok || PROGRAM_Busy() || !sector)
+		return false;
+	for (unsigned i = 0; i < ZONES_SECTOR; i++)
+		sec[i] = sector[i];
+	ok = ZONES_Write(sec);
+	zones_reload();
+	return ok;
+#else
+	(void)sector;
+	return false;
+#endif
 }
 
 static void entry_finish(void)
@@ -4283,6 +4345,26 @@ static void menu_enter(void)
 		return;
 	case M_BATRST:
 		s_menu_rst = true;
+		return;
+	case M_CHZONES:                      /* MENU: choose a zone; MENU again puts the channel in it or takes it out */
+#if SETTINGS_ENABLE_SAVE
+		if (!s_xf_ok || !s_zones || !s_mr || s_ch < 0) {
+			RADIO_Beep(400, 120);
+			return;
+		}
+		if (!s_menu_edit) {
+			s_menu_edit = true;
+			s_zpick = 0;
+			return;
+		}
+		if (s_zpick >= s_zones || !ZONES_Member(s_zpick, (unsigned)s_ch, !ZONES_Has(s_zpick, (unsigned)s_ch)))
+			note("SAVE FAILED", COLOR_TX);
+		zones_reload();
+		if (!s_zones)
+			s_menu_edit = false;
+#else
+		RADIO_Beep(400, 120);
+#endif
 		return;
 	case M_SLEEPNOW:
 		s_sleep_now = true;              /* sleep_tick sleeps once MENU is let go */
@@ -7436,7 +7518,7 @@ static bool is_setting(int id)           /* a menu row that is a value to change
 #if KEYTEST_ENABLE
 	case M_KEYTEST:
 #endif
-	case M_PCINST: case M_BATRST: case M_ZONE: case M_PRIO:   /* not over the link */
+	case M_PCINST: case M_BATRST: case M_ZONE: case M_PRIO: case M_CHZONES:   /* not over the link */
 		return false;
 	case M_NAME:
 		return SETTINGS_ENABLE_SAVE && s_xf_ok;

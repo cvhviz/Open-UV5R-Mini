@@ -7,6 +7,17 @@
 static void (*s_read)(uint32_t, uint8_t *, uint32_t);
 void zones_host_read(void (*read)(uint32_t, uint8_t *, uint32_t)) { s_read = read; }
 void EXTFLASH_Read(uint32_t addr, uint8_t *buf, uint32_t len) { s_read(addr, buf, len); }
+#if SETTINGS_ENABLE_SAVE
+static int (*s_erase)(uint32_t);
+static int (*s_prog)(uint32_t, const uint8_t *, uint32_t);
+void zones_host_write(int (*erase)(uint32_t), int (*prog)(uint32_t, const uint8_t *, uint32_t))
+{
+	s_erase = erase;
+	s_prog = prog;
+}
+int EXTFLASH_Erase4K(uint32_t addr) { return s_erase(addr); }
+int EXTFLASH_Program(uint32_t addr, const uint8_t *buf, uint32_t len) { return s_prog(addr, buf, len); }
+#endif
 #endif
 
 static uint16_t crc16(uint16_t crc, const uint8_t *p, unsigned n)
@@ -78,6 +89,61 @@ bool ZONES_Has(unsigned z, unsigned n)
 	EXTFLASH_Read(ZONES_BITS + ZONES_BITS_LEN * z + (n >> 3), &b, 1);
 	return (b >> (n & 7u)) & 1u;
 }
+
+#if SETTINGS_ENABLE_SAVE
+bool ZONES_Write(uint8_t *sec)
+{
+	unsigned count = sec[5];
+	uint16_t crc;
+
+	if (count > ZONES_MAX)
+		return false;
+	sec[0] = 'M'; sec[1] = 'M'; sec[2] = 'Z'; sec[3] = '1';
+	sec[4] = 1;
+	sec[6] = 0;
+	sec[7] = 0;
+	sec[8] = (uint8_t)CHANNEL_COUNT;
+	sec[9] = (uint8_t)(CHANNEL_COUNT >> 8);
+	for (unsigned z = 0; z < count; z++) {
+		uint8_t *nm = sec + (ZONES_NAMES - ZONES_ADDR) + 16u * z;
+		uint8_t *bits = sec + (ZONES_BITS - ZONES_ADDR) + ZONES_BITS_LEN * z;
+		unsigned members = 0;
+
+		if (!name_good(nm))
+			return false;
+		bits[124] &= 0x7Fu;              /* channel 999 and on: there are none */
+		bits[125] = bits[126] = bits[127] = 0;
+		for (unsigned n = 0; n < CHANNEL_COUNT; n++)
+			members += (bits[n >> 3] >> (n & 7u)) & 1u;
+		nm[12] = (uint8_t)members;
+		nm[13] = (uint8_t)(members >> 8);
+		nm[14] = nm[15] = 0;
+	}
+	crc = crc16(0, sec, 62);
+	crc = crc16(crc, sec + (ZONES_NAMES - ZONES_ADDR), 16u * count);
+	crc = crc16(crc, sec + (ZONES_BITS - ZONES_ADDR), ZONES_BITS_LEN * count);
+	sec[62] = (uint8_t)crc;
+	sec[63] = (uint8_t)(crc >> 8);
+	if (EXTFLASH_Erase4K(ZONES_ADDR) || EXTFLASH_Program(ZONES_ADDR + 64u, sec + 64, ZONES_SECTOR - 64u)
+	    || EXTFLASH_Program(ZONES_ADDR, sec, 64u))
+		return false;
+	return ZONES_Check() == count;
+}
+
+bool ZONES_Member(unsigned z, unsigned n, bool in)
+{
+	uint8_t *sec = STORE_Sector(), *b;
+
+	if (n >= CHANNEL_COUNT || z >= ZONES_Check())
+		return false;
+	if (ZONES_Has(z, n) == in)
+		return true;
+	EXTFLASH_Read(ZONES_ADDR, sec, ZONES_SECTOR);
+	b = sec + (ZONES_BITS - ZONES_ADDR) + ZONES_BITS_LEN * z + (n >> 3);
+	*b = (uint8_t)(in ? *b | 1u << (n & 7u) : *b & ~(1u << (n & 7u)));
+	return ZONES_Write(sec) && ZONES_Has(z, n) == in;
+}
+#endif
 
 int ZONES_Next(unsigned z, int n, int dir)
 {
