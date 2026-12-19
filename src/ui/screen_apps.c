@@ -392,7 +392,7 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 	}
 }
 
-/* the bottom line: keys in tags with their words ("= SEEK|A/B RDS|* VOL"), or a line of text */
+/* the bottom line: keys in tags with their words ("= SEEK|A/B RDS|* VOL"), the last at the right edge, or a line of text */
 static void fm_bottom(const UiFm_t *f)
 {
 	const char *p = f->bottom;
@@ -422,6 +422,8 @@ static void fm_bottom(const UiFm_t *f)
 		w[m] = 0;
 		if (*p == '|')
 			p++;
+		if (!*p && x > 1u)               /* the last of several: at the right, as the screen's other key lines */
+			x = (uint8_t)(LCD_WIDTH - 6u * (n + m) - 5u);
 		x = (uint8_t)(fm_pill(x, 116, k, COLOR_ACCENT, COLOR_BG) - 1u);
 		UI_PrintString(w, x, 117, COLOR_DIM, COLOR_BG, 1);
 		x = (uint8_t)(x + 6u * m + 3u);
