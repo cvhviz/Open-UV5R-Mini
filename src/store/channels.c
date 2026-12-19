@@ -53,6 +53,7 @@ bool CHANNEL_Decode(const uint8_t rec[CHANNEL_SIZE], Channel_t *ch)
 	ch->mode_idx = ch->has_ext ? rec[17] >> 2 & 3u : 0;
 	ch->step = ch->has_ext ? rec[17] >> 4 : 0;
 	ch->squelch = ch->has_ext ? rec[18] & 15u : 0;
+	ch->no_wfm = ch->has_ext && (rec[18] & 0x80u);
 	for (i = 0; i < 12 && rec[20 + i] && rec[20 + i] != 0xFF; i++)
 		ch->name[i] = (char)(rec[20 + i] >= 0x20 && rec[20 + i] < 0x7F ? rec[20 + i] : '?');
 	while (i && ch->name[i - 1] == ' ')   /* CHIRP pads names with spaces: an all-space name is no name */
@@ -126,7 +127,7 @@ void CHANNEL_Encode(uint8_t rec[CHANNEL_SIZE], const Channel_t *ch, const uint8_
 	if (ch->has_ext) {
 		rec[16] = ch->mode;
 		rec[17] = (uint8_t)((ch->mod & 3u) | (ch->mode_idx & 3u) << 2 | (ch->step & 15u) << 4);
-		rec[18] = ch->squelch & 15u;
+		rec[18] = (uint8_t)((ch->squelch & 15u) | (ch->no_wfm ? 0x80u : 0u));
 		rec[19] = (uint8_t)(0x5Au ^ (uint8_t)(rec[16] + rec[17] + rec[18]));
 	}
 	for (i = 0; i < 12; i++) {

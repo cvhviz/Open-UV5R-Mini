@@ -8,7 +8,8 @@
  *   14 bits 0-1: 0 = High power, else Low
  *   15 bit 6: 1 = narrow; bit 2: scan
  *   16-19 ours (CHIRP and stock leave them as they are): 16 the app mode's id (0 none), 17 bits 0-1 modulation
- *     (Modulation_t), 2-3 which of the app's modes (map.h ModHead_t modes), 4-7 step, 18 squelch, 19 = 0x5A ^ (16 + 17 + 18). Without that check byte (00 or FF from stock or
+ *     (Modulation_t), 2-3 which of the app's modes (map.h ModHead_t modes), 4-7 step, 18 bits 0-3 squelch, bit 7 W or N
+ *     on a channel in 87.5-108 MHz, not WFM (personal build, 2026-12-18), 19 = 0x5A ^ (16 + 17 + 18). Without that check byte (00 or FF from stock or
  *     CHIRP) the channel has none of them: AUTO, no mode, the side's step and squelch.
  *   20-31 name, ASCII, ends at 0x00 or 0xFF
  *   empty: first byte 0xFF
@@ -32,6 +33,8 @@ typedef struct {
 	uint8_t  mode, mod, step, squelch;
 	char     name[13];
 	uint8_t  mode_idx;        /* which of the mode app's modes (0-3); in what was padding, so apps built before see the same */
+	bool     no_wfm;          /* in 87.5-108 MHz: W or N, not WFM (byte 18 bit 7); the last padding byte. The system keeps
+	                           * the record's own for an app's write (APP_MemorySave), as apps built before leave it unset */
 } Channel_t;
 
 /* Decode one record; false if the slot is empty or the frequency isn't valid BCD. */

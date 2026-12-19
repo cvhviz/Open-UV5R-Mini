@@ -26,6 +26,7 @@ void BCAST_Tick(void);                             /* every main-loop tick while
 int8_t BCAST_Bars(uint8_t max);                    /* the FM receiver's level as 0..max bars */
 int    BCAST_Level(void);                          /* the FM receiver's level as the library gives it; 0 when off */
 const char *BCAST_Name(void);                      /* the RDS station name (8 characters), or 0 when none yet */
+uint16_t BCAST_AudioPeak(void);                    /* the sound's loudest sample since the last call; 0 when off */
 void BCAST_ClockCheck(void);
 #else                                /* no FM receiver in the build: never on */
 static inline bool BCAST_Start(uint32_t f, uint8_t v) { (void)f; (void)v; return false; }
@@ -37,6 +38,7 @@ static inline void BCAST_Tick(void) {}
 static inline int8_t BCAST_Bars(uint8_t m) { (void)m; return 0; }
 static inline int BCAST_Level(void) { return 0; }
 static inline const char *BCAST_Name(void) { return 0; }
+static inline uint16_t BCAST_AudioPeak(void) { return 0; }
 #endif
 
 #endif

@@ -71,6 +71,8 @@ void BCAST_Tick(void)
 
 int BCAST_Level(void) { return s_on ? FMRX_Rssi() : 0; }
 
+uint16_t BCAST_AudioPeak(void) { return s_on ? FMRX_AudioPeak() : 0u; }
+
 int8_t BCAST_Bars(uint8_t max)
 {
 	int r = s_on ? FMRX_Rssi() : 0;      /* the library's level, about 0-60 (the FM app's scale) */

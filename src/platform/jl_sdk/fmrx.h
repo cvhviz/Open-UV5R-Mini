@@ -136,6 +136,9 @@ bool     FMRX_TooFast(void);
 bool     FMRX_Tune(uint32_t khz);       /* true: the library thinks a station is there */
 int      FMRX_Rssi(void);               /* the library's level, as it gives it */
 bool     FMRX_Stereo(void);
+/* The loudest sample (mono, before the volume) since the last call, then 0 again: the sound's level, for SCOPE VIEW's
+ * WAVE and BARS while broadcast FM plays (personal build, 2026-12-18) */
+uint16_t FMRX_AudioPeak(void);
 void     FMRX_SetVolume(uint8_t v);     /* 0..15 */
 void     FMRX_Stats(FmrxStats_t *s);
 
