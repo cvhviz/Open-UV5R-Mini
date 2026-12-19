@@ -6943,9 +6943,9 @@ static void app_result(AppsResult_t r)
 #define WAVE_COL_MS       60u            /* a wave column: the loudest of this long; 42 of them are 2.5 s */
 #define WAVE_FRAME_MS     40u            /* BARS: worked out again this often */
 #define WAVE_RANGE        24             /* the wave's height: 36 dB (1.5 dB steps) under its recent top */
-#define WAVE_TOP_4THS     3              /* personal build: the recent top at 3/4 of the height (2026-12-19): broadcast FM
-                                          * is compressed and stayed at the top, the full height in red most of the time;
-                                          * now yellow at the loudest; red is no longer reached */
+#define WAVE_SPAN_MIN     4              /* personal build: the height covers the recent quietest to the recent loudest,
+                                          * at least 6 dB and at most WAVE_RANGE (2026-12-19): broadcast FM is compressed
+                                          * and moves within a few dB, which on 36 dB stayed at the top, red */
 #define SPEC_EVERY_MS    100u            /* a burst of the spectrum this often while nothing is heard */
 #define SPEC_BURST         8u            /* its columns: about 26 ms off the frequency (4 made a sweep 1 s long) */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
@@ -6963,14 +6963,16 @@ static uint8_t voice_steps(uint16_t a)
 	return (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));
 }
 
-static uint8_t  s_wave_top = WAVE_RANGE, s_wave_hi;
+static uint8_t  s_wave_top = WAVE_RANGE, s_wave_hi, s_wave_floor = 255u;
+static uint16_t s_wave_rise;             /* the recent quietest rises a step every 150 ms, as the loudest falls */
 static uint16_t s_wave_ms, s_bars_ms, s_wave_fall, s_wave_lv;   /* s_wave_lv: BARS' level, 16ths of UI_WAVE_MAX's pixels */
 static uint32_t s_wave_rng = 1u;
 
 /* The voice's level: while sending the microphone's (REG_64), while broadcast FM plays its loudest sample
  * (FMRX_AudioPeak), while a signal is heard REG_6F's low 7 bits taken as dB
  * (on one NRFB radio, 2026-12-17, REG_6F moved with the received voice and REG_64 did not), WAVE_RANGE under the
- * recent loudest, which falls back by a step every 150 ms, so any level of voice fills the panel to WAVE_TOP_4THS.
+ * recent loudest, which falls back by a step every 150 ms, so any level of voice fills the panel; the bottom is the
+ * recent quietest (WAVE_SPAN_MIN), which rises a step every 150 ms, so the height shows how the sound moves.
  * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
  * BARS: the level rises at once and falls by an eighth every WAVE_FRAME_MS; the bars show it tallest in the middle and
  * a fifth of it at the ends, each a random 60-100 % of its share every frame so they move. */
@@ -7001,8 +7003,20 @@ static void wave_tick(bool fmapp)
 		if (s_wave_top > WAVE_RANGE)
 			s_wave_top--;
 	}
+	if (lv) {
+		if (lv < s_wave_floor)
+			s_wave_floor = lv;
+		else if ((s_wave_rise += APP_TICK_MS) >= 150u) {
+			s_wave_rise = 0;
+			s_wave_floor++;
+		}
+	}
 	{
-		int h = lv ? ((int)lv - (s_wave_top - WAVE_RANGE)) * UI_WAVE_MAX * 16 * WAVE_TOP_4THS / (WAVE_RANGE * 4) : 0;
+		int span = (int)s_wave_top - (int)s_wave_floor + 1;   /* the quietest a step above the middle line */
+		int h;
+
+		span = span < WAVE_SPAN_MIN ? WAVE_SPAN_MIN : span > WAVE_RANGE ? WAVE_RANGE : span;
+		h = lv ? ((int)lv - (s_wave_top - span)) * UI_WAVE_MAX * 16 / span : 0;
 		uint16_t h16 = h < 0 ? 0u : h > UI_WAVE_MAX * 16 ? UI_WAVE_MAX * 16u : (uint16_t)h;
 		c = (uint8_t)((h16 + 8u) / 16u);
 		if (c > s_wave_hi)
