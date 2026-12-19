@@ -105,6 +105,41 @@ await rx(0);
 await wait(9000);
 check(!call && (await state()).includes('app FM_RADIO'), 'FM RADIO goes on');
 await home();
+// APP CALLS (personal build): NOT FM keeps FM RADIO playing through a call, OFF keeps every app
+const appCalls = async v => {
+  const conf = await readConf(link);
+  for (const sec of conf.sections) {
+    const r = (await readSection(link, sec.id)).find(x => x.name === 'APP CALLS');
+    if (r) { check((await putSetting(link, r.id, (await readOptions(link, r)).indexOf(v))).value === v, 'APP CALLS ' + v); return; }
+  }
+  check(false, 'APP CALLS is in the menu');
+};
+const quietFor = async (name, ms) => {
+  await rx(1);
+  await wait(ms);
+  const ok = !call && (await state()).includes('app ' + name);
+  await rx(0);
+  await wait(1000);
+  return ok;
+};
+await appCalls('NOT FM');
+await open('FM RADIO');
+check(await quietFor('FM_RADIO', 4000), 'NOT FM: FM RADIO plays on through a call: ' + await state());
+await home();
+await open('SPECTRUM');
+await rx(1);
+check(await until(() => call, 9000), 'NOT FM: SPECTRUM still gives way to a call: ' + call);
+await rx(0);
+await wait(9000);
+await home();
+await appCalls('OFF');
+await open('SPECTRUM');
+check(await quietFor('SPECTRUM', 9000), 'OFF: SPECTRUM goes on through a call: ' + await state());
+await home();
+await open('FM RADIO');
+check(await quietFor('FM_RADIO', 4000), 'OFF: FM RADIO too');
+await home();
+await appCalls('ALL');
 p.stdin.write('QUIT\n');
 p.kill();
 console.log(bad ? bad + ' FAILED' : 'call_emu: all passed');

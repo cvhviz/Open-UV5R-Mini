@@ -298,6 +298,10 @@ static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main scre
 static uint8_t  s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_BARS };
 #define SCOPE_REC_BARS 3u                /* BARS as MODE_REC keeps it */
+/* APP CALLS (personal build, 2026-12-19): whether a call on a channel takes the receiver from an open app (receive
+ * priority, incoming()): in every app, in all but FM RADIO, or never. MODE_REC byte 25 bits 3-4; 0 in older records. */
+enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };
+static uint8_t  s_app_calls;
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
 static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the same level as bars jumping in place */
 static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside the receive ranges) */
@@ -453,6 +457,7 @@ static void mode_load(void)
 		EXTFLASH_Read(MODE_REC + 25u, v, sizeof v);
 		s_one = v[1] == 'V' && (v[0] & 1u);
 		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) == SCOPE_REC_BARS ? SCOPE_BARS : SCOPE_WAVE;
+		s_app_calls = v[1] == 'V' && (v[0] >> 3 & 3u) <= APP_CALLS_OFF ? (uint8_t)(v[0] >> 3 & 3u) : APP_CALLS_ALL;
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -1401,6 +1406,7 @@ static const char *const L_ROGER[] = { "OFF", "STOCK", "CHIRP 1", "CHIRP 2" };
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
 static const char *const L_WATCH[] = { "SINGLE VFO", "SCOPE VIEW", "DUAL WATCH" };
+static const char *const L_APP_CALLS[] = { "ALL", "NOT FM", "OFF" };   /* APP CALLS (s_app_calls) */
 static const char *const L_SCOPE[] = { "WAVE", "BARS" };   /* SCOPE SHOWS (s_scope_kind): what a signal shows */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
@@ -1502,6 +1508,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
 	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
+	CHOICES("APP CALLS",  &s_app_calls,       3, L_APP_CALLS),       /* row 40: a call pauses an open app: all, not FM RADIO, none (RADIO) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1552,7 +1559,7 @@ static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_MOD, M_BW, M_STEP, M_SQL, 
                                   M_TXTONE, M_SHIFT, M_OFFSET, M_POWER,
                                   M_SCANADD, M_CHZONES, M_CHSAVE, M_CHDEL };
 /* RADIO: the two sides, what is watched, and where a reply goes */
-static const uint8_t SEC_RADIO[] = { M_AB, M_MEM, M_DW, M_ZONE, M_PRIO, SI(35), SI(37) };
+static const uint8_t SEC_RADIO[] = { M_AB, M_MEM, M_DW, M_ZONE, M_PRIO, SI(35), SI(37), SI(40) };
 static const uint8_t SEC_SCAN[] = { M_SCAN, M_SCANMODE, M_SCANLO, M_SCANHI, SI(34), M_FCOPY, M_TSCANSAVE };
 /* TRANSMIT: the limits, the microphone, VOX, what is sent at the start and end, the repeater's tail */
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(31), SI(32), SI(9), SI(10), SI(11), SI(4), SI(7), SI(8), SI(12),
@@ -1712,7 +1719,7 @@ static void mode_save(void)
 	for (unsigned i = 0; i < K_COUNT; i++)
 		r[17u + i] = s_key_sub[i];       /* which of the app's shortcuts */
 	r[17u + K_COUNT] = 'S';
-	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1);
+	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1 | s_app_calls << 3);
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
@@ -6585,13 +6592,13 @@ static bool incoming(void)
 	bool dw = gStock.raw[SET_DUAL_WATCH] != 0, hit;
 	const Vfo_t *o = &s_side[s_active ^ 1u].vfo;
 
-	if (!RX_PRIORITY || RADIO_State() == RADIO_TX || s_ptt_here || (hears() && !s_peek_held)) {
+	if (!RX_PRIORITY || s_app_calls == APP_CALLS_OFF || RADIO_State() == RADIO_TX || s_ptt_here || (hears() && !s_peek_held)) {
 		hits[0] = hits[1] = 0;
 		return false;
 	}
 #if APP_FM_ENABLE
 	if (s_app && s_app == MODULES_Find(MOD_FMRADIO))
-		return fm_watch();
+		return s_app_calls == APP_CALLS_ALL && fm_watch();   /* APP CALLS NOT FM: FM RADIO plays on */
 #endif
 	if ((ms = (uint16_t)(ms + APP_TICK_MS)) < (dw ? 500u : 1000u))
 		return false;
