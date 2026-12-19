@@ -608,7 +608,8 @@ static void draw_signal(const UiSide_t *s)
 
 /* SCOPE VIEW's panel: one column. A wave column is mirrored about the middle line (0: a dot on it), green, yellow from
  * two thirds of the height, red from five sixths, as the microphone's bar; a spectrum column stands on the bottom row,
- * the frequency's own (the middle) in the accent color, dotted up to the top, the strongest in yellow. */
+ * the frequency's own (the middle) in the accent color, dotted up to the top, the rest in their level's color as the wave,
+ * the strongest with a white cap. */
 static void scope_col(const UiMain_t *v, unsigned i)
 {
 	uint8_t x = (uint8_t)(2u + 3u * i), h = v->col[i];
@@ -625,12 +626,16 @@ static void scope_col(const UiMain_t *v, unsigned i)
 	} else {
 		/* the spectrum: its own frequency in the middle; the scan map: where the scan is, in yellow down to the floor */
 		bool mid = v->scope == UI_SCOPE_SPEC && i == UI_SCOPE_N / 2u, here = v->scope == UI_SCOPE_MAP && i == v->col_mark;
-		uint16_t c = i == v->col_mark ? COLOR_WARN : mid ? COLOR_ACCENT : COLOR_RX;
+		/* personal build (2026-12-19): each column in its level's color, as the wave: green, yellow from two thirds,
+		 * red from five sixths; the strongest (PK) has a white cap instead of being yellow */
+		bool top = v->scope == UI_SCOPE_SPEC && i == v->col_mark;
+		uint16_t c;
 		uint16_t line = mix(s_bg, COLOR_ACCENT, 1, 2);   /* the marked column over its level: solid, half bright */
 		if (h > UI_SPEC_MAX)
 			h = UI_SPEC_MAX;
 		if (h < 1u)
 			h = 1u;                      /* the bottom row: the band's floor */
+		c = mid ? COLOR_ACCENT : h * 6u >= UI_SPEC_MAX * 5u ? COLOR_TX : h * 3u >= UI_SPEC_MAX * 2u ? COLOR_WARN : COLOR_RX;
 		if (here || mid) {
 			/* where the scan is, or the frequency's own: as wide as the others, solid up to the top half bright,
 			 * its level bright (yellow when the strongest is the frequency's own); the arrow under it marks it */
@@ -638,11 +643,15 @@ static void scope_col(const UiMain_t *v, unsigned i)
 			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, here ? COLOR_ACCENT : c);
 			if (mid && v->pk[i] > h && v->pk[i] <= UI_SPEC_MAX)
 				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - v->pk[i]), 2, 1, COLOR_DIM);
+			if (top && h > 1u)
+				ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, 1, COLOR_TEXT);
 			return;
 		}
 		if (h < UI_SPEC_MAX)
 			ST7735S_FillRect(x, SCOPE_Y, 2, (uint8_t)(UI_SPEC_MAX - h), s_bg);
 		ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, h, h > 1u ? c : COLOR_FAINT);
+		if (top && h > 1u)
+			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - h), 2, 1, COLOR_TEXT);
 		if (v->scope == UI_SCOPE_SPEC && v->pk[i] > h && v->pk[i] <= UI_SPEC_MAX)   /* the peak hold: a gray dot where it was lately */
 			ST7735S_FillRect(x, (uint8_t)(SCOPE_Y + UI_SPEC_MAX - v->pk[i]), 2, 1, COLOR_DIM);
 	}
