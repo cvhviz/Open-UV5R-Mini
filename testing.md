@@ -1017,12 +1017,13 @@ MENU, RADIO, APP CALLS: ALL (as before: a call on a channel takes the receiver f
 
 ## FM RADIO look, views and RDS (personal build)
 
-Panels and tags as on the main screen. A/B goes round LEVEL (the signal in segments), BARS and WAVE (the sound), and the
-RDS page in panels. The station name changes only as a whole word, so a station that sends the song a word at a time
+Panels and tags as on the main screen. FM RADIO opens with SCOPE SHOWS' choice (BARS or WAVE, the main screen's own,
+fed with the FM sound), and A/B goes on round LEVEL (the signal in segments), BARS and WAVE, then the RDS page. The station name changes only as a whole word, so a station that sends the song a word at a time
 in the name shows one word after another. PC: `python tests/ui_preview.py` (`build/ui/app_fm*.png`, `app_rds.png`),
 `python tests/rds_host.py --dynamic-ps`.
 
-- [ ] A/B goes LEVEL, BARS, WAVE, RDS page, and back to LEVEL; BARS and WAVE move with the sound
+- [ ] It opens with SCOPE SHOWS' choice; A/B goes round the other two views, the RDS page, and back
+- [ ] BARS and WAVE move with the sound as they do on the main screen, loud or quiet station alike
 - [ ] A station that scrolls the song in its name shows whole words, never two mixed
 - [ ] A station with radio text shows it under the name, and on the RDS page
 - [ ] The bottom line: = SEEK, A/B VIEW, * and F+UP for the volume

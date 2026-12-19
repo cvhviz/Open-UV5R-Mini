@@ -136,6 +136,10 @@ const char *APP_ChannelName(void);          /* "" if none */
 uint32_t    APP_FmKhz(void);                /* the FM radio's saved station, kHz; 0 = none */
 uint8_t     APP_FmVolume(void);             /* its saved volume 0-15; above 15 = none */
 void        APP_SetFm(uint32_t khz, uint8_t vol);   /* saved once it stays the same a few seconds */
+/* personal build, for FM RADIO's panel (ui/screen_apps.c): the main screen's wave or bars, UI_SCOPE_N columns of 0 to
+ * UI_WAVE_MAX, fed with FM RADIO's sound while it is open; and SCOPE SHOWS: true for BARS */
+const uint8_t *APP_ScopeCols(bool bars);
+bool        APP_ScopeBars(void);
 void        APP_AprsConf(uint8_t out[10]);   /* the APRS settings, packed (radio/aprs.h) */
 void        APP_SetAprsConf(const uint8_t in[10]);
 void        APP_HoldSaves(bool on);         /* the app has the VFO on its own frequency: don't save it meanwhile */

@@ -6901,13 +6901,17 @@ static uint32_t s_wave_rng = 1u;
  * WAVE: a column every WAVE_COL_MS, the loudest of it, the newest at the right (2.5 s across).
  * BARS: the level rises at once and falls by an eighth every WAVE_FRAME_MS; the bars show it tallest in the middle and
  * a fifth of it at the ends, each a random 60-100 % of its share every frame so they move. */
-static void wave_tick(void)
+static void wave_tick(bool fmapp)
 {
 	uint8_t lv = 0, c;
 	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && !s_peek;
 	bool fm = !tx && BCAST_On();         /* broadcast FM: the FM receiver's sound, in the same 1.5 dB steps (2026-12-18) */
 
-	if (tx)
+	if (fmapp) {                         /* FM RADIO open: its sound, for its panel (APP_ScopeCols) */
+#if APP_FM_ENABLE
+		lv = voice_steps(FMRX_AudioPeak());
+#endif
+	} else if (tx)
 		lv = voice_steps(BK4819_GetVoiceLevel());
 	else if (fm)
 		lv = voice_steps(BCAST_AudioPeak());
@@ -6940,7 +6944,7 @@ static void wave_tick(void)
 		s_wave[UI_SCOPE_N - 1u] = s_wave_hi;
 		s_wave_hi = 0;
 	}
-	if (s_scope_kind != SCOPE_BARS || (s_bars_ms += APP_TICK_MS) < WAVE_FRAME_MS)
+	if ((s_scope_kind != SCOPE_BARS && !fmapp) || (s_bars_ms += APP_TICK_MS) < WAVE_FRAME_MS)
 		return;
 	s_bars_ms = 0;
 	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
@@ -7029,18 +7033,26 @@ static void spec_tick(bool want)
 	}
 }
 
-/* every tick: what SCOPE VIEW's panel shows, while it is on the main screen */
+/* every tick: what SCOPE VIEW's panel shows, while it is on the main screen; and FM RADIO's wave and bars, the same
+ * code fed with the FM receiver's sound, while FM RADIO is open (personal build) */
 static void scope_tick(void)
 {
 	bool on = s_screen == SCREEN_MAIN && !gStock.raw[SET_DUAL_WATCH] && !s_one;
 
+	if (s_screen == SCREEN_APP && s_app && s_app == MODULES_Find(MOD_FMRADIO)) {
+		wave_tick(true);
+		return;
+	}
 	if (!on) {
 		s_wave_left = 0;
 		return;
 	}
-	wave_tick();
+	wave_tick(false);
 	spec_tick(!s_wave_left);
 }
+
+const uint8_t *APP_ScopeCols(bool bars) { return bars ? s_bars : s_wave; }
+bool APP_ScopeBars(void) { return s_scope_kind == SCOPE_BARS; }
 
 void APP_Tick(void)
 {

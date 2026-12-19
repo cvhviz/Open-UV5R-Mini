@@ -540,11 +540,11 @@ static AppsResult_t key(KEY_Code_t k)
 		}
 	}
 #endif
-	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* the views in turn: LEVEL, BARS, WAVE, the RDS page */
-		if (s_rds_view) {
+	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* the views in turn: LEVEL, BARS, WAVE (ui/screen_apps.h), the RDS page */
+		if (s_rds_view) {                /* from SCOPE SHOWS' choice (BARS or WAVE), round, then the RDS page */
 			s_rds_view = false;
-			s_f.view = UI_FM_LEVEL;
-		} else if (s_f.view < UI_FM_WAVE)
+			s_f.view = 0;
+		} else if (s_f.view < 2u)
 			s_f.view++;
 		else
 			s_rds_view = true;
@@ -664,8 +664,8 @@ static AppsResult_t tick(bool full)
 			rt_window();
 			redraw = true;
 		}
-		if (redraw || (!s_rds_view && s_f.view != UI_FM_LEVEL))
-			draw(false);                 /* BARS and WAVE move with the sound */
+		if (redraw || !s_rds_view)
+			draw(false);                 /* BARS and WAVE move with the sound (LEVEL draws only what changed) */
 	}
 	if ((s_ms = (uint16_t)(s_ms + APP_TICK_MS)) >= 1000u) {
 		s_ms = 0;

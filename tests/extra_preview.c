@@ -38,6 +38,10 @@ void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c)
 
 uint16_t gAppTickMs = 10;
 uint32_t gAppsUptimeMs = 400000u, gAppsTune;
+
+/* FM RADIO's panel (ui/screen_apps.c; app.c in the radio): a quiet wave, SCOPE SHOWS WAVE */
+const uint8_t *APP_ScopeCols(bool bars) { static uint8_t z[64]; (void)bars; return z; }
+bool APP_ScopeBars(void) { return false; }
 uint8_t gMonBt;
 int gAppsChannel;
 Vfo_t gVfo;

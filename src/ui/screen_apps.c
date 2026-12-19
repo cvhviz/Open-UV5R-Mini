@@ -1,10 +1,7 @@
 /* Open-UV5R-Mini: the apps' screens. See ui/screen_apps.h. */
 #include "ui/screen_apps.h"
 #include "app/apps.h"
-#if (defined(APP_FM_ENABLE) && APP_FM_ENABLE) || defined(UI_FM_PEAK)
-uint16_t FMRX_AudioPeak(void);     /* platform/jl_sdk/fmrx.h; tests/ui_preview.c has its own (UI_FM_PEAK) */
-#define FM_PEAK 1
-#endif
+#include "ui/screen_main.h"
 #include "driver/st7735s.h"
 #include "ui/helper.h"
 #include "ui/theme.h"
@@ -315,16 +312,8 @@ static uint8_t fm_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint1
 	return (uint8_t)(x + w + 3u);
 }
 
-static uint32_t s_fm_vis_ms;           /* gAppsUptimeMs when the panel last moved */
-
-static uint16_t fm_peak(void)
-{
-#ifdef FM_PEAK
-	return FMRX_AudioPeak();
-#else
-	return 0;
-#endif
-}
+static uint32_t s_fm_vis_ms;           /* gAppsUptimeMs when the panel was last drawn */
+static uint8_t  s_fm_kind;             /* what it shows: UI_FM_LEVEL, UI_FM_BARS or UI_FM_WAVE */
 
 #define FM_TOP_Y   13u                   /* the frequency's panel */
 #define FM_TOP_H   31u
@@ -333,23 +322,12 @@ static uint16_t fm_peak(void)
 #define FM_TAGS_Y  70u
 #define FM_RDS_Y   82u                   /* the station's panel */
 #define FM_RDS_H   32u
-#define FM_COLS    41u                   /* columns of 3 pixels across the panel */
+#define FM_HALF    9u                    /* the wave's half height on the panel */
 
-static uint8_t s_fm_hist[FM_COLS];      /* WAVE: the sound's level a column, newest at the right (0..9) */
-static uint8_t s_fm_seed = 1;
-
-/* the sound's peak as 0..9: 6 dB a step from 64 up (a sample's peak is 0..32767) */
-static unsigned fm_steps(uint16_t pk)
+/* the view: SCOPE SHOWS' choice first (BARS or WAVE), and A/B (f->view) going on round LEVEL, BARS and WAVE */
+static uint8_t fm_kind(const UiFm_t *f)
 {
-	unsigned n = 0;
-
-	if (pk < 64u)
-		return 0;
-	while (pk >= 64u) {
-		pk >>= 1;
-		n++;
-	}
-	return n > 9u ? 9u : n;
+	return (uint8_t)(((APP_ScopeBars() ? UI_FM_BARS : UI_FM_WAVE) + f->view) % 3u);
 }
 
 static uint16_t fm_step_color(unsigned h, unsigned top)
@@ -363,7 +341,7 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 	const uint8_t mid = FM_VIS_Y + FM_VIS_H / 2u;
 	uint16_t off = fm_mix(tint, COLOR_DIM, 1, 4);
 
-	if (f->view == UI_FM_LEVEL) {
+	if (s_fm_kind == UI_FM_LEVEL) {
 		if (!full && f->level == s_fm_shown.level)
 			return;
 		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
@@ -372,32 +350,18 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 			                 i >= lit ? off : fm_step_color(i, 30u));
 		return;
 	}
-	if (!full && gAppsUptimeMs - s_fm_vis_ms < 50u)
+	if (!full && gAppsUptimeMs - s_fm_vis_ms < 40u)
 		return;
 	s_fm_vis_ms = gAppsUptimeMs;
-	unsigned lv = fm_steps(fm_peak());
-	if (f->view == UI_FM_WAVE) {      /* the newest at the right, mirrored about the middle */
-		for (unsigned i = 0; i + 1u < FM_COLS; i++)
-			s_fm_hist[i] = s_fm_hist[i + 1u];
-		s_fm_hist[FM_COLS - 1u] = (uint8_t)lv;
-	}
-	for (unsigned i = 0; i < FM_COLS; i++) {
-		unsigned h;
-		uint8_t x = (uint8_t)(2u + 3u * i);
-		if (f->view == UI_FM_WAVE)
-			h = s_fm_hist[i];
-		else {                           /* BARS: jumping in place, tallest in the middle */
-			unsigned d = i > FM_COLS / 2u ? i - FM_COLS / 2u : FM_COLS / 2u - i;
-			s_fm_seed = (uint8_t)(s_fm_seed * 109u + 89u);
-			h = lv * (30u - d) / 30u;
-			h = h > (s_fm_seed & 3u) ? h - (s_fm_seed & 3u) : 0u;
-		}
-		h = h > 9u ? 9u : h;
+	/* the main screen's own wave or bars (app.c wave_tick), its colors, taller */
+	const uint8_t *col = APP_ScopeCols(s_fm_kind == UI_FM_BARS);
+	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+		unsigned h = col[i] > UI_WAVE_MAX ? UI_WAVE_MAX : col[i];
+		unsigned px = (h * FM_HALF + UI_WAVE_MAX / 2u) / UI_WAVE_MAX;
+		uint16_t c = h * 6u >= UI_WAVE_MAX * 5u ? COLOR_TX : h * 3u >= UI_WAVE_MAX * 2u ? COLOR_WARN : COLOR_RX;
+		uint8_t x = (uint8_t)(1u + 3u * i);
 		ST7735S_FillRect(x, (uint8_t)(FM_VIS_Y + 1u), 2, FM_VIS_H - 2u, tint);
-		if (h)
-			ST7735S_FillRect(x, (uint8_t)(mid - h), 2, (uint8_t)(2u * h), fm_step_color(h, 9u));
-		else
-			ST7735S_FillRect(x, mid, 2, 1, off);
+		ST7735S_FillRect(x, (uint8_t)(mid - px), 2, (uint8_t)(2u * px + 1u), px ? c : off);
 	}
 }
 
@@ -444,15 +408,15 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
 	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
 	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
-	if (f->view != o->view)              /* another view: all again */
+	if (fm_kind(f) != s_fm_kind) {       /* another view: all again */
+		s_fm_kind = fm_kind(f);
 		full = true;
+	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		title_bar("FM RADIO", 0);
 		fm_box(0, FM_TOP_Y, LCD_WIDTH, FM_TOP_H, tint);
 		fm_box(0, FM_VIS_Y, LCD_WIDTH, FM_VIS_H, tint);
-		for (unsigned i = 0; i < FM_COLS; i++)
-			s_fm_hist[i] = 0;
 	}
 	if (full || differ(f->freq, o->freq)) {
 		unsigned n = text_len(f->freq);
@@ -461,7 +425,7 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 		               COLOR_TEXT, tint, 3);
 		UI_PrintString("MHZ", 104, (uint8_t)(FM_TOP_Y + 17u), COLOR_DIM, tint, 1);
 	}
-	if (f->view != UI_FM_LEVEL && (full || f->level != o->level)) {   /* the signal, thin, under the frequency */
+	if (s_fm_kind != UI_FM_LEVEL && (full || f->level != o->level)) {   /* the signal, thin, under the frequency */
 		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
 		for (unsigned i = 0; i < 30u; i++)
 			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(FM_TOP_Y + FM_TOP_H - 3u), 3, 2,

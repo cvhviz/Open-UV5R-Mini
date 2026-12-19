@@ -86,13 +86,14 @@ typedef struct {
 	char    rt[22];                      /* RDS radio text, the part shown */
 	char    bottom[22];
 	bool    bottom_warn;
-	uint8_t view;                        /* personal build: UI_FM_LEVEL, UI_FM_BARS or UI_FM_WAVE */
+	uint8_t view;                        /* personal build: A/B's steps on from SCOPE SHOWS' choice, 0-2 */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);
-/* Personal build: what FM RADIO's panel under the frequency shows (UiFm_t view), A/B going round them (fmradio.c).
- * BARS and WAVE move with the sound (the FM receiver's peak), so the app draws every tick while one is shown; the
- * panel changes at most every 50 ms. A bottom line with
+/* Personal build: what FM RADIO's panel under the frequency shows. It opens with the main screen's SCOPE SHOWS (BARS
+ * or WAVE), and A/B (UiFm_t view) goes on round LEVEL, BARS and WAVE (fmradio.c). BARS and WAVE are the main
+ * screen's own (app.c wave_tick, fed with the FM receiver's sound while FM RADIO is open), so they move the same; the
+ * app draws every tick and the panel changes at most every 40 ms. A bottom line with
  * "|" in it is keys: "=SEEK|A/B VIEW" draws each key in a tag and its words after it
  * (a key of one sign may stand against its word: "=SEEK"). */
 enum { UI_FM_LEVEL, UI_FM_BARS, UI_FM_WAVE };
