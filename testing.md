@@ -1005,3 +1005,12 @@ The emulator (every page photographed, `keys_emu`, `text_emu`, `chset_emu`, `zon
 - [ ] Every setting shows its value in gray at the right of its row; the frequency as 145.520; one too long for the row (a 12-letter RADIO NAME) shows only under the rule. Actions (SCAN, FREQ COPY, SAVE CH, DEL CH, SLEEP NOW, BUTTON MAP, TASK MANAGER) show none
 - [ ] Changing a value: the row's value goes while it is changed (it is under the rule), and comes back with the new one after MENU or EXIT; no flicker when moving up and down
 - [ ] A number typed in the menu still goes to its item, and BUTTON MAP's EXIT goes back to SYSTEM on its row
+
+## APP CALLS (personal build)
+
+MENU, RADIO, APP CALLS: ALL (as before: a call on a channel takes the receiver from an open app until it ends), NOT FM
+(FM RADIO plays on, other apps still give way), OFF (no app gives way). Emulator: `node tests/call_emu.mjs`.
+
+- [ ] NOT FM: FM RADIO keeps playing while channel A receives; SPECTRUM or SDR still give way to the call
+- [ ] OFF: no app gives way; ALL: as before
+- [ ] The choice is kept over power-off
