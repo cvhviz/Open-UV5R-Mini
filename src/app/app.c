@@ -1544,22 +1544,29 @@ static bool s_menu_hidden;               /* the hidden items are in the list */
  * (SAVE CH writes it), and squelch. The hidden items (REGION, TX LOCK, PC INSTALL) are the last of SYSTEM. */
 #define SI(n) (M_SET0 + (n))             /* SET_ITEMS row n */
 #define BT_ROW (MON_ENABLE && BT_LE_ENABLE)  /* BLUETOOTH ON/OFF, before the Bluetooth apps */
-static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_RXTONE, M_TXTONE, M_SHIFT, M_OFFSET, M_POWER, M_BW, M_MOD,
-                                  M_STEP, M_SQL, M_SCANADD, M_CHZONES, M_CHSAVE, M_CHDEL };
-static const uint8_t SEC_SCAN[] = { M_AB, M_MEM, M_DW, M_SCAN, M_SCANMODE, M_FCOPY, M_TSCANSAVE, M_ZONE, SI(34),
-                                    M_PRIO, SI(35), SI(37) };
-static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(4), SI(5), SI(6), SI(7), SI(8), SI(9), SI(10), SI(11), SI(12), SI(32) };
+/* The sections (personal build, 2026-12-18): what a channel keeps, then the radio's own state, scanning, transmit, the
+ * apps, the screen and sounds, power, and the rest. In each one the items a person changes most come first.
+ * CHANNEL: receive, then transmit, then the memory. */
+static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_MOD, M_BW, M_STEP, M_SQL, M_RXTONE,
+                                  M_TXTONE, M_SHIFT, M_OFFSET, M_POWER,
+                                  M_SCANADD, M_CHZONES, M_CHSAVE, M_CHDEL };
+/* RADIO: the two sides, what is watched, and where a reply goes */
+static const uint8_t SEC_RADIO[] = { M_AB, M_MEM, M_DW, M_ZONE, M_PRIO, SI(35), SI(37) };
+static const uint8_t SEC_SCAN[] = { M_SCAN, M_SCANMODE, SI(34), M_FCOPY, M_TSCANSAVE };
+/* TRANSMIT: the limits, the microphone, VOX, what is sent at the start and end, the repeater's tail */
+static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(31), SI(32), SI(9), SI(10), SI(11), SI(4), SI(7), SI(8), SI(12),
+                                  SI(5), SI(6) };
 /* AM FIX (SI(28)) is out of the menu (personal build, 2026-12-18): airband is received as stock does now, and stock has
  * no gain control of its own for it; AM FIX stays off (gRadioAmFix) */
-static const uint8_t SEC_SYS[] = { SI(31), M_BSAVE, M_SLEEP, SI(30), SI(33), M_SLEEPNOW, SI(13), M_LOCKPTT,
-                                   SI(14), M_NAME, M_BTNMAP, M_TASKS, M_HOME,
+/* DISPLAY/SOUND: the screen's settings, the LED, then the beeps */
+static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(15), SI(16), M_BATT, SI(39), SI(33), SI(1), SI(36) };
+static const uint8_t SEC_POWER[] = { M_BSAVE, M_SLEEP, SI(30), M_SLEEPNOW };
+static const uint8_t SEC_SYS[] = { M_NAME, M_HOME, SI(13), M_LOCKPTT, SI(14), M_BTNMAP, M_TASKS,
 #if KEYTEST_ENABLE
                                    M_KEYTEST,
 #endif
                                    M_REGION, M_TXLOCK, M_PCINST, M_BATRST };
 #define HIDDEN_N 4                       /* the hidden items at the end of SEC_SYS */
-/* DISPLAY/SOUND (2026-12-17): the screen's settings, then the beeps */
-static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(15), SI(16), M_BATT, SI(39), SI(1), SI(36) };
 static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(25), SI(26), SI(27) };
 
 /* APPS and BLUETOOTH: one row per app found in flash (module/loader.h); menu ids M_APP0 + n, the radio apps first,
@@ -1578,20 +1585,32 @@ typedef struct {
 	uint8_t        n;
 	uint8_t        bt;                   /* the apps under BLUETOOTH */
 } Section_t;
+/* what a section holds, under the first page's rows */
+enum { SEC_CHANNEL, SEC_RADIO_PG, SEC_SCAN_PG, SEC_TX_PG, SEC_APPS, SEC_BT, SEC_DISP_PG, SEC_POWER_PG, SEC_SYSTEM, SEC_MAP };
 static const Section_t SECTIONS[] = {
-	{ "CHANNEL",  SEC_CH,   sizeof SEC_CH, 0 },
-	{ "SCAN",     SEC_SCAN, sizeof SEC_SCAN, 0 },
-	{ "TRANSMIT", SEC_TX,   sizeof SEC_TX, 0 },
-	{ "APPS",      0, 0, 0 },
-	{ "BLUETOOTH", 0, 0, 1 },
-	{ "DISPLAY/SOUND", SEC_DISP, sizeof SEC_DISP, 0 },
-	{ "SYSTEM",   SEC_SYS,  sizeof SEC_SYS, 0 },     /* the hidden items are at its end */
-	{ "BUTTON MAP", SEC_KEYS, sizeof SEC_KEYS, 0 },  /* a page of SYSTEM's, not on the first one */
+	[SEC_CHANNEL]  = { "CHANNEL",  SEC_CH,    sizeof SEC_CH, 0 },
+	[SEC_RADIO_PG] = { "RADIO",    SEC_RADIO, sizeof SEC_RADIO, 0 },
+	[SEC_SCAN_PG]  = { "SCAN",     SEC_SCAN,  sizeof SEC_SCAN, 0 },
+	[SEC_TX_PG]    = { "TRANSMIT", SEC_TX,    sizeof SEC_TX, 0 },
+	[SEC_APPS]     = { "APPS",      0, 0, 0 },
+	[SEC_BT]       = { "BLUETOOTH", 0, 0, 1 },
+	[SEC_DISP_PG]  = { "DISPLAY/SOUND", SEC_DISP, sizeof SEC_DISP, 0 },
+	[SEC_POWER_PG] = { "POWER",    SEC_POWER, sizeof SEC_POWER, 0 },
+	[SEC_SYSTEM]   = { "SYSTEM",   SEC_SYS,   sizeof SEC_SYS, 0 },      /* the hidden items are at its end */
+	[SEC_MAP]      = { "BUTTON MAP", SEC_KEYS, sizeof SEC_KEYS, 0 },   /* a page of SYSTEM's, not on the first one */
+};
+static const char *const SEC_ABOUT[] = {   /* what each one holds: the first page's value */
+	[SEC_CHANNEL]  = "FREQ, TONES, POWER",
+	[SEC_RADIO_PG] = "A/B, WATCH, ZONES",
+	[SEC_SCAN_PG]  = "SCAN, SKIP, COPY",
+	[SEC_TX_PG]    = "TIMEOUT, MIC, VOX",
+	[SEC_APPS]     = "THE RADIO'S APPS",
+	[SEC_BT]       = "LINK AND ITS APPS",
+	[SEC_DISP_PG]  = "SCREEN, LED, BEEPS",
+	[SEC_POWER_PG] = "BATTERY, SLEEP",
+	[SEC_SYSTEM]   = "NAME, LOCKS, KEYS",
 };
 #define SEC_COUNT ((int)(sizeof SECTIONS / sizeof SECTIONS[0]))
-#define SEC_MAP    (SEC_COUNT - 1)       /* BUTTON MAP */
-#define SEC_SYSTEM (SEC_COUNT - 2)
-#define SEC_DISP_PG (SEC_COUNT - 3)      /* DISPLAY/SOUND */
 #define SEC_TOP    SEC_MAP               /* how many are on the first page, before ABOUT */
 static int8_t  s_menu_sec = -1;          /* the section open; -1 = the first page */
 static uint8_t s_menu_page_sel;          /* the first page's selected row (SEC_TOP = ABOUT) */
@@ -2399,12 +2418,52 @@ static void menu_change(int i, int dir)
 	RADIO_Apply();
 }
 
+/* A setting's value at the right of its row (2026-12-18), as it is when not being changed: the value under the rule
+ * has the one being changed. Nothing for an item that is an action, and a frequency without its last zeros. */
+static const char *row_value(int id, char *b)
+{
+	uint8_t edit = s_menu_edit;
+	const char *v;
+	char *e;
+
+	switch (id) {
+	case M_SCAN: case M_TSCAN: case M_FCOPY: case M_CHSAVE: case M_CHDEL: case M_SLEEPNOW: case M_BTNMAP:
+	case M_TASKS: case M_ABOUT:
+#if KEYTEST_ENABLE
+	case M_KEYTEST:
+#endif
+		return 0;
+	default: break;
+	}
+	if (id == M_FREQ && !(edit && s_menu_sel == M_FREQ)) {   /* " 14.25000" as "14.250" */
+		v = UI_FormatFreq(b, gVfo.freq);
+		while (*v == ' ')
+			v++;
+		for (e = (char *)v; *e; e++)
+			;
+		while (e[-1] == '0' && e[-4] != '.')   /* three decimals at least */
+			*--e = 0;
+		return v;
+	}
+	if (id == s_menu_sel && edit)
+		return 0;                        /* being changed: under the rule only */
+	if (id == M_DW) {                    /* "DUAL WATCH" does not fit beside WATCH MODE */
+		static const char *const SHORT[] = { "SINGLE", "SCOPE", "DUAL" };
+		return SHORT[watch_mode()];
+	}
+	s_menu_edit = 0;                     /* its value as it is, not one being chosen */
+	v = menu_value(id, b);
+	s_menu_edit = edit;
+	return *v ? v : 0;
+}
+
 static void draw_menu(void)
 {
 	UiMenuSys_t m;
-	char b[14];
-	char ver[UI_MENU_LIST_ROWS][8];           /* each app's version, at the right of its row */
-	char rng[SEC_TOP][8];                /* on the stack, once per draw: .data and .bss fill the RAM region to its end (__bss_end = 0x22000) */
+	char b[18];                          /* CH ZONES while choosing: a 12-letter name and " OUT" */
+	/* the small text at the right of each row on screen: a section's number range, an app's version, a setting's
+	 * value. On the stack, once per draw: .data and .bss fill the RAM region to its end (__bss_end = 0x22000) */
+	char rt[UI_MENU_LIST_ROWS][14];
 	char *p;
 
 	m.edit = s_menu_edit != 0;
@@ -2420,26 +2479,29 @@ static void draw_menu(void)
 	}
 	if (s_menu_sec < 0) {                /* the first page: the sections with their number ranges, then ABOUT */
 		m.title = "MENU";
-		m.list = true;                     /* the number ranges say what "14 ITEMS" said: no value under the rows */
 		m.count = (uint8_t)(SEC_TOP + 1);
 		m.sel = s_menu_page_sel;
-		for (int i = 0; i < SEC_TOP; i++) {
-			int a = sec_first_num(i);
-			p = put_num(rng[i], (unsigned)a);
-			*p++ = '-';
-			*put_num(p, (unsigned)(a + sec_len(i) - 1)) = 0;
-		}
-		m.top = UI_MenuTopSys(m.sel, true);
-		for (int r = 0; r < UI_MENU_LIST_ROWS && m.top + r < m.count; r++) {
-			int i = m.top + r;
+		m.top = UI_MenuTopSys(m.sel, false);
+		for (int r = 0; r < UI_MENU_SET_ROWS && m.top + r < m.count; r++) {
+			int i = m.top + r, a = i < SEC_TOP ? sec_first_num(i) : 0;
 			m.name[r] = i < SEC_TOP ? SECTIONS[i].name : "ABOUT";
-			m.right[r] = i < SEC_TOP ? rng[i] : VERSION_Show();
+			if (i < SEC_TOP && sec_len(i)) {       /* "16-22", or "44" for one item */
+				p = put_num(rt[r], (unsigned)a);
+				if (sec_len(i) > 1) {
+					*p++ = '-';
+					p = put_num(p, (unsigned)(a + sec_len(i) - 1));
+				}
+				*p = 0;
+				m.right[r] = rt[r];
+			} else if (i >= SEC_TOP)
+				m.right[r] = VERSION_Show();
 		}
-		if (m.sel < SEC_TOP) {             /* "14 ITEMS" */
-			copy_text(put_num(b, (unsigned)sec_len(m.sel)), " ITEMS", 7);
+		/* what the selected one holds; the apps' count */
+		if (m.sel < SEC_TOP && !SECTIONS[m.sel].items) {
+			copy_text(put_num(b, (unsigned)MODULES_Count(SECTIONS[m.sel].bt)), " APPS", 6);
 			m.value = b;
 		} else
-			m.value = VERSION_Show();
+			m.value = m.sel < SEC_TOP ? SEC_ABOUT[m.sel] : "VERSION, CREDITS";
 	} else {
 		const Section_t *sec = &SECTIONS[s_menu_sec];
 		int first = sec_first_num(s_menu_sec);
@@ -2459,14 +2521,15 @@ static void draw_menu(void)
 				ModRow_t mr;
 				bool mod = MODULES_RowOf(menu_app(id), &mr);
 				if (mod && mr.ver) {
-					copy_text(ver[r], "V", 2);
-					p = put_num(ver[r] + 1, mr.ver >> 8);
+					copy_text(rt[r], "V", 2);
+					p = put_num(rt[r] + 1, mr.ver >> 8);
 					*p++ = '.';
 					*put_num(p, mr.ver & 255u) = 0;
-					m.right[r] = ver[r];
+					m.right[r] = rt[r];
 				} else if (!mod)
 					m.right[r] = VERSION_Show();
-			}
+			} else if (id < M_APP0)
+				m.right[r] = row_value(id, rt[r]);
 		}
 		m.value = menu_value(s_menu_sel, b);
 		if (s_menu_rst) {

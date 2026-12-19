@@ -568,7 +568,7 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 - [ ] CHIRP upload and download afterwards: channels and the zone table are as before
 - [ ] ZONES app (Apps page, system with the zone table; open it from BUTTON MAP): it lists ALL CHANNELS and each zone, MENU puts the selected side in the zone, V/M lists the zone's channels, EXIT leaves. Switch sides on the main screen and do side B
 - [ ] ZONES with the side on a VFO: it says so and changes nothing
-- [ ] CH ZONES (personal build, CHANNEL menu, on a memory channel): shows IN n OF m; MENU, then UP/DOWN through the zones (NAME IN or NAME OUT), MENU puts the channel in the zone or takes it out; after a restart MENU, SCAN, ZONE and UP/DOWN in the zone follow the change
+- [ ] CH ZONES (personal build, CHANNEL menu, on a memory channel): shows IN n OF m; MENU, then UP/DOWN through the zones (NAME IN or NAME OUT), MENU puts the channel in the zone or takes it out; after a restart MENU, RADIO, ZONE and UP/DOWN in the zone follow the change
 - [ ] ZONES+ 2.2 (personal, needs the personal build's zone writing): * then ADD A ZONE, a name typed on the keypad, MENU: the zone is listed (gray while empty); CH ZONES can put channels in it; RENAME changes its name
 - [ ] ZONES+ 2.2 DELETE: asks first; the zone goes, the later ones move up, and every channel is still in the radio with its settings; UNDO LAST CHANGE puts the zone back with its channels
 - [ ] After zones were changed on the radio, Codeplug Studio reads the table back as the radio shows it
@@ -963,3 +963,15 @@ The screen preview (`tests/ui_preview.py`) and the emulator tests; not yet on a 
 - [ ] The first page and APPS show nine rows and nothing under them; ABOUT has the version at its right, each app its version
 - [ ] Deleting an app: DELETE? and MENU YES EXIT NO under the list, then back to the list of nine
 - [ ] CHANNELS and FREQ LIST (apps that draw with the menu screen) look as before: seven rows, the frequency under them
+
+## Menu sections and values on each row (personal build)
+
+The emulator (every page photographed, `keys_emu`, `text_emu`, `chset_emu`, `zones_emu`); not yet on a radio.
+
+- [ ] The first page: CHANNEL, RADIO, SCAN, TRANSMIT, APPS, BLUETOOTH, DISPLAY/SOUND, POWER, SYSTEM, ABOUT, each with its numbers at the right; under them what the selected one holds (FREQ, TONES, POWER), for APPS and BLUETOOTH how many apps; the list scrolls to ABOUT
+- [ ] CHANNEL in order: FREQUENCY, CH NAME, MODULATION, BANDWIDTH, STEP, SQUELCH, RX TONE, TX TONE, SHIFT, OFFSET, TX POWER, SCAN ADD, CH ZONES, SAVE CH, DEL CH
+- [ ] RADIO: A/B, MEMORY, WATCH MODE (SINGLE, SCOPE or DUAL at the right), ZONE, PRIORITY, REPLY SIDE, TONE SEEN. SCAN: SCAN, SCAN MODE, SKIP TIME, FREQ COPY, TSCAN SAVE
+- [ ] TRANSMIT has MIC GAIN and MIC METER under BUSY LOCK; DISPLAY/SOUND has AWAKE LED; POWER: BAT SAVE, SLEEP, CHG SLEEP, SLEEP NOW; SYSTEM: RADIO NAME, HOME APP, AUTO LOCK, LOCK PTT, MENU EXIT, BUTTON MAP, TASK MANAGER, and the hidden items after them when switched on with = held
+- [ ] Every setting shows its value in gray at the right of its row; the frequency as 145.520; one too long for the row (a 12-letter RADIO NAME) shows only under the rule. Actions (SCAN, FREQ COPY, SAVE CH, DEL CH, SLEEP NOW, BUTTON MAP, TASK MANAGER) show none
+- [ ] Changing a value: the row's value goes while it is changed (it is under the rule), and comes back with the new one after MENU or EXIT; no flicker when moving up and down
+- [ ] A number typed in the menu still goes to its item, and BUTTON MAP's EXIT goes back to SYSTEM on its row
