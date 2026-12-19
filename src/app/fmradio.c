@@ -282,14 +282,13 @@ static void rds_page(bool full)
 			*p++ = ' ';
 		p = put_mhz(p, 875u + r->af[i]);
 	}
-	p = APPS_PutInt(s_r.line[9], (int)(r->blocks_ok > 9999u ? 9999u : r->blocks_ok));   /* "109/3 0 2 4 A" */
-	*p++ = '/';
-	p = APPS_PutInt(p, (int)(r->blocks_bad > 9999u ? 9999u : r->blocks_bad));
-	for (unsigned t = 0; t < 16u && p - s_r.line[9] < 9; t++)   /* group types seen, hex */
-		if (r->group_seen & (1u << t)) {
-			*p++ = ' ';
-			*p++ = (char)(t < 10u ? '0' + t : 'A' + t - 10u);
-		}
+	/* personal build: "E12 S3 D0": bad blocks, times sync was lost, samples dropped (the main loop late); 9 = 9 or more */
+	p = put_str(s_r.line[9], "E");
+	p = APPS_PutInt(p, (int)(r->blocks_bad > 999u ? 999u : r->blocks_bad));
+	p = put_str(p, " S");
+	p = APPS_PutInt(p, (int)(r->sync_lost > 9u ? 9u : r->sync_lost));
+	p = put_str(p, " D");
+	p = APPS_PutInt(p, (int)(r->dropped > 9u ? 9u : r->dropped));
 	*p = 0;
 	s_r.line[10][0] = r->sync ? '1' : '0';
 	s_r.line[10][1] = r->pilot ? '1' : '0';

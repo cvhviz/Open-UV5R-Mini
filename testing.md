@@ -1042,3 +1042,4 @@ closed first. About 4 KB of RAM is free again.
 - [ ] FM RADIO: A/B to the RDS page and back draws each screen whole, with nothing left over from the other
 - [ ] FM RADIO on a weak station: the type tag (COUNTRY, NEWS...) stays on the station's own and does not cycle
 - [ ] The RDS page on a weak station: TP, TA and MUSIC/SPEECH stay as the station sends them and do not cycle
+- [ ] The RDS page's bottom line: E bad blocks, S times sync was lost, D samples dropped; on a good station S and D stay at 0

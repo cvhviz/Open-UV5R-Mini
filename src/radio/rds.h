@@ -42,6 +42,8 @@ typedef struct {
 	uint16_t group_seen;                 /* group types seen: bit n = type n (A or B) */
 	uint32_t groups;                     /* groups decoded */
 	uint32_t blocks_ok, blocks_bad;      /* blocks with sync: good (after correction), bad */
+	uint16_t sync_lost;                  /* personal build: times sync was lost (too many bad blocks) */
+	uint32_t dropped;                    /* personal build: samples the interrupt could not keep, the main loop late */
 } RdsInfo_t;
 
 /* fs_mpx: the raw FM sample rate (samples a second), for the pilot loop's starting frequency */
