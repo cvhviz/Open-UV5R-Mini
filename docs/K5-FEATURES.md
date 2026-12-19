@@ -82,7 +82,7 @@ this radio (reason given). ROADMAP rows in brackets.
 | 4.12 | Power-on message and start-up logo (`PonMsg`) | have | the picture in the external flash, changed from the web page [4.8] |
 | 4.13 | System info pages: version, battery, flash and RAM use, QR codes | have | ABOUT, SYSTEM INFO, TASK MANAGER (memory, flash, what runs) |
 | 4.14 | Menu index shown while editing | have | NN/MM in the corner |
-| 4.15 | Reordered, renamed menu entries | have | sections CHANNEL, SCAN, TRANSMIT, APPS, BLUETOOTH, SYSTEM, numbered on across them; a typed number jumps to its item |
+| 4.15 | Reordered, renamed menu entries | have | sections CHANNEL, SCAN, TRANSMIT, APPS, BLUETOOTH, SYSTEM, numbered on across them; a typed number jumps to its item. Personal build (2026-12-18): CHANNEL, RADIO, SCAN, TRANSMIT, APPS, BLUETOOTH, DISPLAY/SOUND, POWER, SYSTEM, each row with its value at the right |
 | 4.16 | Navigation layout per radio model (`SetNav`) | n/a | one keypad here |
 | 4.17 | Key lock: keys only, or keys and PTT (`SetLck`) | have | * held locks keys; MENU → SYSTEM → LOCK PTT makes the lock hold PTT too; PC-checked only |
 | 4.18 | F-key layer and long-press actions, assignable short/long actions per key | have | `#` is F (tap), held 1 s locks; digits and `*` held, or F then the key; BUTTON MAP sets `=` pressed, pressed twice and held, the flashlight key, A/B, V/M and MENU held: any action or app [4.3] |

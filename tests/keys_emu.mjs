@@ -134,9 +134,9 @@ check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, WATCH MODE, ZONE +,
 
 // the page: MENU, SYSTEM, BUTTON MAP; EXIT goes back to its row
 await r.key('MENU');
-for (let i = 0; i < 6; i++) await r.key('DOWN');   // DISPLAY/SOUND is before SYSTEM
-await r.key('MENU');                     // SYSTEM, on MIC GAIN
-for (let i = 0; i < 10; i++) await r.key('DOWN');   // BUTTON MAP is the eleventh row of SYSTEM (AM FIX went, personal build)
+for (let i = 0; i < 8; i++) await r.key('DOWN');   // SYSTEM is the ninth section (personal build's sections, 2026-12-18)
+await r.key('MENU');                     // SYSTEM, on RADIO NAME
+for (let i = 0; i < 5; i++) await r.key('DOWN');   // BUTTON MAP is the sixth row of SYSTEM
 await r.key('MENU');                     // BUTTON MAP
 for (let i = 0; i < 3; i++) await r.key('DOWN');
 await r.key('MENU');                     // LAMP PRESS: LAMP, one on

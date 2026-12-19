@@ -13,9 +13,11 @@
  *
  * The system's own menu (UiMenuSys_t, UI_MenuDrawSys) has more rows:
  *   a page of settings   UI_MENU_SET_ROWS rows (y 13-107), the rule at 108, the value at 109-127: large if it fits
- *                        and there is no note, else small with the note under it
- *   a list (list = true) UI_MENU_LIST_ROWS rows (y 13-119) and no value: what a row has to say (a section's number
- *                        range, an app's version) is its small text at the right. The first page and APPS.
+ *                        and there is no note, else small with the note under it. Each row's small text at the right
+ *                        (a setting's value, a section's number range) is drawn only if it fits beside the whole name.
+ *                        The first page and the settings.
+ *   a list (list = true) UI_MENU_LIST_ROWS rows (y 13-119) and no value: what a row has to say (an app's version) is
+ *                        its small text at the right, and the name is cut short of it. APPS.
  *
  * Nothing here reads the radio, so the screen can be drawn on the PC (tests/ui_preview.py). */
 #ifndef UI_SCREEN_MENU_H

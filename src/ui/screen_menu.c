@@ -50,6 +50,16 @@ static struct {
 	uint8_t  top, sel, flags;
 	int8_t   cursor;
 } s_menu_drawn;
+/* A byte of the hash of each row's text at the right, so a row whose value changed is drawn again (a setting's value,
+ * 2026-12-18). In .ram2: .bss is full. */
+static uint8_t s_row_right[UI_MENU_LIST_ROWS] __attribute__((section(".ram2.menurows")));
+
+static uint8_t hash8(const char *s)
+{
+	uint32_t h = hash(s);
+	return (uint8_t)(h ^ h >> 8 ^ h >> 16 ^ h >> 24);
+}
+
 enum { F_WARN = 1, F_EDIT = 2, F_CORNER_WARN = 4, F_LAYOUT = 24, F_LAYOUT_SHIFT = 3 };   /* m->warn, m->edit, m->corner_warn, the layout */
 #define F_VALUE (F_WARN | F_EDIT)         /* the flags that decide the colour of the value line */
 
@@ -102,16 +112,25 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 	if (corner_again)
 		UI_TitleRight(m->corner, m->corner_warn ? COLOR_WARN : COLOR_DIM);
 
-	if (all || m->top != s_menu_drawn.top || m->sel != s_menu_drawn.sel) {
+	{
+		bool moved = all || m->top != s_menu_drawn.top || m->sel != s_menu_drawn.sel;
 		for (int r = 0; r < rows; r++) {
 			uint8_t y = (uint8_t)MENU_ROW_Y(r);
-			unsigned rlen = text_len(m->right[r]);
-			uint8_t nx = m->num[r] ? 22 : 6;
+			const char *right = m->right[r];
+			unsigned rlen = text_len(right);
+			uint8_t nx = m->num[r] ? 22 : 6, rh = hash8(right);
 			bool sel = m->top + r == m->sel;
 			uint16_t bg = sel ? COLOR_ACCENT : COLOR_BG;
 
-			if (!all && m->top == s_menu_drawn.top && !sel && s_menu_drawn.top + r != s_menu_drawn.sel)
-				continue;                  /* not a row that changed: neither the one selected now nor the one before */
+			if (!all && rh == s_row_right[r]
+			    && (!moved || (m->top == s_menu_drawn.top && !sel && s_menu_drawn.top + r != s_menu_drawn.sel)))
+				continue;                  /* not a row that changed: its value is the same, and it is neither the one
+				                            * selected now nor the one before */
+			s_row_right[r] = rh;
+			/* A page of settings: the name whole, and the value only if it fits beside it (a part of one could be read as
+			 * the whole); the selected one's is under the rule anyway */
+			if (layout == L_SET && text_len(m->name[r]) + rlen > (unsigned)(119 - nx) / 6u)
+				rlen = 0;
 			ST7735S_FillRect(0, (uint8_t)(y - 2), 128, MENU_ROW_H, bg);
 			if (m->top + r >= m->count)
 				continue;                  /* past the last item: only its background, so the rows of a longer page before it are cleared */
@@ -130,7 +149,7 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 				UI_PrintString(name, nx, y, COLOR_TEXT, bg, 1);
 			}
 			if (rlen)
-				UI_PrintString(m->right[r], (uint8_t)(125 - 6 * rlen), y, sel ? COLOR_TEXT : COLOR_DIM, bg, 1);
+				UI_PrintString(right, (uint8_t)(125 - 6 * rlen), y, sel ? COLOR_TEXT : COLOR_DIM, bg, 1);
 		}
 	}
 
