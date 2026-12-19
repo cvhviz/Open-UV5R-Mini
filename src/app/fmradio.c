@@ -462,7 +462,7 @@ static void level(void)
 	int r = FMRX_Rssi();
 	/* negative and dBm-like on a radio (strong stations -40 and -30 on one NRFB, 2026-12-15): -100 empty, -20 full,
 	 * as the main screen's WFM bar (app.c); a positive reading keeps the old 0-60 scale */
-	int l = r > 0 ? r * 100 / 60 : (r + 100) * 100 / 80;
+	int l = r > 0 ? r * 100 / 60 : r < 0 ? (r + 100) * 100 / 80 : 0;   /* 0: no reading */
 	s_f.level = (uint8_t)(l < 0 ? 0 : l > 100 ? 100 : l);
 	s_f.stereo = FMRX_Stereo();
 }

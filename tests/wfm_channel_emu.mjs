@@ -75,20 +75,20 @@ await r.put('WATCH MODE', 1);                       // one side
 if (!/ MR \d/.test(await r.state())) await r.key('VM');
 await r.wait(500);
 check(/ MR 0 /.test(await r.state()) && (await r.state()).includes('freq 98.100'), 'on channel 1, 98.1: ' + await r.state());
-check(await r.width() === 'BROADCAST', 'channel 1 (98.1) opens in WFM');
+check(await r.width() === 'WFM', 'channel 1 (98.1) opens in WFM');
 await r.wait(1000);
 check(r.fm.includes(9810000), 'the FM receiver started on 98.1: ' + r.fm.join(', '));
 await r.key('UP');
 await r.wait(500);
 check((await r.state()).includes('freq 101.500'), 'channel 2: ' + await r.state());
-check(await r.width() === 'BROADCAST', 'channel 2 (101.5), from a broadcast channel: WFM');
+check(await r.width() === 'WFM', 'channel 2 (101.5), from a broadcast channel: WFM');
 await r.key('UP');
 await r.wait(500);
 check((await r.state()).includes('freq 146.520'), 'channel 3: ' + await r.state());
 check(await r.width() === 'WIDE', 'channel 3 (146.52): its own width, WIDE');
 await r.key('UP');
 await r.wait(500);
-check(await r.width() === 'BROADCAST', 'back on channel 1 from 146.52: WFM');
+check(await r.width() === 'WFM', 'back on channel 1 from 146.52: WFM');
 await r.key('*');                                   // W/N: BROADCAST -> WIDE
 check(await r.width() === 'WIDE', '* leaves WFM for WIDE on the channel');
 let rec = await r.rec(0);
@@ -107,12 +107,12 @@ await r.key('DOWN'); await r.wait(500);
 check(await r.width() === 'NARROW', 'channel 3 loaded again: NARROW');
 await r.key('UP'); await r.wait(500);
 await r.key('*'); await r.key('*');                 // channel 1: WIDE -> NARROW -> BROADCAST
-check(await r.width() === 'BROADCAST', 'channel 1: * twice more, back to WFM');
+check(await r.width() === 'WFM', 'channel 1: * twice more, back to WFM');
 rec = await r.rec(0);
 check((rec[18] & 0x80) === 0, 'byte 18 bit 7 clear again: ' + rec.subarray(15, 20).toString('hex'));
 await r.key('DOWN'); await r.wait(500);
 await r.key('UP'); await r.wait(500);
-check(await r.width() === 'BROADCAST', 'and WFM when loaded again');
+check(await r.width() === 'WFM', 'and WFM when loaded again');
 r.end();
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);
