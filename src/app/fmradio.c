@@ -60,6 +60,12 @@ static bool     s_ok, s_started;
 static uint32_t s_mode;
 static uint8_t  s_rt_len, s_rt_off;      /* RDS radio text: its length, where the scrolling window starts */
 static uint16_t s_rt_ms;
+/* personal build: a station that puts passing text in its name ("NOW", "PLAYING", ...; or a line sliding along). Its
+ * name changed 3 times with less than 20 s between: the radio text scrolls large in the name's place and the name goes
+ * on the line under it. A name that stays a minute puts it back. */
+static char     s_ps_last[9];
+static uint8_t  s_ps_flips, s_ps_quiet;
+static bool     s_ps_dyn;
 static bool     s_rds_view;              /* A/B: all of RDS instead of the FM screen */
 static UiRds_t  s_r;
 
@@ -80,6 +86,13 @@ static void copy(char *d, const char *s, unsigned n)
 	while (n-- > 1 && *s)
 		*d++ = *s++;
 	*d = 0;
+}
+
+static int differ(const char *a, const char *b)
+{
+	while (*a && *a == *b)
+		a++, b++;
+	return *a != *b;
 }
 
 #if APP_FMTX_ENABLE
@@ -133,6 +146,16 @@ static void rt_window(void)
 	const char *rt = RDS_Info()->rt;
 	unsigned i;
 
+	s_f.title[0] = 0;
+	if (s_ps_dyn && s_rt_len) {          /* the radio text large, 10 at a time; the name on the line under it */
+		for (i = 0; i < 10u; i++) {
+			unsigned k = s_rt_len <= 10u ? i : (s_rt_off + i) % (s_rt_len + 3u);
+			s_f.title[i] = k < s_rt_len ? rt[k] : ' ';
+		}
+		s_f.title[10] = 0;
+		copy(s_f.rt, RDS_Info()->ps, sizeof s_f.ps);
+		return;
+	}
 	if (s_rt_len <= 21u) {
 		for (i = 0; i < s_rt_len; i++)
 			s_f.rt[i] = rt[i];
@@ -187,6 +210,12 @@ static void rds_text(void)
 		/* personal build: no name yet, or a blank one (a station that scrolls the song through its name sends
 		 * blanks between titles): the call sign, or the PI, in its place, as RDS is coming in */
 		copy(s_f.ps, blank ? s_f.call : r->ps, sizeof s_f.ps);
+		if (!blank && differ(r->ps, s_ps_last)) {
+			copy(s_ps_last, r->ps, sizeof s_ps_last);
+			s_ps_quiet = 0;
+			if (s_ps_flips < 3u && ++s_ps_flips == 3u)
+				s_ps_dyn = true;
+		}
 	} else
 		s_f.ps[0] = 0;
 	while (n && r->rt[n - 1u] == ' ')
@@ -318,6 +347,9 @@ static void tune(uint32_t khz)
 {
 	s_f.ps[0] = s_f.rt[0] = s_f.call[0] = s_f.pty[0] = s_f.clock[0] = 0;
 	s_rt_len = s_rt_off = 0;
+	s_f.title[0] = s_ps_last[0] = 0;
+	s_ps_flips = s_ps_quiet = 0;
+	s_ps_dyn = false;
 	if (khz < FMRX_MIN_KHZ)
 		khz = FMRX_MAX_KHZ;
 	else if (khz > FMRX_MAX_KHZ)
@@ -677,7 +709,7 @@ static AppsResult_t tick(bool full)
 			rds_text();
 			redraw = true;
 		}
-		if (s_rt_len > 21u && (s_rt_ms = (uint16_t)(s_rt_ms + APP_TICK_MS)) >= 400u) {
+		if (s_rt_len > (s_ps_dyn ? 10u : 21u) && (s_rt_ms = (uint16_t)(s_rt_ms + APP_TICK_MS)) >= 400u) {
 			s_rt_ms = 0;
 			s_rt_off = (uint8_t)((s_rt_off + 1u) % (s_rt_len + 3u));
 			rt_window();
@@ -688,6 +720,12 @@ static AppsResult_t tick(bool full)
 	}
 	if ((s_ms = (uint16_t)(s_ms + APP_TICK_MS)) >= 1000u) {
 		s_ms = 0;
+		if (s_ps_quiet < 255u && ++s_ps_quiet == 20u)
+			s_ps_flips = 0;              /* the name stayed 20 s: start counting again */
+		if (s_ps_dyn && s_ps_quiet == 60u) {
+			s_ps_dyn = false;            /* it stayed a minute: a name again */
+			rt_window();
+		}
 		diag();
 		if (s_ok && !s_seek)
 			level();

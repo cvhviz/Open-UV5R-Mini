@@ -1096,6 +1096,11 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] FM RADIO 2.5: a station whose name is blank or not heard yet, with RDS coming in, shows its call sign large in
       the name's place, not NO RDS YET; NO RDS YET only with no RDS at all
 - [ ] FM screen, BARS and WAVE: no red or amber dashes stay along the bottom of the panel after loud sound
+- [ ] FM RADIO 2.6: on a station whose name changes (the song a word at a time, or a line sliding along), after three
+      changes the radio text scrolls large in the name's place and the name's words show on the line under it; a
+      station with a name that stays shows the name large as before; tuning starts over
+- [ ] The wave and the bars (main screen SCOPE VIEW, FM RADIO, while sending): the loudest reaches about 3/4 of the
+      height in yellow, the rest green, no red
 
 ## Display windows (personal build)
 

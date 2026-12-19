@@ -1097,6 +1097,17 @@ int main(int argc, char **argv)
 		UI_FmDraw(&fm, false);
 		snprintf(path, sizeof path, "%s/app_fm_change.ppm", dir);
 		dump(path);
+		/* personal build: a station whose name keeps changing: the radio text large, the name under it */
+		strcpy(fm.title, "NOW PLAYIN");
+		strcpy(fm.rt, "PLAYING ");
+		UI_FmDraw(&fm, false);
+		strcpy(fm.title, "OW PLAYING");
+		UI_FmDraw(&fm, false);
+		snprintf(path, sizeof path, "%s/app_fm_title.ppm", dir);
+		dump(path);
+		fm.title[0] = 0;
+		strcpy(fm.rt, "NOW: OPEN-UV5R-MINI ");
+		UI_FmDraw(&fm, false);
 		strcpy(fm.freq, "88.3");
 		fm.ps[0] = fm.rt[0] = fm.call[0] = fm.pty[0] = fm.clock[0] = 0;
 		fm.stereo = false;
