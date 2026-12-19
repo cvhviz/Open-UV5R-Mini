@@ -441,8 +441,9 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 			continue;
 		uint16_t c = h * 6u >= UI_WAVE_MAX * 5u ? COLOR_TX : h * 3u >= UI_WAVE_MAX * 2u ? COLOR_WARN : COLOR_RX;
 		uint8_t x = (uint8_t)(1u + 3u * i);
-		if (s_fm_drawn[i] == 0xFF || px < s_fm_drawn[i])   /* lower than before: the rest of it cleared */
-			ST7735S_FillRect(x, (uint8_t)(FM_VIS_Y + 1u), 2, FM_VIS_H - 2u, tint);
+		if (s_fm_drawn[i] == 0xFF || px < s_fm_drawn[i])   /* lower than before: the rest of it cleared, all the
+		                                                     * 2 * FM_HALF + 1 rows a column can take (mid +-9: 48-66) */
+			ST7735S_FillRect(x, (uint8_t)(mid - FM_HALF), 2, 2u * FM_HALF + 1u, tint);
 		ST7735S_FillRect(x, (uint8_t)(mid - px), 2, (uint8_t)(2u * px + 1u), px ? c : off);
 		s_fm_drawn[i] = (uint8_t)px;
 	}
