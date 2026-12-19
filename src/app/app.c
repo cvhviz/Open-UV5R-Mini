@@ -3825,6 +3825,9 @@ static uint8_t about_tile(uint8_t y, const char *label, const char *value, uint1
 		for (unsigned i = 1; i <= room && i < n; i++)
 			if (value[i] == '-' || value[i] == ' ')
 				cut = value[i] == '-' ? i + 1u : i;
+		for (unsigned i = 1; i + 2u < n && i <= room; i++)   /* "NRFB V0.05 HW V1.7": the hardware on its own line */
+			if (value[i] == ' ' && value[i + 1] == 'H' && value[i + 2] == 'W')
+				cut = i;
 		if (!cut)
 			cut = room;
 	}
