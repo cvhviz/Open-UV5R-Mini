@@ -132,10 +132,27 @@ def main():
                     '-o', exe], check=True)
     r = subprocess.run([exe, raw, str(fs_told)], capture_output=True, text=True, check=True).stdout
     print('SNR %.1f dB in the RDS band, %.1f s:' % (a.snr_db, a.seconds))
-    print(r.rstrip())
+    print('\n'.join(l for l in r.splitlines() if not l.startswith('~')))
+    # what was on screen on the way: a character shown that the station did not send there, and a text wiped
+    want = {'ps': PS, 'rt': (RT + ' ').ljust(64), 'ptyn': PTYN}
+    wrong = {k: 0 for k in want}
+    wiped = {k: 0 for k in want}
+    last = {k: '' for k in want}
+    for l in r.splitlines():
+        if not l.startswith('~'):
+            continue
+        k, v = l[1:].split(' ', 1)
+        v = v[1:-1]
+        if any(c != ' ' and c != w for c, w in zip(v, want[k])):
+            wrong[k] += 1
+        if last[k].strip() and not v.strip():
+            wiped[k] += 1
+        last[k] = v
+    print('shown wrong: ' + ', '.join('%s %d' % (k, wrong[k]) for k in want)
+          + '; wiped: ' + ', '.join('%s %d' % (k, wiped[k]) for k in want))
     ok = ('pi 7B33' in r) and ('ps [WOPN    ]' in r) and (RT in r) and ('ct 2026-11-27 07:45 off -10' in r) \
         and ('pty 10 COUNTRY tp 1 ms 1' in r) and ('ptyn [COUNTRY!]' in r) and ('af 158 136' in r) \
-        and ('call WOPN' in r)
+        and ('call WOPN' in r) and not any(wrong.values()) and not any(wiped.values())
     print('PASS' if ok else 'FAIL')
     return 0 if ok else 1
 

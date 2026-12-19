@@ -3,6 +3,7 @@
  * what was decoded. Run by tests/rds_host.py. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "radio/rds.h"
 
 int main(int argc, char **argv)
@@ -19,10 +20,17 @@ int main(int argc, char **argv)
 	if (!f)
 		return 2;
 	RDS_Reset((uint32_t)strtoul(argv[2], 0, 10));
+	static char seen_ps[9], seen_rt[65], seen_ptyn[9];  /* each change of the texts is printed, for what was on screen */
 	while (fread(blk, sizeof blk[0], 512, f) == 512) {
 		RDS_FeBlock(blk, 512);
 		RDS_Poll();
 		nblk++;
+		{
+			const RdsInfo_t *n = RDS_Info();
+			if (strcmp(n->ps, seen_ps)) { strcpy(seen_ps, n->ps); printf("~ps [%s]\n", n->ps); }
+			if (strcmp(n->rt, seen_rt)) { strcpy(seen_rt, n->rt); printf("~rt [%s]\n", n->rt); }
+			if (strcmp(n->ptyn, seen_ptyn)) { strcpy(seen_ptyn, n->ptyn); printf("~ptyn [%s]\n", n->ptyn); }
+		}
 		if (!first_sync && RDS_Info()->sync)
 			first_sync = nblk;
 	}
