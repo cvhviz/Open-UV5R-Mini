@@ -1091,6 +1091,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       the last 5 seconds; after G, a letter for where the radio was when RDS fell 50 ms behind: K a key, T the app's
       tick, D drawing, S saving, B Bluetooth, P programming or the remote, O the rest. Note the letter that comes with
       G107
+- [ ] RDS keeps sync through short fades: S stays at 0 or 1 where it lost sync often before (sync is lost only when
+      more than 35 of 50 blocks are bad, as gr-rds); the name and text keep coming
 
 ## Display windows (personal build)
 

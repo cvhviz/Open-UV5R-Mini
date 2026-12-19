@@ -182,7 +182,7 @@ static uint8_t  s_prevb;
 static uint32_t s_w, s_bits, s_last_pos;
 static int      s_last_t;
 static uint8_t  s_exp, s_nb;
-static int      s_bad;
+static uint8_t  s_blk_n, s_blk_bad;     /* blocks in this window of 50 with sync, and how many were bad */
 static uint16_t s_g[4];
 static uint8_t  s_mask, s_clean;        /* blocks of this group heard, and heard with no bit corrected (bits 0-3);
                                          * bits 4-7: with one bit corrected (personal build, 2026-12-19) */
@@ -440,17 +440,22 @@ static void block(uint32_t w, unsigned slot)
 		s_info.blocks_ok++;
 		s_g[slot] = (uint16_t)(w >> 10);
 		s_mask |= (uint8_t)(1u << slot);
-		if (s_bad > 0)
-			s_bad--;
 	} else {
 		s_info.blocks_bad++;
-		s_bad += 2;
-		if (s_bad > 40) {                /* lost: look for sync again */
+		s_blk_bad++;
+	}
+	/* Sync is lost when more than 35 of 50 blocks (about a second) are bad, as GNU Radio's gr-rds decides. Until
+	 * 2026-12-19 a bad block counted 2 and a good one took 1 off, lost past 40: about 20 bad blocks in a row, half a
+	 * second of fading, lost it (S on the RDS page with no samples dropped). A bad block's data is not used either
+	 * way: each block must pass its check. */
+	if (++s_blk_n == 50u) {
+		if (s_blk_bad > 35u) {           /* lost: look for sync again */
 			s_info.sync = false;
 			s_info.sync_lost++;
 			s_changed = true;
 			s_last_t = -1;
 		}
+		s_blk_n = s_blk_bad = 0;
 	}
 	if (slot == 3u)
 		group_done();
@@ -477,7 +482,7 @@ static void bit_in(uint8_t b)
 	if (s_last_t >= 0 && s_bits - s_last_pos == 26u && SLOT[t] == ((SLOT[s_last_t] + 1u) & 3u)) {
 		s_info.sync = true;
 		s_changed = true;
-		s_bad = 0;
+		s_blk_n = s_blk_bad = 0;
 		s_nb = 0;
 		s_mask = 0;                      /* the block before is not kept: the first whole group starts at the next A */
 		block(s_w, SLOT[t]);
@@ -561,7 +566,7 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_w = s_bits = s_last_pos = 0;
 	s_last_t = -1;
 	s_exp = s_nb = 0;
-	s_bad = 0;
+	s_blk_n = s_blk_bad = 0;
 	s_mask = 0;
 	s_pi_cand = 0;
 	for (int i = 0; i < 4; i++)

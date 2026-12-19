@@ -44,6 +44,7 @@ int main(int argc, char **argv)
 	const RdsInfo_t *r = RDS_Info();
 	printf("pilot %d sync %d first_sync_block %lu pi %04X groups %u ok %u bad %u\n", r->pilot, r->sync, first_sync,
 	       r->pi, (unsigned)r->groups, (unsigned)r->blocks_ok, (unsigned)r->blocks_bad);
+	printf("sync_lost %u\n", (unsigned)r->sync_lost);
 	printf("ps [%s]\n", r->ps);
 	printf("rt [%s]\n", r->rt);
 	printf("ct %04u-%02u-%02u %02u:%02u off %d\n", r->ct_year, r->ct_month, r->ct_day, r->ct_hour, r->ct_min,

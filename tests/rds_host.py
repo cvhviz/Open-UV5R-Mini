@@ -91,6 +91,7 @@ def main():
     ap.add_argument('--snr-db', type=float, default=20.0, help='RDS power to noise power in the RDS band (+-2.4 kHz)')
     ap.add_argument('--seconds', type=float, default=6.0)
     ap.add_argument('--dynamic-ps', action='store_true', help='the name carries the song a word at a time')
+    ap.add_argument('--fade', default='', help='EVERY,FOR: the RDS gone for FOR s every EVERY s (a fade; the pilot stays)')
     a = ap.parse_args()
     global DYNAMIC
     DYNAMIC = a.dynamic_ps
@@ -115,6 +116,9 @@ def main():
     sym = np.convolve(sym, np.ones(w) / w, mode='same')
     rds_amp = 1600.0
     rds = rds_amp * sym * np.cos(3 * (2 * np.pi * fp * t + ph0) + 1.1)
+    if a.fade:                                   # fades: the RDS down 30 dB for a while, again and again
+        every, dur = (float(v) for v in a.fade.split(','))
+        rds = rds * np.where((t % every) >= every - dur, 0.03, 1.0)
 
     def band_noise(rms, hi):
         x = rng.standard_normal(n)
@@ -143,7 +147,7 @@ def main():
                     os.path.join(ROOT, 'tests', 'rds_host.c'), os.path.join(ROOT, 'src', 'radio', 'rds.c'),
                     '-o', exe], check=True)
     r = subprocess.run([exe, raw, str(fs_told)], capture_output=True, text=True, check=True).stdout
-    print('SNR %.1f dB in the RDS band, %.1f s:' % (a.snr_db, a.seconds))
+    print('SNR %.1f dB in the RDS band, %.1f s%s:' % (a.snr_db, a.seconds, ', fades ' + a.fade if a.fade else ''))
     print('\n'.join(l for l in r.splitlines() if not l.startswith('~')))
     # what was on screen on the way: a character shown that the station did not send there, and a text wiped
     want = {'ps': PS, 'rt': (RT + ' ').ljust(64), 'ptyn': PTYN, 'pty': '10', 'flags': '101'}
