@@ -1087,6 +1087,10 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       size and where it is stored; MENU opens the picked app
 - [ ] FM RADIO 2.3: only after a crash at the FM start, "FM CRASHED LAST TIME", the step and the address in place of
       the RDS panel
+- [ ] FM RADIO 2.4, the RDS page's last line: G (longest wait in ms), S (sync lost) and D (samples dropped) are for
+      the last 5 seconds; after G, a letter for where the radio was when RDS fell 50 ms behind: K a key, T the app's
+      tick, D drawing, S saving, B Bluetooth, P programming or the remote, O the rest. Note the letter that comes with
+      G107
 
 ## Display windows (personal build)
 

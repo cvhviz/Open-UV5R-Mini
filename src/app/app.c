@@ -47,6 +47,7 @@
 #include "app/program.h"
 #include "app/version.h"
 #include "radio/radio.h"
+#include "radio/rds.h"
 #include "radio/dualwatch.h"
 #include "radio/dtmfseq.h"
 #include "radio/morse.h"
@@ -7123,11 +7124,14 @@ static void scope_tick(void)
 const uint8_t *APP_ScopeCols(bool bars) { return bars ? s_bars : s_wave; }
 bool APP_ScopeBars(void) { return s_scope_kind == SCOPE_BARS; }
 
+RDS_AT_DEFINE;                           /* personal build: where the main loop is, for RDS (radio/rds.h) */
+
 void APP_Tick(void)
 {
 	KEY_Code_t k;
 	bool ptt;
 
+	gRdsAt = 'O';
 	SYSTEM_WatchdogClear();
 	if (RF_SessionActive())
 		gSystemRest = false;              /* the real-time session keeps the 2 ms loop; never rest */
@@ -7142,7 +7146,11 @@ void APP_Tick(void)
 	}
 #if BT_LE_ENABLE
 	if (!RF_SessionActive() || RF_ServiceDue(RF_SERVICE_BT))
+	{
+		gRdsAt = 'B';
 		BTLE_Tick();                     /* the Bluetooth controller, while an app has it on (10 ms while in a session) */
+		gRdsAt = 'O';
+	}
 #endif
 #if INPUT_ENABLE
 	/* A guarded RF app that owns both paddle inputs has the accessory to itself. */
@@ -7158,6 +7166,7 @@ void APP_Tick(void)
 	    && (!RF_SessionActive() || RF_ServiceDue(RF_SERVICE_SERIAL))) {
 #if MON_ENABLE
 		int p = PROGRAM_IDLE;
+		gRdsAt = 'P';
 #if PROGRAM_BT
 		if (gMonBt && !s_app && !UPD_Busy() && !REMSET_Busy())
 			p = PROGRAM_PollBt();        /* programming on the remote's link (MON_BtReceive); a BT app polls its own */
@@ -7186,6 +7195,7 @@ void APP_Tick(void)
 #endif
 		if (p == PROGRAM_IDLE)
 			MON_PUMP();
+		gRdsAt = 'O';
 		if (p == PROGRAM_DONE_WRITTEN) {
 			start_from_stock();          /* new channels and settings */
 			if (s_mr && SCAN_Active()) scan_map();
@@ -7634,7 +7644,9 @@ void APP_Tick(void)
 		save_soon();
 	if (s_fm_wait && (s_fm_wait = s_fm_wait > APP_TICK_MS ? (uint16_t)(s_fm_wait - APP_TICK_MS) : 0) == 0)
 		save_soon();                     /* the FM station has settled */
+	gRdsAt = 'S';
 	save_tick(ptt || s_tx_swapped || s_peek || s_prio_on || s_tscan || SCAN_Active() || s_entry_len);
+	gRdsAt = 'O';
 #endif
 	if (s_note_ms)
 		s_note_ms = s_note_ms > APP_TICK_MS ? s_note_ms - APP_TICK_MS : 0;
@@ -7697,7 +7709,11 @@ void APP_Tick(void)
 					s_app_from = SCREEN_MAIN;
 				r = a == KEY_ACT_EXIT || a == KEY_ACT_MENU ? APPS_EXIT : APPS_STAY;
 			} else
+			{
+				gRdsAt = 'K';
 				r = s_app ? s_app->key(a) : APPS_EXIT;
+				gRdsAt = 'O';
+			}
 			app_result(r);
 		} else if (s_screen == SCREEN_ABOUT) {
 			s_fkey = false;
@@ -7776,7 +7792,14 @@ void APP_Tick(void)
 					UI_KeyLine("MENU YES|EXIT NO", 116);   /* personal build: key badges */
 				}
 			} else
-				app_result(s_app ? s_app->tick(full) : APPS_EXIT);
+			{
+				AppsResult_t r;
+
+				gRdsAt = 'T';
+				r = s_app ? s_app->tick(full) : APPS_EXIT;
+				gRdsAt = 'O';
+				app_result(r);
+			}
 		}
 		if (!s_asleep && s_screen == SCREEN_APP)
 			UI_StatusRefresh();

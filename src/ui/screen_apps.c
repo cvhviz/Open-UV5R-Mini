@@ -7,6 +7,9 @@
 #include "ui/theme.h"
 #include "ui/userfont.h"
 #include "ui/keyline.h"
+#include "radio/rds.h"
+
+RDS_AT_DEFINE;                           /* personal build: where the main loop is, for RDS (radio/rds.h) */
 #include "ui/status.h"
 
 static unsigned text_len(const char *s)
@@ -256,7 +259,18 @@ static void fm_text(const char *s, uint8_t x, uint8_t y, uint16_t fg, uint16_t b
 		UI_PrintPadded(s, x, y, fg, bg, 21);
 }
 
-void UI_RdsDraw(const UiRds_t *r, bool full)
+static void rds_draw(const UiRds_t *r, bool full);
+
+void UI_RdsDraw(const UiRds_t *r, bool full)   /* personal build: noted as drawing for RDS's lateness (gRdsAt) */
+{
+	uint8_t at = gRdsAt;
+
+	gRdsAt = 'D';
+	rds_draw(r, full);
+	gRdsAt = at;
+}
+
+static void rds_draw(const UiRds_t *r, bool full)
 {
 	const UiRds_t *o = &s_rds_shown;
 	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
@@ -497,7 +511,18 @@ void UI_KeyLineIn(const char *p, uint8_t y, uint16_t bg, uint8_t x0, uint8_t x1)
 	}
 }
 
-void UI_FmDraw(const UiFm_t *f, bool full)
+static void fm_draw(const UiFm_t *f, bool full);
+
+void UI_FmDraw(const UiFm_t *f, bool full)     /* personal build: noted as drawing for RDS's lateness (gRdsAt) */
+{
+	uint8_t at = gRdsAt;
+
+	gRdsAt = 'D';
+	fm_draw(f, full);
+	gRdsAt = at;
+}
+
+static void fm_draw(const UiFm_t *f, bool full)
 {
 	const UiFm_t *o = &s_fm_shown;
 	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
