@@ -146,12 +146,39 @@ static void rt_window(void)
 	s_f.rt[21] = 0;
 }
 
-/* RDS changed: the station name (once its PI is known) and the radio text */
+static char *put_2(char *p, unsigned v);
+
+/* "14:05": the station's local time from RDS (4A); "" when none came */
+static void put_local(char *p, const RdsInfo_t *r)
+{
+	int32_t m;
+
+	*p = 0;
+	if (!r->ct)
+		return;
+	m = (int32_t)r->ct_hour * 60 + r->ct_min + r->ct_offset * 30;
+	m = (m % 1440 + 1440) % 1440;
+	p = put_2(p, (unsigned)(m / 60));
+	*p++ = ':';
+	put_2(p, (unsigned)(m % 60));
+}
+
+/* RDS changed: the station name (once its PI is known), the radio text, and (personal build) the call sign, the
+ * programme type and the time for the tags and the title bar */
 static void rds_text(void)
 {
 	const RdsInfo_t *r = RDS_Info();
 	unsigned n = 64;
 
+	s_f.call[0] = s_f.pty[0] = 0;
+	if (r->pi) {
+		RDS_CallSign(r->pi, s_f.call);
+		if (!s_f.call[0])
+			put_hex(s_f.call, r->pi, 4);
+		if (r->pty)
+			copy(s_f.pty, RDS_PtyName(r->pty), sizeof s_f.pty);
+	}
+	put_local(s_f.clock, r);
 	if (r->pi)
 		copy(s_f.ps, r->ps, sizeof s_f.ps);
 	else
@@ -237,12 +264,9 @@ static void rds_page(bool full)
 	put_str(p, r->ptyn);
 	p = put_str(s_r.line[7], "TIME|");               /* "TIME|02:45 11-27 -5H", the local time */
 	if (r->ct) {
-		int32_t m = (int32_t)r->ct_hour * 60 + r->ct_min + r->ct_offset * 30;
 		unsigned h = (unsigned)(r->ct_offset < 0 ? -r->ct_offset : r->ct_offset);
-		m = (m % 1440 + 1440) % 1440;
-		p = put_2(p, (unsigned)(m / 60));
-		*p++ = ':';
-		p = put_2(p, (unsigned)(m % 60));
+		put_local(p, r);
+		p += 5;
 		*p++ = ' ';
 		p = put_2(p, r->ct_month);
 		*p++ = '-';
@@ -283,7 +307,7 @@ static void draw(bool full)
 
 static void tune(uint32_t khz)
 {
-	s_f.ps[0] = s_f.rt[0] = 0;
+	s_f.ps[0] = s_f.rt[0] = s_f.call[0] = s_f.pty[0] = s_f.clock[0] = 0;
 	s_rt_len = s_rt_off = 0;
 	if (khz < FMRX_MIN_KHZ)
 		khz = FMRX_MAX_KHZ;

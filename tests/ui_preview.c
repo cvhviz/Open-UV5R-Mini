@@ -1083,12 +1083,15 @@ int main(int argc, char **argv)
 		memset(fm.diag, 0, sizeof fm.diag);
 		strcpy(fm.ps, "WOPN");
 		strcpy(fm.rt, "NOW: OPEN-UV5R-MINI ");
+		strcpy(fm.call, "WOPN");
+		strcpy(fm.pty, "COUNTRY");
+		strcpy(fm.clock, "14:05");
 		fm.level = 93;
 		UI_FmDraw(&fm, false);
 		snprintf(path, sizeof path, "%s/app_fm_change.ppm", dir);
 		dump(path);
 		strcpy(fm.freq, "88.3");
-		fm.ps[0] = fm.rt[0] = 0;
+		fm.ps[0] = fm.rt[0] = fm.call[0] = fm.pty[0] = fm.clock[0] = 0;
 		fm.stereo = false;
 		fm.level = 24;
 		fm.vol = 6;
@@ -1151,6 +1154,9 @@ int main(int argc, char **argv)
 		strcpy(fm.freq, "101.1");
 		strcpy(fm.ps, "WOPN    ");
 		strcpy(fm.rt, "NOW PLAYING: SOME SON");
+		strcpy(fm.call, "KQAV");
+		strcpy(fm.pty, "SOFT RCK");
+		strcpy(fm.clock, "14:05");
 		UI_FmDraw(&fm, true);
 		snprintf(path, sizeof path, "%s/app_fm_rds.ppm", dir);
 		dump(path);
