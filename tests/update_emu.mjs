@@ -46,21 +46,21 @@ const idle = async n => { for (let i = 0; i < n; i++) await link.cmd('ping'); };
 const key = async (k, ms = 70) => { await link.cmd(`key ${k} ${ms}`); await idle(ms > 100 ? 160 : 40); };
 await key('MENU');
 await key('MENU');
-for (let i = 0; i < 2; i++) await key('DOWN');
+for (let i = 0; i < 6; i++) await key('DOWN');   // personal build: FREQ, CH NAME, MOD, BW, STEP, SQL, RX TONE
 check(menu.split('|')[0] !== '' && !/^\d+$/.test(menu.split('|')[0]), 'RX TONE shows its value: ' + menu);
 await key('EXIT');
-for (let i = 0; i < 3; i++) await key('DOWN');
+for (let i = 0; i < 4; i++) await key('DOWN');   // personal build: CHANNEL, RADIO, SCAN, TRANSMIT, APPS
 await key('MENU');
-check(menu === 'OPEN|V2.1', 'FM RADIO, an app module since 1.0.22: its own version: ' + menu);
+check(/^OPEN\|/.test(menu), 'FM RADIO, an app module since 1.0.22, opens (personal build: its version is at the right of its row): ' + menu);
 await key('EXIT', 800);
 check(/DELETE/.test(menu), 'EXIT held on it asks first: ' + menu);
 await key('EXIT');
 await key('DOWN');
-check(/^OPEN\|V1\.\d+$/.test(menu), 'an app: ' + menu);
+check(/^OPEN\|/.test(menu), 'an app: ' + menu);
 await key('EXIT', 800);
 check(menu === 'DELETE?|MENU YES   EXIT NO', 'EXIT held: ' + menu);
 await key('EXIT');
-check(/^OPEN\|V1\.\d+$/.test(menu), 'EXIT: kept: ' + menu);
+check(/^OPEN\|/.test(menu), 'EXIT: kept: ' + menu);
 await key('EXIT', 800);
 await key('MENU');
 check(menu.startsWith('PRESS IT ON THE RADIO'), 'MENU from the PC does not count');

@@ -274,6 +274,14 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [x] NRFB held-dah bench test at a 144.048 MHz dial setting and 15 WPM on system 02AFBC0C with MORSE 1.10.
   The SDR captured 264 consecutive marks with 320 ms median spacing and no long gaps. The radio keyed 293
   elements over the full hold, handled ten ramp delays past the old cutoff and logged zero PLL or timing faults.
+- [x] NRFB prototype bench test, 2026-12-17. With a dummy load, system AA609CDB and local MORSE 1.12,
+  the RTL-SDR recorded 59 consecutive dahs at a dial setting of 144.080 MHz and 44 at 145.650 MHz.
+  Both runs at 15 WPM had 320 ms median start spacing and zero logged PLL or timing faults.
+- [x] NRFB prototype 8B08067B with local MORSE 1.17, 2026-12-18. At 144.050 MHz, 15 WPM into a
+  dummy load, the radio confirmed one fifth attempt. The RTL-SDR counted 235 marks for 235 key-downs
+  in the same interval. The radio logged no PLL or timing faults.
+- [ ] Repeat on the current firmware with the store app. Check 144.050, 144.080 and 145.650 MHz
+  into a dummy load. Compare the transmitted marks and gaps at 15 and 40 WPM with the paddle input.
 - [ ] Repeat held dits and dahs with the port on NRF and NRFB. Check QSK receive recovery with a weak CW signal.
 - [ ] Compare short taps on both paddles in LOCAL and QSK. Hold a paddle through EXIT and check that
   voice PTT waits for the next press.
@@ -807,6 +815,25 @@ acquisition still need hardware validation, as does NRFB reception.
 
 Full `make check` passed on Linux. The earlier native macOS run stopped at Clang's ELF section
 error in `appdata.c`. No update/core, storage layout, channel ABI or font asset changes.
+
+## Broadcast FM level
+
+The FM receiver's level is negative and dBm-like on a radio (strong stations read -40 and -30 on one NRFB,
+2026-12-15). Both meters now span -100 (empty) to -20 (full); a positive reading keeps the old 0-60 scale.
+
+- [ ] Broadcast FM (WFM) on the main screen: the signal meter fills on a station, more on a strong one than a weak one, and is empty on a frequency with no station
+- \[x\] FM RADIO 2.1: the level meter fills on a station (2.0 left it empty: the FM receiver's level is negative); seen on one NRFB, 2026-12-15
+- [ ] FM RADIO 2.1: a weak station and a frequency with no station, to check the bottom of the range (-100)
+
+## Scan range
+
+- [ ] MENU, SCAN: SCAN FROM and SCAN TO read ALL. Set 144 and 148: a VFO scan stays between them, and from outside it comes in at the near end.
+- [ ] SCAN FROM down to ALL (or typing 000) is the whole receive range again. Check the same over the Bluetooth link and the web Tools tab.
+- [ ] A radio that had stock's 400 to 470 range reads ALL. A range of 400 to 470 cannot be set, as that pair counts as ALL.
+
+## Pairing code stays on screen
+
+- [ ] Pair a phone by passkey and let the phone drop the request before typing the code: the six digits stay for 30 s (issue 134). A completed pairing clears them at once.
 
 ## Larger app storage records
 
