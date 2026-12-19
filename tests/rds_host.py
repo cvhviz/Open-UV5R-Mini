@@ -43,14 +43,23 @@ def mjd(y, m, d):
     return (datetime.date(y, m, d) - datetime.date(1858, 11, 17)).days
 
 
+# --dynamic-ps: the station name carries the song a word at a time, as many US stations do ("scrolling PS"): each
+# word for two rounds of the name, then the next
+WORDS = ['WOPN    ', 'NOW     ', 'PLAYING ', 'SONG    ', 'BY      ', 'ARTIST  ']
+DYNAMIC = False
+
+
 def groups():
     rt = (RT + '\r').ljust(32)
     out = []
     flags = (1 << 10) | (PTY << 5)               # TP on, the programme type
+    rounds = 0
     while True:
+        ps = WORDS[rounds // 2 % len(WORDS)] if DYNAMIC else PS
+        rounds += 1
         for seg in range(4):                     # 0A: station name, AF, music, DI bit 0 (stereo) in segment 3
             b = (0 << 12) | flags | (1 << 3) | ((1 << 2) if seg == 3 else 0) | seg
-            out.append((PI, b, AF[seg % 2], (ord(PS[2 * seg]) << 8) | ord(PS[2 * seg + 1])))
+            out.append((PI, b, AF[seg % 2], (ord(ps[2 * seg]) << 8) | ord(ps[2 * seg + 1])))
         y, mo, d, h, mi, off = CT                # 4A: clock time
         j = mjd(y, mo, d)
         out.append((PI, (4 << 12) | flags | (j >> 15), ((j & 0x7FFF) << 1) | (h >> 4),
@@ -81,7 +90,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--snr-db', type=float, default=20.0, help='RDS power to noise power in the RDS band (+-2.4 kHz)')
     ap.add_argument('--seconds', type=float, default=6.0)
+    ap.add_argument('--dynamic-ps', action='store_true', help='the name carries the song a word at a time')
     a = ap.parse_args()
+    global DYNAMIC
+    DYNAMIC = a.dynamic_ps
 
     fs_told = 599552                            # 1171 interrupts a second times 512, as measured on Sean's radio
     fs = fs_told * (1 + 300e-6)                  # the real rate is a little off
@@ -143,14 +155,20 @@ def main():
             continue
         k, v = l[1:].split(' ', 1)
         v = v[1:-1]
-        if any(c != ' ' and c != w for c, w in zip(v, want[k])):
+        if k == 'ps' and DYNAMIC:
+            if v.strip() and v not in WORDS:     # only whole words, never two mixed
+                wrong[k] += 1
+        elif any(c != ' ' and c != w for c, w in zip(v, want[k])):
             wrong[k] += 1
         if last[k].strip() and not v.strip():
             wiped[k] += 1
         last[k] = v
     print('shown wrong: ' + ', '.join('%s %d' % (k, wrong[k]) for k in want)
           + '; wiped: ' + ', '.join('%s %d' % (k, wiped[k]) for k in want))
-    ok = ('pi 7B33' in r) and ('ps [WOPN    ]' in r) and (RT in r) and ('ct 2026-11-27 07:45 off -10' in r) \
+    names = sum(1 for l in r.splitlines() if l.startswith('~ps '))
+    if DYNAMIC:
+        print('names shown: %d (of %d words)' % (names, len(WORDS)))
+    ok = ('pi 7B33' in r) and (DYNAMIC and names >= len(WORDS) or 'ps [WOPN    ]' in r) and (RT in r) and ('ct 2026-11-27 07:45 off -10' in r) \
         and ('pty 10 COUNTRY tp 1 ms 1' in r) and ('ptyn [COUNTRY!]' in r) and ('af 158 136' in r) \
         and ('call WOPN' in r) and not any(wrong.values()) and not any(wiped.values())
     print('PASS' if ok else 'FAIL')

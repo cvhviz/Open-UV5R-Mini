@@ -173,7 +173,9 @@ static uint16_t s_g[4];
 static uint8_t  s_mask, s_clean;        /* blocks of this group heard, and heard with no bit corrected (bits 0-3);
                                          * bits 4-7: with one bit corrected (personal build, 2026-12-19) */
 static uint16_t s_pi_cand, s_ps_cand[4];
-static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once */
+static uint8_t  s_ps_twice;             /* the name's pairs heard the same twice running, a bit each (personal build) */
+static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once;
+                                         * bits 4-7: the station name's pairs heard in this round (personal build) */
 static bool     s_changed;
 
 static uint16_t syndrome(uint32_t w)
@@ -303,13 +305,29 @@ static void group_done(void)
 			s_info.di |= (uint8_t)(8u >> seg);
 		else
 			s_info.di &= (uint8_t)~(8u >> seg);
-		if (s_mask & 8u) {
-			/* shown when the pair is heard twice the same, or once with blocks B and D needing no correction */
-			if (s_ps_cand[seg] == s_g[3] || (s_clean & 10u) == 10u) {
-				set_char(s_info.ps, 2u * seg, (uint8_t)(s_g[3] >> 8));
-				set_char(s_info.ps, 2u * seg + 1u, (uint8_t)s_g[3]);
-			}
+		if ((sure() & 10u) == 10u) {
+			/* the whole name at once, from the four pairs of one round (personal build, 2026-12-19): many stations
+			 * send the song a word at a time in the name ("scrolling PS"), and pairs shown as they came mixed two
+			 * words ("HNN  OFM"). A round is pairs 0, 1, 2 and 3 in order; one missing starts it again.
+			 * A name that stays (a weak station's) also comes from pairs each heard the same twice running, once all
+			 * four are. */
+			unsigned got = s_rt_ab >> 4;
+			if (s_ps_cand[seg] == s_g[3])
+				s_ps_twice |= (uint8_t)(1u << seg);
+			else
+				s_ps_twice = (uint8_t)(s_ps_twice & ~(1u << seg));
 			s_ps_cand[seg] = s_g[3];
+			s_rt_ab &= 0x0Fu;
+			if (seg == 0u || got == (1u << seg) - 1u)
+				s_rt_ab |= (uint8_t)(((seg == 0u ? 0u : got) | 1u << seg) << 4);
+			if ((s_rt_ab & 0xF0u) == 0xF0u || (s_ps_twice == 15u && seg == 3u)) {
+				for (unsigned k = 0; k < 4u; k++) {
+					set_char(s_info.ps, 2u * k, (uint8_t)(s_ps_cand[k] >> 8));
+					set_char(s_info.ps, 2u * k + 1u, (uint8_t)s_ps_cand[k]);
+				}
+				s_rt_ab &= 0x0Fu;
+				s_ps_twice = 0;
+			}
 		}
 		if (ver == 0u && (s_clean & 4u))
 			for (unsigned k = 0; k < 2u; k++) {
@@ -339,12 +357,12 @@ static void group_done(void)
 				s_rt_ab |= 2u;
 				return;
 			}
-			s_rt_ab = (uint8_t)ab;
+			s_rt_ab = (uint8_t)((s_rt_ab & 0xF0u) | ab);
 			for (unsigned i = 0; i < 64u; i++)
 				s_info.rt[i] = ' ';
 			s_changed = true;
 		} else
-			s_rt_ab &= 1u;               /* the same as shown: a flip seen once was noise */
+			s_rt_ab &= (uint8_t)~2u;     /* the same as shown: a flip seen once was noise */
 		if (ver == 0u && (sure() & 12u) == 12u) {
 			set_char(s_info.rt, 4u * seg, (uint8_t)(s_g[2] >> 8));
 			set_char(s_info.rt, 4u * seg + 1u, (uint8_t)s_g[2]);
@@ -499,6 +517,7 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_pi_cand = 0;
 	for (int i = 0; i < 4; i++)
 		s_ps_cand[i] = 0;
+	s_ps_twice = 0;
 	s_rt_ab = 2;
 	s_info = (RdsInfo_t){ 0 };
 	for (int i = 0; i < 8; i++)
