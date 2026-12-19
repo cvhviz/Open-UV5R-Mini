@@ -129,7 +129,8 @@ typedef struct {
 
 #ifdef THEME_LIVE
 #include "module/feature.h"
-static inline uint16_t THEME_Live(unsigned role, uint16_t dflt)
+/* one copy in a module, called at each COLOR_* (inline it grew WEATHER past its 2 KB) */
+static __attribute__((noinline, unused)) uint16_t THEME_Live(unsigned role, uint16_t dflt)
 {
 	const ThemeFeature_t *t = (const ThemeFeature_t *)SYS_Feature(SYS_FEATURE_THEME, 1u);
 
