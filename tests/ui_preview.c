@@ -9,6 +9,7 @@
 #include "ui/screen_main.h"
 #include "ui/screen_menu.h"
 #include "ui/screen_apps.h"
+#include "ui/screen_help.h"
 #include "ui/theme.h"
 #include "ui/status.h"
 #include "ui/helper.h"
@@ -1177,13 +1178,40 @@ int main(int argc, char **argv)
 		static const char *const RL[UI_RDS_LINES] = {
 			"WOPN    ", "WOPN|COUNTRY|TP|MUSIC", "NOW PLAYING: SOME SON", "G BY SOMEONE ON WOPN ",
 			"101.1                ", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|02:45 11-27 -5H", "AF|101.1 103.3",
-			"E12 S3 D0", "11", "" };
+			"G12 S3 D0", "11", "" };
 		memset(&rp, 0, sizeof rp);
 		strcpy(rp.right, "101.1");
 		for (int i = 0; i < UI_RDS_LINES; i++)
 			strcpy(rp.line[i], RL[i]);
 		UI_RdsDraw(&rp, true);
 		snprintf(path, sizeof path, "%s/app_rds.ppm", dir);
+		dump(path);
+
+		/* the key help (ui/screen_help.c): the main screen's, its first page and further down, and an app's */
+		static const char MAIN_HELP[] =
+			"YOUR BUTTONS:\n=  SCAN\nX2 =  FREQ COPY\nHOLD =  MONITOR\nLAMP  LAMP\nHOLD A/B  WATCH MODE\n"
+			"HOLD, OR F THEN KEY:\n1  STEP\n2  A/B\n3  VFO/MR\n4  FCOPY\n5  SPECTRUM\nF UP/DN  SQUELCH\nSHORT PRESS:\n"
+			"#  F\n*  W/N\nWHILE SCANNING:\nUP/DN  GO ON THAT WAY\n0  SKIP\nAFTER F:\nA/B  REVERSE\nHOLD *  KEY LOCK";
+		UI_HelpBegin("MAIN", 0);
+		UI_HelpAdd(MAIN_HELP);
+		(void)UI_HelpEnd();
+		snprintf(path, sizeof path, "%s/help_main.ppm", dir);
+		dump(path);
+		UI_HelpBegin("MAIN", 6);
+		UI_HelpAdd(MAIN_HELP);
+		(void)UI_HelpEnd();
+		snprintf(path, sizeof path, "%s/help_main_down.ppm", dir);
+		dump(path);
+		UI_HelpBegin("MAIN", 15);
+		UI_HelpAdd(MAIN_HELP);
+		(void)UI_HelpEnd();
+		snprintf(path, sizeof path, "%s/help_main_end.ppm", dir);
+		dump(path);
+		UI_HelpBegin("THEME", 0);
+		UI_HelpAdd("UP/DN   CHOOSE A ROLE\nMENU    PICK ITS COLOR\n1       PRESETS\n2       APPLY\n3       DEFAULTS\n"
+		           "4       FONTS: NAME, MENUS\nEXIT    LEAVE");
+		(void)UI_HelpEnd();
+		snprintf(path, sizeof path, "%s/help_app.ppm", dir);
 		dump(path);
 
 		/* channel book, drawn with the menu screen */

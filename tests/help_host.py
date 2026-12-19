@@ -11,8 +11,9 @@ void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c) { 
 void UI_TitleBar(const char *a, const char *b) { (void)a; (void)b; }
 uint8_t UI_PrintString(const char *s, uint8_t x, uint8_t y, uint16_t f, uint16_t b, uint8_t sc)
 {
-	(void)f; (void)b; (void)sc;
-	if (y < 112) printf("%u %u %s\n", (unsigned)((y - 2 - ROW_Y) / ROW_H), (unsigned)x, s);
+	(void)f; (void)sc;
+	/* k: on a badge or band (the key column), n: on the screen's background */
+	if (y < 112) printf("%u %u %c %s\n", (unsigned)((y - 2 - ROW_Y) / ROW_H), (unsigned)x, b != COLOR_BG ? 'k' : 'n', s);
 	return x;
 }
 int main(int argc, char **argv)
@@ -40,8 +41,8 @@ def rows(text):
         if line.startswith('top '):
             top = int(line[4:])
             continue
-        r, x, s = line.split(' ', 2)
-        got.setdefault(top + int(r), {})[int(x)] = s
+        r, x, w, s = line.split(' ', 3)
+        got.setdefault(top + int(r), {})[int(x)] = (w, s)
     return [got[k] for k in sorted(got)]
 
 os.makedirs(OUT, exist_ok=True)
@@ -53,7 +54,12 @@ subprocess.run(['gcc', '-std=c11', '-Wall', '-I' + os.path.join(ROOT, 'src'), '-
 bad = 0
 def check(text, want):
     global bad
-    got = [(r.get(2, ''), r.get(60, '')) for r in rows(text)]
+    # the key or a note at x 2, a heading at 4 (personal build: in a band); what the keys do after the widest key
+    # (personal build: "HOLD" of "HOLD #" is printed on its own, so the key is what is on the badge, joined)
+    def first(r):
+        k = [v for x, (w, v) in sorted(r.items()) if w == 'k']
+        return ' '.join(k) if k else next((v for x, (w, v) in sorted(r.items()) if x <= 4), '')
+    got = [(first(r), next((v for x, (w, v) in sorted(r.items()) if x > 4 and w == 'n'), '')) for r in rows(text)]
     ok = got == want
     bad += not ok
     print('%s %r%s' % ('ok  ' if ok else 'FAIL', text, '' if ok else ' -> %r' % got))
@@ -64,7 +70,7 @@ check('1 7     SCAN STEP', [('1 7', 'SCAN STEP')])
 check('#  F ON/OFF\nHOLD #  KEY LOCK', [('#', 'F ON/OFF'), ('HOLD #', 'KEY LOCK')])
 check('HOLD EXIT  DELETE APP', [('HOLD EXIT', 'DELETE APP')])
 check('BT OFF TILL EXIT', [('BT OFF TILL EXIT', '')])
-check('0  CLEAR, OR LEAVE THE\n   SERVER IN THE LIST', [('0', 'CLEAR, OR'), ('', 'LEAVE THE'), ('', 'SERVER IN'), ('', 'THE LIST')])
+check('0  CLEAR, OR LEAVE THE\n   SERVER IN THE LIST', [('0', 'CLEAR, OR LEAVE'), ('', 'THE'), ('', 'SERVER IN THE LIST')])   # one key letter: 18 a row
 check('NO WIRE NEEDED:\n THE CHIP\'S MODEM', [('NO WIRE NEEDED:', ''), ("THE CHIP'S MODEM", '')])
 check('0-9 A CHANNEL', [('0-9', 'A CHANNEL')])
 check('X2 =  SCAN', [('X2 =', 'SCAN')])
