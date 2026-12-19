@@ -91,6 +91,7 @@ typedef struct {
 	char    clock[6];                    /* the station's local time ("14:05", in the title bar), "" */
 	char    title[11];                   /* personal build: 10 characters shown large in the name's place, from the
 	                                      * left (the radio text scrolling there), "" for the name in ps */
+	uint8_t level_pk;                    /* personal build: the signal's peak hold, 0..100, as the SDR app's meter */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);

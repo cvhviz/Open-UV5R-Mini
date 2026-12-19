@@ -516,13 +516,26 @@ static void tx_on(bool on)
 }
 #endif
 
+/* personal build (2026-12-19): read every 100 ms, as the SDR app's meter: up at once, down a quarter of the way;
+ * the peak hold stays a second, then falls 2 a reading */
+static uint8_t  s_lv_ms, s_pk_hold;
+
 static void level(void)
 {
 	int r = FMRX_Rssi();
 	/* negative and dBm-like on a radio (strong stations -40 and -30 on one NRFB, 2026-12-15): -100 empty, -20 full,
 	 * as the main screen's WFM bar (app.c); a positive reading keeps the old 0-60 scale */
 	int l = r > 0 ? r * 100 / 60 : r < 0 ? (r + 100) * 100 / 80 : 0;   /* 0: no reading */
-	s_f.level = (uint8_t)(l < 0 ? 0 : l > 100 ? 100 : l);
+	uint8_t v = (uint8_t)(l < 0 ? 0 : l > 100 ? 100 : l);
+
+	s_f.level = v >= s_f.level ? v : (uint8_t)(s_f.level - (s_f.level - v + 3u) / 4u);
+	if (s_f.level >= s_f.level_pk) {
+		s_f.level_pk = s_f.level;
+		s_pk_hold = 10u;
+	} else if (s_pk_hold)
+		s_pk_hold--;
+	else
+		s_f.level_pk = s_f.level_pk > s_f.level + 2u ? (uint8_t)(s_f.level_pk - 2u) : s_f.level;
 	s_f.stereo = FMRX_Stereo();
 }
 
@@ -704,6 +717,10 @@ static AppsResult_t tick(bool full)
 		bool redraw = false;
 		gSystemIdle = idle_rds;
 		BCAST_ClockCheck();             /* the timer's real rate (app/bcast.c) */
+		if (!s_seek && (s_lv_ms = (uint8_t)(s_lv_ms + APP_TICK_MS)) >= 100u) {
+			s_lv_ms = 0;
+			level();                     /* the meter, 10 times a second */
+		}
 		if (RDS_Poll() || s_rds_new) {
 			s_rds_new = false;
 			rds_text();
@@ -727,7 +744,7 @@ static AppsResult_t tick(bool full)
 			rt_window();
 		}
 		diag();
-		if (s_ok && !s_seek)
+		if (s_ok && !s_seek && !(s_mode & FMRX_RX))
 			level();
 		draw(false);
 	}

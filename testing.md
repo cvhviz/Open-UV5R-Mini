@@ -1104,6 +1104,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       any station (a steady tone stays green). BARS jump in place, each its own height and color, up at once and down smoothly;
       on FM RADIO no half-drawn frames
 - [ ] FM RADIO shows BARS whatever SCOPE SHOWS is set to for the main screen
+- [ ] FM RADIO 2.7: the signal bar under the frequency moves 10 times a second, rises at once and falls back
+      smoothly, and a white peak segment stays a second before it falls
 - [ ] UPDATE screen (an app or the system from the page): asking on panels with tags, the notes scroll with UP/DOWN,
       MENU INSTALL and EXIT NO fit the bottom line; waiting; receiving with a large percentage and a bar; OK, DELETED
       or FAILED large with the reason under it and EXIT BACK; nothing of one view stays on the next

@@ -551,11 +551,13 @@ static void fm_draw(const UiFm_t *f, bool full)
 		               COLOR_TEXT, tint, 3);
 		UI_PrintString("MHZ", 104, (uint8_t)(FM_TOP_Y + 17u), COLOR_DIM, tint, 1);
 	}
-	if (full || f->level != o->level) {  /* the signal, a thin line under the frequency */   /* the signal, thin, under the frequency */
+	if (full || f->level != o->level || f->level_pk != o->level_pk) {   /* the signal, thin, under the frequency */
 		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
+		unsigned pk = f->level_pk >= 100u ? 30u : f->level_pk * 30u / 100u;   /* personal build: the peak hold, white */
 		for (unsigned i = 0; i < 30u; i++)
 			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(FM_TOP_Y + FM_TOP_H - 3u), 3, 2,
-			                 i >= lit ? fm_mix(tint, COLOR_DIM, 1, 4) : fm_step_color(i, 30u));
+			                 i < lit ? fm_step_color(i, 30u) : pk > lit && i + 1u == pk ? COLOR_TEXT
+			                 : fm_mix(tint, COLOR_DIM, 1, 4));
 	}
 	fm_vis(f, full, tint);
 	if (!full && differ(f->clock, o->clock))
