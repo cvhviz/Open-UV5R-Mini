@@ -44,6 +44,8 @@ typedef struct {
 	uint32_t blocks_ok, blocks_bad;      /* blocks with sync: good (after correction), bad */
 	uint16_t sync_lost;                  /* personal build: times sync was lost (too many bad blocks) */
 	uint32_t dropped;                    /* personal build: samples the interrupt could not keep, the main loop late */
+	uint16_t late_ms;                    /* personal build: the longest wait for a read since the reset, from the
+	                                      * samples waiting (9500 a second); the ring holds RING of them */
 } RdsInfo_t;
 
 /* fs_mpx: the raw FM sample rate (samples a second), for the pilot loop's starting frequency */
