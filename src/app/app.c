@@ -2572,11 +2572,11 @@ static void draw_menu(void)
 		m.value = menu_value(s_menu_sel, b);
 		if (s_menu_rst) {
 			m.value = "RESET?";
-			m.note = "MENU YES   EXIT NO";
+			m.note = "MENU YES|EXIT NO";   /* personal build: key badges (ui/screen_menu.c) */
 			m.warn = true;
 		} else if (s_menu_del) {
 			m.value = "DELETE?";
-			m.note = "MENU YES   EXIT NO";
+			m.note = "MENU YES|EXIT NO";   /* personal build: key badges (ui/screen_menu.c) */
 			m.warn = true;
 		} else if (s_menu_say) {
 			m.value = s_menu_say;
@@ -7773,7 +7773,7 @@ void APP_Tick(void)
 					ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 					UI_TitleBar(s_app->name, "");
 					UI_PrintString("SET AS HOME?", 28, 48, COLOR_TEXT, COLOR_BG, 1);
-					UI_PrintString("MENU YES   EXIT NO", 10, 80, COLOR_DIM, COLOR_BG, 1);
+					UI_KeyLine("MENU YES|EXIT NO", 116);   /* personal build: key badges */
 				}
 			} else
 				app_result(s_app ? s_app->tick(full) : APPS_EXIT);

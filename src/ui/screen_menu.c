@@ -4,6 +4,7 @@
 #include "ui/helper.h"
 #include "ui/theme.h"
 #include "ui/status.h"
+#include "ui/keyline.h"
 
 /* Where the parts of the panel are. ui/screen_menu.h has the layout itself.
  * The screen is not cleared before it is drawn, so between them these parts have to cover every row of the panel.
@@ -71,6 +72,24 @@ uint8_t UI_MenuTopSys(uint8_t sel, bool list) { return top_of(sel, list ? UI_MEN
 
 /* Personal build: a row's name with badges in it. "\x01A \x01022 GMRS 15": the word after each \x01 is a badge (the
  * main screen's side and channel), the rest plain. A name with no \x01 is drawn as it always was. */
+/* Personal build: the value under the list in a display window, as the main screen's big name: darker than the
+ * panels, a rim in the accent's tint, the corners cut. Drawn whole when the value changes. */
+static uint16_t win_fill(void) { return THEME_Mix(COLOR_BG, COLOR_ACCENT, 1u, 16u); }
+
+static void win_frame(uint8_t y, uint8_t h)
+{
+	uint16_t rim = THEME_Mix(COLOR_BG, COLOR_ACCENT, 1u, 3u);
+
+	ST7735S_FillRect(1, y, 126, 1, rim);
+	ST7735S_FillRect(1, (uint8_t)(y + h - 1u), 126, 1, rim);
+	ST7735S_FillRect(0, (uint8_t)(y + 1u), 1, (uint8_t)(h - 2u), rim);
+	ST7735S_FillRect(127, (uint8_t)(y + 1u), 1, (uint8_t)(h - 2u), rim);
+	ST7735S_FillRect(0, y, 1, 1, COLOR_BG);
+	ST7735S_FillRect(127, y, 1, 1, COLOR_BG);
+	ST7735S_FillRect(0, (uint8_t)(y + h - 1u), 1, 1, COLOR_BG);
+	ST7735S_FillRect(127, (uint8_t)(y + h - 1u), 1, 1, COLOR_BG);
+}
+
 /* a word as a badge on a row: on the selected row the background's color with the accent's text, else the accent's
  * tint; the x after it */
 static uint8_t badge(const char *w, unsigned n, uint8_t x, uint8_t y, uint16_t bg, bool sel, uint16_t fg)
@@ -147,7 +166,7 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 		else {
 			if (rule > end)
 				ST7735S_FillRect(0, end, 128, (uint8_t)(rule - end), COLOR_BG);   /* above the rule */
-			ST7735S_FillRect(0, rule, 128, 1, COLOR_DIM);
+			ST7735S_FillRect(0, rule, 128, 1, COLOR_BG);   /* personal build: the display window instead */
 		}
 	}
 	if (corner_again)
@@ -204,22 +223,33 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 		uint8_t by = app ? (uint8_t)(107 - up) : 111, bc = app ? 123 : 126;
 		uint8_t sy = app ? (uint8_t)(110 - up) : up ? 110 : 114;
 
-		ST7735S_FillRect(0, (uint8_t)(rule + 1), 128, (uint8_t)(127 - rule), COLOR_BG);   /* everything below the rule */
+		uint8_t  wy = app ? 99u : 109u;      /* personal build: the display window, to the screen's bottom */
+		uint16_t win = win_fill();
+		bool     keys = false;
+
+		for (const char *q = note; *q; q++)
+			keys = keys || *q == '|';
+		if (wy > rule + 1)
+			ST7735S_FillRect(0, (uint8_t)(rule + 1), 128, (uint8_t)(wy - rule - 1), COLOR_BG);   /* above the window */
+		ST7735S_FillRect(1, (uint8_t)(wy + 1u), 126, (uint8_t)(126u - wy), win);
 		if (big) {
 			uint8_t x = (uint8_t)((128 - 12 * len) / 2);
-			UI_PrintString(value, x, by, fg, COLOR_BG, 2);
+			UI_PrintString(value, x, by, fg, win, 2);
 			if (m->cursor >= 0)
 				ST7735S_FillRect((uint8_t)(x + 12 * m->cursor), bc, 10, 2, COLOR_TEXT);
 		} else {
 			uint8_t x = (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0);
-			UI_PrintString(value, x, sy, fg, COLOR_BG, 1);
+			UI_PrintString(value, x, sy, fg, win, 1);
 			if (m->cursor >= 0)
 				ST7735S_FillRect((uint8_t)(x + 6 * m->cursor), (uint8_t)(sy + 9), 5, 1, COLOR_TEXT);
 		}
-		if (up) {
+		if (up && keys)                      /* "MENU YES|EXIT NO": the keys as badges */
+			UI_KeyLineIn(note, 118, win, 3, 125);
+		else if (up) {
 			len = text_len(note);
-			UI_PrintString(note, (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0), 119, COLOR_DIM, COLOR_BG, 1);
+			UI_PrintString(note, (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0), 119, COLOR_DIM, win, 1);
 		}
+		win_frame(wy, (uint8_t)(128u - wy));
 	}
 
 	s_menu_drawn.ok = true;

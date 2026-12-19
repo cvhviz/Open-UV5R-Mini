@@ -1087,3 +1087,16 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       size and where it is stored; MENU opens the picked app
 - [ ] FM RADIO 2.3: only after a crash at the FM start, "FM CRASHED LAST TIME", the step and the address in place of
       the RDS panel
+
+## Display windows (personal build)
+
+The big name or frequency on the main screen, and the menu's value under the list, are in a display window: darker than
+the panels, with a rim in the accent's tint and rounded corners (src/ui/screen_main.c display_frame, src/ui/screen_menu.c
+win_frame). The menu's RESET? and DELETE? prompts show MENU YES and EXIT NO as key badges in it; SET AS HOME? too.
+
+- [ ] Two sides: each side's name or frequency in its window; switching sides, receiving, typing a frequency and
+      scanning leave no stray pixels at the window's edges
+- [ ] One side (WATCH MODE single): the big name or frequency in its window
+- [ ] A menu page: the value (and a name being typed, with its cursor) in the window
+- [ ] Deleting an app from the APPS menu: DELETE? with the key badges; MENU deletes, EXIT keeps
+- [ ] With another theme (NEON): the windows in its colors

@@ -229,6 +229,25 @@ static void draw_status(const UiMain_t *v, bool full)
  * channel of RGB565, so it follows a theme an app sets (a dark blue on the default black) */
 static uint16_t panel_tint(void) { return mix(COLOR_BG, COLOR_ACCENT, 1, 8); }
 
+/* Personal build: the big name or frequency in a display window, as an LCD set in the panel: darker than the selected
+ * panel's tint, a rim in the accent's tint, its corners cut to the panel. The text is drawn on display_fill(); the
+ * rim is drawn again after it, as the big line's clearing reaches the window's edges. */
+static uint16_t display_fill(void) { return mix(COLOR_BG, COLOR_ACCENT, 1, 16); }
+
+static void display_frame(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t around, bool active)
+{
+	uint16_t rim = mix(around, COLOR_ACCENT, 1, active ? 3 : 5);
+
+	ST7735S_FillRect((uint8_t)(x + 1u), y, (uint8_t)(w - 2u), 1, rim);
+	ST7735S_FillRect((uint8_t)(x + 1u), (uint8_t)(y + h - 1u), (uint8_t)(w - 2u), 1, rim);
+	ST7735S_FillRect(x, (uint8_t)(y + 1u), 1, (uint8_t)(h - 2u), rim);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), (uint8_t)(y + 1u), 1, (uint8_t)(h - 2u), rim);
+	ST7735S_FillRect(x, y, 1, 1, around);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), y, 1, 1, around);
+	ST7735S_FillRect(x, (uint8_t)(y + h - 1u), 1, 1, around);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), (uint8_t)(y + h - 1u), 1, 1, around);
+}
+
 static uint8_t panel_y(uint8_t side) { return (uint8_t)(PANEL_Y0 + side * (PANEL_H + PANEL_GAP)); }
 
 /* A signal in color by strength, cut hard from one color to the next (2026-12-15), on the S-meter's own scale
@@ -856,17 +875,29 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	}
 	if (v->single) {
 		if (full || typing || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
-		    || s->state != o->state)
+		    || s->state != o->state) {
+			uint16_t panel = s_bg;       /* personal build: in its display window (display_frame) */
+
+			s_bg = display_fill();
 			draw_band(s, typing ? v->entry : "", active);
-	} else if (typing) {
+			s_bg = panel;
+			display_frame(0, BAND_Y - 1u, LCD_WIDTH, BAND_H + 2u, panel, active);
+		}
+	} else if (typing || full || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
+	           || s->state != o->state) {
+		uint16_t panel = s_bg;               /* personal build: in its display window, rows 12-29 (display_frame) */
+
+		s_bg = display_fill();
+		if (full)
+			ST7735S_FillRect(3, (uint8_t)(y + 13u), 122, 16, s_bg);
+	if (typing) {
 		if (wipe || (!full && !typed)) {     /* what a 10-character name left either side of the typed digits */
 			ST7735S_FillRect(EDGE_W, (uint8_t)(y + big), 10u - EDGE_W, 16, s_bg);
 			ST7735S_FillRect(118, (uint8_t)(y + big), LCD_WIDTH - 118u, 16, s_bg);
 		}
 		if (full || !typed || differ(v->entry, s_shown.entry))
 			UI_PrintString(v->entry, 10, (uint8_t)(y + big), COLOR_WARN, s_bg, 2);
-	} else if (full || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
-	           || s->state != o->state) {
+	} else {
 		uint8_t bx = 10u;
 		const char *t = s->big[0] ? s->big : side_freq(b, s, s->freq);
 		unsigned len = length(t);
@@ -926,6 +957,10 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			ST7735S_FillRect(124, (uint8_t)(y + big), LCD_WIDTH - 124u, 16, s_bg);
 			UI_PrintString(p, 4, (uint8_t)(y + big), freq_color(s, active), s_bg, 2);
 		}
+	}
+		s_bg = panel;
+		ST7735S_FillRect(126, (uint8_t)(y + 12u), LCD_WIDTH - 126u, 18, panel);   /* the big line's clearing reaches x 127 */
+		display_frame(2, (uint8_t)(y + 12u), 124, 18, panel, active);
 	}
 	if (full || active != was || s->am != o->am || s->narrow != o->narrow || s->wfm != o->wfm || s->high_power != o->high_power
 	    || s->squelch != o->squelch

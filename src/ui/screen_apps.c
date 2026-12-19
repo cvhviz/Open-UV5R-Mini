@@ -450,15 +450,18 @@ static void fm_bottom(const UiFm_t *f)
 }
 
 /* ui/keyline.h: FM RADIO's bottom line, for every screen of the system (personal build) */
-void UI_KeyLine(const char *p, uint8_t y)
+void UI_KeyLine(const char *p, uint8_t y) { UI_KeyLineIn(p, y, COLOR_BG, 1, LCD_WIDTH); }
+
+/* the same between x0 and x1 on another background (a display window, ui/screen_menu.c) */
+void UI_KeyLineIn(const char *p, uint8_t y, uint16_t bg, uint8_t x0, uint8_t x1)
 {
-	uint8_t x = 1;
+	uint8_t x = x0;
 	bool right = *p == '|';              /* "|EXIT BACK": one key, at the right */
 
-	ST7735S_FillRect(0, (uint8_t)(y - 1u), LCD_WIDTH, 11, COLOR_BG);
+	ST7735S_FillRect((uint8_t)(x0 - 1u), (uint8_t)(y - 1u), (uint8_t)(x1 - x0 + 1u), 11, bg);
 	if (right)
 		p++;
-	while (*p && x < LCD_WIDTH) {
+	while (*p && x < x1) {
 		char k[10], w[12];
 		unsigned n = 0, m = 0;
 		if ((*p < 'A' || *p > 'Z') && p[1] >= 'A' && p[1] <= 'Z')
@@ -476,10 +479,20 @@ void UI_KeyLine(const char *p, uint8_t y)
 		w[m] = 0;
 		if (*p == '|')
 			p++;
-		if (!*p && (x > 1u || right))    /* the last of several: at the right, as the screen's other key lines */
-			x = (uint8_t)(LCD_WIDTH - 6u * (n + m) - (m ? 5u : 3u));
-		x = (uint8_t)(fm_pill(x, y, k, COLOR_ACCENT, COLOR_BG) - 1u);
-		UI_PrintString(w, x, (uint8_t)(y + 1u), COLOR_DIM, COLOR_BG, 1);
+		if (!*p && (x > x0 || right))    /* the last of several: at the right, as the screen's other key lines */
+			x = (uint8_t)(x1 - 6u * (n + m) - (m ? 5u : 3u));
+		{
+			uint8_t w0 = (uint8_t)(6u * n + 3u);   /* the key's badge, its corners cut to the background */
+
+			ST7735S_FillRect(x, y, w0, 9, COLOR_ACCENT);
+			ST7735S_FillRect(x, y, 1, 1, bg);
+			ST7735S_FillRect((uint8_t)(x + w0 - 1u), y, 1, 1, bg);
+			ST7735S_FillRect(x, (uint8_t)(y + 8u), 1, 1, bg);
+			ST7735S_FillRect((uint8_t)(x + w0 - 1u), (uint8_t)(y + 8u), 1, 1, bg);
+			UI_PrintString(k, (uint8_t)(x + 2u), (uint8_t)(y + 1u), COLOR_BG, COLOR_ACCENT, 1);
+			x = (uint8_t)(x + w0 + 2u);
+		}
+		UI_PrintString(w, x, (uint8_t)(y + 1u), COLOR_DIM, bg, 1);
 		x = (uint8_t)(x + 6u * m + 3u);
 	}
 }

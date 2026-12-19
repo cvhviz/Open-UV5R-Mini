@@ -13,5 +13,6 @@
 #include <stdint.h>
 
 void UI_KeyLine(const char *s, uint8_t y);
+void UI_KeyLineIn(const char *s, uint8_t y, uint16_t bg, uint8_t x0, uint8_t x1);   /* between x0 and x1, on bg */
 
 #endif
