@@ -1066,3 +1066,5 @@ RADIO's station name is in the NAME font, and its radio text too when the font i
 - [ ] THEME 1.4 and ZONES+ 2.3 in its colors (THEME's own frames change once APPLY is done)
 - [ ] The SCAN tag while scanning, and the bars of a call in the status bar, in the theme's colors
 - [ ] With a NAME font: FM RADIO's station name, on the FM view and the RDS page, in that font
+- [ ] WEATHER 1.2 in FM RADIO's look: 1-7, UP/DN and * move the WX tag, the frequency and the channel tags; the
+      signal bar and dBm move with the station
