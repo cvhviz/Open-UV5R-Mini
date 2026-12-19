@@ -262,11 +262,11 @@ var gSystemIdle 4
 # gap: units and RAM left free, so that what follows keeps its place (an app stays where a radio has it).
 # 0x01E56000 to 0x01E5A000 is the run slot (map.h): nothing goes there.
 module weather    1 1      0     WEATHER    radio  1.2  -
-module heard      2 1      0     HEARD      radio  1.0  -
+module heard      2 1      0     HEARD      radio  1.1  -
 gap 0 192    # was SPECTRUM (id 3): an app of the apps repo now
 gap 0 256    # was METER (id 4): an app of the apps repo now
 gap 0 0    # was CHANNELS (id 5): an app of the apps repo now
-module fmradio   0 4    512   FM         radio  2.2  -    # FM RADIO: part of the system until 1.0.21; in APRS's place (id 6, an app of the apps repo now)
+module fmradio   0 4    512   FM         radio  2.3  -    # FM RADIO: part of the system until 1.0.21; in APRS's place (id 6, an app of the apps repo now)
 gap 0 1152   # the rest of APRS's place
 gap 0 160    # was SUBGHZ (id 7): an app of the apps repo now
 gap 0 320    # was MORSE (id 8): an app of the apps repo now
@@ -280,11 +280,11 @@ gap 0 96    # was BTBEACON (id 14): an app of the apps repo now
 gap 0 384    # was BTSERIAL (id 15): an app of the apps repo now
 gap 0 96    # was BTCHIRP (id 16): an app of the apps repo now
 gap 0 0    # was BTINFO (id 17): an app of the apps repo now
-module sysinfo   18 1      0     SYSINFO    hidden 1.2  -
+module sysinfo   18 1      0     SYSINFO    hidden 1.3  -
 gap 0 0    # was WATERFALL (id 19): an app of the apps repo now
 gap 0 0    # was FREQLIST (id 20): an app of the apps repo now
 gap 0 0    # was MARINE (id 21): an app of the apps repo now
 gap 0 0      # was ANTENNA: free
 gap 0 64    # was TIMER (id 23): an app of the apps repo now
 gap 0 0    # was TEXT (id 28): an app of the apps repo now
-module taskman  40 2      0     TASKS      hidden 1.0  -    # in FINDHUB's place (id 27, an app of the apps repo now); was part of the system until 1.0.19
+module taskman  40 2      0     TASKS      hidden 1.1  -    # in FINDHUB's place (id 27, an app of the apps repo now); was part of the system until 1.0.19

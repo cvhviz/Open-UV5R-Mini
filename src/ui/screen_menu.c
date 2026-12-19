@@ -69,6 +69,47 @@ uint8_t UI_MenuTop(uint8_t sel) { return top_of(sel, UI_MENU_ROWS); }
 
 uint8_t UI_MenuTopSys(uint8_t sel, bool list) { return top_of(sel, list ? UI_MENU_LIST_ROWS : UI_MENU_SET_ROWS); }
 
+/* Personal build: a row's name with badges in it. "\x01A \x01022 GMRS 15": the word after each \x01 is a badge (the
+ * main screen's side and channel), the rest plain. A name with no \x01 is drawn as it always was. */
+/* a word as a badge on a row: on the selected row the background's color with the accent's text, else the accent's
+ * tint; the x after it */
+static uint8_t badge(const char *w, unsigned n, uint8_t x, uint8_t y, uint16_t bg, bool sel, uint16_t fg)
+{
+	uint16_t fill = sel ? COLOR_BG : THEME_Mix(COLOR_BG, COLOR_ACCENT, 1u, 4u);
+	uint8_t  e = (uint8_t)(x + 6u * n + 2u);
+
+	ST7735S_FillRect(x, (uint8_t)(y - 1u), (uint8_t)(6u * n + 3u), 9, fill);
+	ST7735S_FillRect(x, (uint8_t)(y - 1u), 1, 1, bg);           /* the corners cut, as the tags */
+	ST7735S_FillRect(e, (uint8_t)(y - 1u), 1, 1, bg);
+	ST7735S_FillRect(x, (uint8_t)(y + 7u), 1, 1, bg);
+	ST7735S_FillRect(e, (uint8_t)(y + 7u), 1, 1, bg);
+	UI_PrintString(w, (uint8_t)(x + 2u), y, sel ? COLOR_ACCENT : fg, fill, 1);
+	return (uint8_t)(e + 1u);
+}
+
+static void row_name(const char *t, uint8_t x, uint8_t y, uint16_t bg, bool sel)
+{
+
+	while (*t && x < 125u) {
+		char     w[14];
+		unsigned n = 0;
+		bool     mark = *t == MENU_BADGE;
+
+		if (mark)
+			t++;
+		while (*t && *t != MENU_BADGE && (!mark || *t != ' ') && n < sizeof w - 1u)
+			w[n++] = *t++;
+		w[n] = 0;
+		if (!mark) {
+			x = UI_PrintString(w, x, y, COLOR_TEXT, bg, 1);
+			continue;
+		}
+		x = badge(w, n, x, y, bg, sel, COLOR_INFO);
+		if (*t == ' ')
+			t++, x = (uint8_t)(x + 3u);
+	}
+}
+
 static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 {
 	uint8_t rows = LAYOUT[layout].rows, rule = LAYOUT[layout].rule;
@@ -134,11 +175,10 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 			ST7735S_FillRect(0, (uint8_t)(y - 2), 128, MENU_ROW_H, bg);
 			if (m->top + r >= m->count)
 				continue;                  /* past the last item: only its background, so the rows of a longer page before it are cleared */
-			if (m->num[r])
-				UI_PrintString(UI_FormatDec(n, m->num[r], 2), 3, y,
-				               sel ? COLOR_TEXT : m->hidden[r] ? COLOR_WARN : COLOR_DIM, bg, 1);
+			if (m->num[r])                 /* personal build: the item's number as a badge, a hidden one's in WARN */
+				(void)badge(UI_FormatDec(n, m->num[r], 2), 2, 2, y, bg, sel, m->hidden[r] ? COLOR_WARN : COLOR_INFO);
 			if (layout == L_APP)
-				UI_PrintString(m->name[r] ? m->name[r] : "", nx, y, COLOR_TEXT, bg, 1);   /* no number: from the left */
+				row_name(m->name[r] ? m->name[r] : "", nx, y, bg, sel);   /* no number: from the left */
 			else {                         /* the name, cut short of the text at the right */
 				char name[20];
 				unsigned room = (unsigned)((rlen ? 125 - 6 * rlen - 6 : 128) - nx) / 6, i = 0;
@@ -146,7 +186,7 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 				for (; i < room && i < sizeof name - 1 && t[i]; i++)
 					name[i] = t[i];
 				name[i] = 0;
-				UI_PrintString(name, nx, y, COLOR_TEXT, bg, 1);
+				row_name(name, nx, y, bg, sel);
 			}
 			if (rlen)
 				UI_PrintString(right, (uint8_t)(125 - 6 * rlen), y, sel ? COLOR_TEXT : COLOR_DIM, bg, 1);

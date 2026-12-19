@@ -73,6 +73,7 @@
 #include "driver/extflash.h"
 #include "store/name.h"
 #include "ui/userfont.h"
+#include "ui/keyline.h"
 #include "driver/gpio.h"
 #include "driver/io.h"
 #include "driver/irq.h"
@@ -3885,7 +3886,7 @@ static void draw_about(void)
 	y = about_key(y, "*", "RESCUE MODE", COLOR_DIM);   /* every build since 1.0.0 (Sean) */
 	if (MODULES_Find(MOD_SYSINFO))
 		(void)about_key(y, "1", "SYSTEM INFO", COLOR_DIM);
-	UI_PrintString("OTHER KEYS: BACK", 16, 118, COLOR_FAINT, COLOR_BG, 1);
+	UI_KeyLine("|EXIT BACK", 116);       /* the other keys go back too (personal build: the key line of every screen) */
 }
 
 /* Restart into the boot ROM's USB download mode (the rescue mode), without the USB key. In every build, not only

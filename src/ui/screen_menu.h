@@ -27,6 +27,8 @@
 #include <stdint.h>
 
 #define UI_MENU_ROWS 7
+/* Personal build: in a row's name, the word after MENU_BADGE is drawn as a badge (HEARD: "\x01A \x01003 PMR3") */
+#define MENU_BADGE '\x01'
 
 typedef struct {
 	const char *title;                 /* "MENU", or the section's name */

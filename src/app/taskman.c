@@ -19,6 +19,8 @@
 #include "ui/helper.h"
 #include "ui/status.h"
 #include "ui/theme.h"
+#include "ui/screen_apps.h"
+#include "ui/screen_menu.h"
 
 static uint8_t  s_page, s_sel;
 static uint16_t s_ms;
@@ -36,30 +38,48 @@ static char *kb(char *o, uint32_t n)     /* "51K", "0.9K" */
 	return put(o, "K");
 }
 
-/* a name, "used/of", a bar */
+/* Personal build: FM RADIO's look. MEMORY and STORAGE are panels in the accent's faint tint, each a name, "used/of" and
+ * a bar; RUNNING is the info page (UI_InfoDraw) and APPS the menu's list (UI_MenuDraw), so their look is the system's;
+ * the keys are badges on the bottom line. A module cannot call the system's own helpers, so these few are TASKS'. */
+static __attribute__((noinline)) uint16_t tint(void) { return THEME_Mix(COLOR_BG, COLOR_ACCENT, 1u, 6u); }
+
+static void box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill, uint16_t around)
+{
+	ST7735S_FillRect(x, y, w, h, fill);
+	ST7735S_FillRect(x, y, 1, 1, around);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), y, 1, 1, around);
+	ST7735S_FillRect(x, (uint8_t)(y + h - 1u), 1, 1, around);
+	ST7735S_FillRect((uint8_t)(x + w - 1u), (uint8_t)(y + h - 1u), 1, 1, around);
+}
+
+/* a key in an accent badge and its word after it; the x after them */
+static uint8_t key_badge(uint8_t x, const char *k, unsigned n, const char *w)
+{
+	box(x, 116, (uint8_t)(6u * n + 3u), 9, COLOR_ACCENT, COLOR_BG);
+	UI_PrintString(k, (uint8_t)(x + 2u), 117, COLOR_BG, COLOR_ACCENT, 1);
+	return UI_PrintString(w, (uint8_t)(x + 6u * n + 4u), 117, COLOR_DIM, COLOR_BG, 1);
+}
+
+/* a name, "used/of", a bar: on a panel of its own */
 static void bar(int row, const char *name, uint32_t used, uint32_t of)
 {
-	char b[22], v[16], *o;
-	uint8_t y = (uint8_t)(16 + 20 * row), w = of ? (uint8_t)(used >= of ? 124u : used * 124u / of) : 0;
-	unsigned n, k;
+	char     v[16], *o;
+	uint8_t  y = (uint8_t)(16 + 20 * row), w = of ? (uint8_t)(used >= of ? 120u : used * 120u / of) : 0;
+	uint16_t t = tint();
+	unsigned n;
 
+	box(0, (uint8_t)(y - 2u), LCD_WIDTH, 18, t, COLOR_BG);
 	o = kb(v, used);
 	*o++ = '/';
 	kb(o, of);
 	for (n = 0; v[n]; n++)
 		;
-	for (k = 0; k < 21u; k++)
-		b[k] = ' ';
-	b[21] = 0;
-	for (k = 0; name[k] && k < 12u; k++)
-		b[k] = name[k];
-	for (k = 0; k < n; k++)
-		b[21u - n + k] = v[k];
-	UI_PrintString(b, 2, y, COLOR_TEXT, COLOR_BG, 1);
+	UI_PrintString(name, 4, y, COLOR_TEXT, t, 1);
+	UI_PrintString(v, (uint8_t)(124u - 6u * n), y, COLOR_DIM, t, 1);
 	if (w)
-		ST7735S_FillRect(2, (uint8_t)(y + 10), w, 5, used * 10u >= of * 9u ? COLOR_WARN : COLOR_ACCENT);
-	if (w < 124u)
-		ST7735S_FillRect((uint8_t)(2 + w), (uint8_t)(y + 10), (uint8_t)(124 - w), 5, COLOR_FAINT);
+		ST7735S_FillRect(4, (uint8_t)(y + 10), w, 4, used * 10u >= of * 9u ? COLOR_WARN : COLOR_ACCENT);
+	if (w < 120u)
+		ST7735S_FillRect((uint8_t)(4 + w), (uint8_t)(y + 10), (uint8_t)(120 - w), 4, THEME_Mix(t, COLOR_DIM, 1u, 4u));
 }
 
 static uint32_t mods_ram(void)
@@ -93,33 +113,30 @@ static int mods_count(void)
 	return n;
 }
 
-static void line(int row, const char *s, uint16_t color)
+static void running(bool full)            /* the info page's rows (UI_InfoDraw): labels of 8 letters at most */
 {
-	UI_PrintPadded(s, 2, (uint8_t)(16 + 11 * row), color, COLOR_BG, 21);
-}
-
-static void running(void)
-{
-	char b[24], *o;
-	int r = 0;
-
+	static const UiInfo_t ZERO;
+	char     cpu[8], tick[10];
 	uint32_t v[TASKS_MEM_N];
+	UiInfo_t p = ZERO;
+	int      r = 0;
 
 	TASKS_Mem(v);
-	o = APPS_PutInt(put(b, "CPU       "), (int)v[5]);
-	put(o, "%");
-	line(r++, b, COLOR_TEXT);
-	o = put(b, "TICK      ");
-	o = APPS_PutInt(o, gAppTickMs);
-	put(o, " MS");
-	line(r++, b, COLOR_TEXT);
-	line(r++, RADIO_State() == RADIO_TX ? "RADIO     TRANSMIT" : RADIO_State() == RADIO_RX_OPEN ? "RADIO     RECEIVING" : "RADIO     LISTENING", COLOR_TEXT);
-	line(r++, v[6] & 1u ? "DUAL WATCH ON" : "DUAL WATCH OFF", v[6] & 1u ? COLOR_INFO : COLOR_DIM);
-	line(r++, SCAN_Active() ? "SCAN      ON" : "SCAN      OFF", SCAN_Active() ? COLOR_INFO : COLOR_DIM);
-	if (v[6] & 8u)
-		line(r++, v[6] & 4u ? "FM RADIO  ON" : "FM RADIO  OFF", v[6] & 4u ? COLOR_INFO : COLOR_DIM);
-	line(r++, BT_IsConnected() ? "BLUETOOTH CONNECTED" : BT_IsAvailable() ? "BLUETOOTH READY" : "BLUETOOTH OFF", BT_IsConnected() ? COLOR_INFO : COLOR_DIM);
-	line(r++, v[6] & 2u ? "VOX       ON" : "VOX       OFF", v[6] & 2u ? COLOR_INFO : COLOR_DIM);
+	put(APPS_PutInt(cpu, (int)v[5]), "%");
+	put(APPS_PutInt(tick, gAppTickMs), " MS");
+	p.title = "RUNNING";
+	p.hint = "UP/DN PAGE|EXIT BACK";
+	p.label[r] = "CPU";        p.value[r++] = cpu;
+	p.label[r] = "TICK";       p.value[r++] = tick;
+	p.label[r] = "RADIO";      p.value[r++] = RADIO_State() == RADIO_TX ? "TRANSMIT" : RADIO_State() == RADIO_RX_OPEN ? "RECEIVING" : "LISTENING";
+	p.label[r] = "WATCH";      p.value[r++] = v[6] & 1u ? "ON" : "OFF";
+	p.label[r] = "SCAN";       p.value[r++] = SCAN_Active() ? "ON" : "OFF";
+	if (v[6] & 8u) {
+		p.label[r] = "FM RADIO"; p.value[r++] = v[6] & 4u ? "ON" : "OFF";
+	}
+	p.label[r] = "BT";         p.value[r++] = BT_IsConnected() ? "CONNECTED" : BT_IsAvailable() ? "READY" : "OFF";
+	p.label[r] = "VOX";        p.value[r] = v[6] & 2u ? "ON" : "OFF";
+	UI_InfoDraw(&p, full);
 }
 
 static char *ver(char *o, const ModRow_t *h)   /* "1.0"; nothing for an app from before there were versions */
@@ -132,38 +149,59 @@ static char *ver(char *o, const ModRow_t *h)   /* "1.0"; nothing for an app from
 	return o;
 }
 
-static void apps(void)
+static void apps(bool full)               /* the menu's list (UI_MenuDraw): the version at the right, the size large */
 {
+	static const UiMenu_t ZERO;
+	char     names[UI_MENU_ROWS][14], vers[UI_MENU_ROWS][8], size[10], *o;
+	UiMenu_t m = ZERO;
 	ModRow_t h;
-	int top = s_sel > 7 ? s_sel - 7 : 0;
+	int      n = mods_count();
 
-	for (int r = 0; r < 8; r++) {
-		char b[24], *o;
-		if (!MODULES_Row(top + r, &h)) {
-			line(r, r == 0 ? "NO APPS" : "", COLOR_DIM);
-			continue;
-		}
-		o = put(b, h.name);
-		while (o < b + 13)
-			*o++ = ' ';
-		o = ver(o, &h);
-		*o++ = ' ';
-		while (o < b + 16)
-			*o++ = ' ';
-		*o++ = h.shelf ? '+' : ' ';      /* in the external flash */
-		kb(o, h.size);
-		line(r, b, top + r == s_sel ? COLOR_WARN : COLOR_TEXT);
+	m.title = "APPS";
+	m.cursor = -1;
+	if (!n) {
+		m.count = 1;
+		m.name[0] = "NO APPS";
+		UI_MenuDraw(&m, full);
+		return;
 	}
+	m.count = (uint8_t)n;
+	m.sel = s_sel;
+	m.top = (uint8_t)(s_sel < UI_MENU_ROWS ? 0 : s_sel - UI_MENU_ROWS + 1);   /* UI_MenuTop is not in the app interface */
+	o = APPS_PutInt(m.corner, s_sel + 1);
+	*o++ = '/';
+	(void)APPS_PutInt(o, n);
+	for (int r = 0; r < UI_MENU_ROWS && MODULES_Row(m.top + r, &h); r++) {
+		put(names[r], h.name);
+		names[r][12] = 0;
+		*ver(vers[r], &h) = 0;
+		m.name[r] = names[r];
+		m.right[r] = vers[r];
+	}
+	(void)MODULES_Row(s_sel, &h);
+	kb(size, h.size);
+	m.value = size;
+	m.note = h.shelf ? "IN THE EXTERNAL FLASH" : "IN THE RADIO'S FLASH";
+	UI_MenuDraw(&m, full);
 }
 
 static void draw(bool full)
 {
 	static const char *const TITLE[] = { "MEMORY", "STORAGE", "RUNNING", "APPS" };
 
+	if (s_page == 2) {
+		running(full);
+		return;
+	}
+	if (s_page == 3) {
+		apps(full);
+		return;
+	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		UI_TitleBar(TITLE[s_page], "");
-		UI_PrintString(s_page == 3 ? "= PAGE   MENU OPEN" : "= PAGE   EXIT BACK", 2, 118, COLOR_DIM, COLOR_BG, 1);
+		(void)key_badge(1, "UP/DN", 5, "PAGE");
+		(void)key_badge(LCD_WIDTH - 54u, "EXIT", 4, "BACK");
 	}
 	if (s_page == 0) {
 		uint32_t v[TASKS_MEM_N];
@@ -181,13 +219,10 @@ static void draw(bool full)
 		bar(3, "FREE", MAP_MODULES_END - MAP_MODULES - mods_flash() + MAP_SYSTEM_END - (sys->magic == SYS_MAGIC ? sys->end : MAP_SYSTEM),
 		    MAP_MODULES_END - MAP_SYSTEM);
 		if (gAppsFlashOk)
-			bar(4, "EXTERNAL APPS", (SHELF_SECTORS - SHELF_Free()) * MAP_SECTOR, SHELF_SECTORS * MAP_SECTOR);
+			bar(4, "EXTERNAL", (SHELF_SECTORS - SHELF_Free()) * MAP_SECTOR, SHELF_SECTORS * MAP_SECTOR);
 		else
 			UI_PrintPadded("EXT FLASH MISSING", 2, 98, COLOR_WARN, COLOR_BG, 21);
-	} else if (s_page == 2)
-		running();
-	else
-		apps();
+	}
 }
 
 static void enter(void)

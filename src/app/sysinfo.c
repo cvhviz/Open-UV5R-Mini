@@ -102,7 +102,7 @@ static void enter(void)
 	s_p.label[7] = "BUILD";    s_p.value[7] = VERSION_Build();
 	/* the radio kind is on the ABOUT screen this opens from; here how this run started (driver/crash.h) */
 	s_p.label[8] = "START";    s_p.value[8] = CRASH_Safe() ? "SAFE START" : CRASH_Restarted() ? "AFTER RESTART" : "NORMAL";
-	s_p.hint = "EXIT: BACK";
+	s_p.hint = "|EXIT BACK";                 /* personal build: a key badge at the right (UI_InfoDraw) */
 	s_ms = 0;
 	fill();
 }
