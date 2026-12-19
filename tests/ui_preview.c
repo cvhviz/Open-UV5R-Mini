@@ -925,7 +925,7 @@ int main(int argc, char **argv)
 		m.list = false;                             /* asked whether to delete it: the value comes back */
 		m.top = UI_MenuTopSys(m.sel, false);
 		m.value = "DELETE?";
-		m.note = "MENU YES   EXIT NO";
+		m.note = "MENU YES|EXIT NO";
 		m.warn = true;
 		UI_MenuDrawSys(&m, false);
 		snprintf(path, sizeof path, "%s/menu_delete.ppm", dir);
