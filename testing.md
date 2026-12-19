@@ -1014,3 +1014,15 @@ MENU, RADIO, APP CALLS: ALL (as before: a call on a channel takes the receiver f
 - [ ] NOT FM: FM RADIO keeps playing while channel A receives; SPECTRUM or SDR still give way to the call
 - [ ] OFF: no app gives way; ALL: as before
 - [ ] The choice is kept over power-off
+
+## FM RADIO look, views and RDS (personal build)
+
+Panels and tags as on the main screen. A/B goes round LEVEL (the signal in segments), BARS and WAVE (the sound), and the
+RDS page in panels. The station name changes only as a whole word, so a station that sends the song a word at a time
+in the name shows one word after another. PC: `python tests/ui_preview.py` (`build/ui/app_fm*.png`, `app_rds.png`),
+`python tests/rds_host.py --dynamic-ps`.
+
+- [ ] A/B goes LEVEL, BARS, WAVE, RDS page, and back to LEVEL; BARS and WAVE move with the sound
+- [ ] A station that scrolls the song in its name shows whole words, never two mixed
+- [ ] A station with radio text shows it under the name, and on the RDS page
+- [ ] The bottom line: = SEEK, A/B VIEW, * and F+UP for the volume
