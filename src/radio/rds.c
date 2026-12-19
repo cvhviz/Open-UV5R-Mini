@@ -23,12 +23,15 @@ static const int16_t SIN8_QUARTER[WAVE_QUARTER + 1] = {
  * end lets cosine use the same table at a fixed offset, with no index wrap in the interrupt. */
 static int16_t s_sin8[WAVE_PERIOD + WAVE_QUARTER];
 
-#define RING       512u                  /* 8 values a bit: 54 ms; the main loop reads every 10 ms */
+/* 8 values a bit. The main loop reads every 10 ms, but on a radio it fell 54 ms behind at times and samples were
+ * dropped (personal build, 2026-12-19: D on the RDS page); 1024 is 108 ms, 2.5 KB more RAM. */
+#define RING       1024u
 
 static volatile uint32_t s_wr, s_rd;
 static volatile uint32_t s_drop;        /* samples not kept: the ring was full (personal build) */
+static uint32_t s_back_max;             /* the most samples waiting at a read since the reset (personal build) */
 /* The sums leave the interrupt scaled down by 12 bits, so each I/Q sample needs two signed 20-bit values.
- * Keep the two low halves in one word and their two high nibbles in one byte. The ring keeps all 512 samples. */
+ * Keep the two low halves in one word and their two high nibbles in one byte. */
 #if APP_FMTX_ENABLE
 /* FM transmit adds 1 KB of vendor buffers to .bss. Keep the word array in RAM2 as before. */
 static uint32_t s_iq_lo[RING] __attribute__((section(".ram2.rds")));
@@ -535,6 +538,7 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_fe_reset = true;
 	s_rd = s_wr;
 	s_drop = 0;
+	s_back_max = 0;
 	for (int i = 0; i < 26; i++)
 		s_syn1[i] = syndrome(1u << i);
 	for (unsigned a = 0; a < 8u; a++)
@@ -578,6 +582,11 @@ bool RDS_Poll(void)
 {
 	uint32_t w = s_wr;
 
+	if (w - s_rd > s_back_max) {          /* how late this read is: 9500 samples a second (8 a bit) */
+		s_back_max = w - s_rd > RING ? RING : w - s_rd;
+		s_info.late_ms = (uint16_t)(s_back_max * 1000u / 9500u);
+		s_changed = true;
+	}
 	if (w - s_rd > RING)
 		s_rd = w - RING;
 	while (s_rd != w) {

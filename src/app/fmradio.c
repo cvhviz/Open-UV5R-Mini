@@ -282,9 +282,10 @@ static void rds_page(bool full)
 			*p++ = ' ';
 		p = put_mhz(p, 875u + r->af[i]);
 	}
-	/* personal build: "E12 S3 D0": bad blocks, times sync was lost, samples dropped (the main loop late); 9 = 9 or more */
-	p = put_str(s_r.line[9], "E");
-	p = APPS_PutInt(p, (int)(r->blocks_bad > 999u ? 999u : r->blocks_bad));
+	/* personal build: "G12 S3 D0": the longest wait for a read in ms (the main loop late; 108 is the ring full), times
+	 * sync was lost, samples dropped; 9 = 9 or more */
+	p = put_str(s_r.line[9], "G");
+	p = APPS_PutInt(p, (int)(r->late_ms > 999u ? 999u : r->late_ms));
 	p = put_str(p, " S");
 	p = APPS_PutInt(p, (int)(r->sync_lost > 9u ? 9u : r->sync_lost));
 	p = put_str(p, " D");
