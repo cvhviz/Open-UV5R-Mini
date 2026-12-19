@@ -6,6 +6,7 @@
 #include "ui/helper.h"
 #include "ui/theme.h"
 #include "ui/userfont.h"
+#include "ui/keyline.h"
 #include "ui/status.h"
 
 static unsigned text_len(const char *s)
@@ -151,22 +152,42 @@ void UI_MeterDraw(const UiMeter_t *m, bool full)
 }
 
 /* ------------------------------------------------------------------------------------------- info page */
+static uint16_t fm_mix(uint16_t b, uint16_t a, int num, int den);
+static void fm_box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill);
+
 void UI_InfoDraw(const UiInfo_t *p, bool full)
 {
+	/* personal build: the rows on a panel in the accent's faint tint, as the RDS page's (labels DIM, values TEXT) */
+	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+	int      last = -1;
+
+	for (int r = 0; r < UI_INFO_ROWS; r++)
+		if (p->label[r])
+			last = r;
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		title_bar(p->title, 0);
+		if (last >= 0)
+			fm_box(0, 13, LCD_WIDTH, (uint8_t)(12 + 11 * last), tint);
 	}
 	for (int r = 0; r < UI_INFO_ROWS; r++) {
 		uint8_t y = (uint8_t)(15 + 11 * r);
 		if (!p->label[r])
 			continue;
 		if (full)
-			UI_PrintString(p->label[r], 2, y, COLOR_DIM, COLOR_BG, 1);
-		UI_PrintPadded(p->value[r] ? p->value[r] : "", 56, y, COLOR_TEXT, COLOR_BG, 12);
+			UI_PrintString(p->label[r], 3, y, COLOR_DIM, tint, 1);
+		UI_PrintPadded(p->value[r] ? p->value[r] : "", 56, y, COLOR_TEXT, tint, 12);
 	}
-	if (full && p->hint)
-		UI_PrintString(p->hint, 2, 118, COLOR_DIM, COLOR_BG, 1);
+	if (full && p->hint) {
+		bool keys = false;                /* personal build: "KEY WORD|KEY WORD" as FM RADIO's key badges */
+
+		for (const char *q = p->hint; *q; q++)
+			keys = keys || *q == '|';
+		if (keys)
+			UI_KeyLine(p->hint, 116);
+		else
+			UI_PrintString(p->hint, 2, 118, COLOR_DIM, COLOR_BG, 1);
+	}
 }
 
 /* ------------------------------------------------------------------------------------------- games */
@@ -417,7 +438,6 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 static void fm_bottom(const UiFm_t *f)
 {
 	const char *p = f->bottom;
-	uint8_t x = 1;
 	bool keys = false;
 
 	for (const char *q = p; *q; q++)
@@ -426,15 +446,28 @@ static void fm_bottom(const UiFm_t *f)
 		UI_PrintPadded(p, 1, 117, f->bottom_warn ? COLOR_WARN : COLOR_DIM, COLOR_BG, 21);
 		return;
 	}
-	ST7735S_FillRect(0, 116, LCD_WIDTH, 11, COLOR_BG);
+	UI_KeyLine(p, 116);
+}
+
+/* ui/keyline.h: FM RADIO's bottom line, for every screen of the system (personal build) */
+void UI_KeyLine(const char *p, uint8_t y)
+{
+	uint8_t x = 1;
+	bool right = *p == '|';              /* "|EXIT BACK": one key, at the right */
+
+	ST7735S_FillRect(0, (uint8_t)(y - 1u), LCD_WIDTH, 11, COLOR_BG);
+	if (right)
+		p++;
 	while (*p && x < LCD_WIDTH) {
-		char k[6], w[10];
+		char k[10], w[12];
 		unsigned n = 0, m = 0;
 		if ((*p < 'A' || *p > 'Z') && p[1] >= 'A' && p[1] <= 'Z')
 			k[n++] = *p++;               /* a key of one sign, its word straight after it: "=SEEK" */
 		else
-			while (*p && *p != ' ' && *p != '|' && n < sizeof k - 1u)
-				k[n++] = *p++;
+			while (*p && *p != ' ' && *p != '|' && n < sizeof k - 1u) {
+				k[n++] = *p == '_' ? ' ' : *p;
+				p++;
+			}
 		k[n] = 0;
 		while (*p == ' ')
 			p++;
@@ -443,10 +476,10 @@ static void fm_bottom(const UiFm_t *f)
 		w[m] = 0;
 		if (*p == '|')
 			p++;
-		if (!*p && x > 1u)               /* the last of several: at the right, as the screen's other key lines */
-			x = (uint8_t)(LCD_WIDTH - 6u * (n + m) - 5u);
-		x = (uint8_t)(fm_pill(x, 116, k, COLOR_ACCENT, COLOR_BG) - 1u);
-		UI_PrintString(w, x, 117, COLOR_DIM, COLOR_BG, 1);
+		if (!*p && (x > 1u || right))    /* the last of several: at the right, as the screen's other key lines */
+			x = (uint8_t)(LCD_WIDTH - 6u * (n + m) - (m ? 5u : 3u));
+		x = (uint8_t)(fm_pill(x, y, k, COLOR_ACCENT, COLOR_BG) - 1u);
+		UI_PrintString(w, x, (uint8_t)(y + 1u), COLOR_DIM, COLOR_BG, 1);
 		x = (uint8_t)(x + 6u * m + 3u);
 	}
 }

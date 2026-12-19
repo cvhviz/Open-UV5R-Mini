@@ -10,6 +10,7 @@
 #include "ui/screen_menu.h"
 #include "ui/screen_apps.h"
 #include "ui/screen_help.h"
+#include "store/channels.h"
 #include "ui/theme.h"
 #include "ui/status.h"
 #include "ui/helper.h"
@@ -119,6 +120,14 @@ bool APP_Heard(int i, Reception_t *h)
 	return true;
 }
 void APP_HeardClear(void) { n_heard = 0; }
+/* HEARD 1.1 names a channel: channel 22 has a name, 999 none */
+bool CHANNEL_Load(uint16_t n, Channel_t *ch)
+{
+	memset(ch, 0, sizeof *ch);
+	if (n == 21)
+		strcpy(ch->name, "GMRS 15");
+	return n < 999;
+}
 
 static void dump(const char *path)
 {
@@ -1058,12 +1067,12 @@ int main(int argc, char **argv)
 		p.label[6] = "VERSION";  p.value[6] = "1.0.18";
 		p.label[7] = "BUILD";    p.value[7] = "81689c1";
 		p.label[8] = "START";    p.value[8] = "NORMAL";
-		p.hint = "ANY KEY: BACK";
+		p.hint = "|EXIT BACK";              /* SYSINFO's (personal build: a key badge, UI_InfoDraw) */
 		UI_InfoDraw(&p, true);
 		snprintf(path, sizeof path, "%s/app_sysinfo.ppm", dir);
 		dump(path);
 
-		/* FM radio, with its diagnostic lines as they should read when it runs */
+		/* FM radio as a release build shows it: no diagnostics (those are for a debug build, or after a crash) */
 		static UiFm_t fm;
 		memset(&fm, 0, sizeof fm);
 		s_pv_bars = false;               /* SCOPE SHOWS WAVE */
@@ -1071,9 +1080,6 @@ int main(int argc, char **argv)
 		fm.stereo = true;
 		fm.level = 72;
 		fm.vol = 10;
-		strcpy(fm.diag[0], "S9 CK0200/01C2 H10272");
-		strcpy(fm.diag[1], "IRQ/S 1172 PK 9311");
-		strcpy(fm.diag[2], "OUT/S 48000 DR 0 A0");
 		strcpy(fm.bottom, "=SEEK|A/B RDS");
 		gUiStatus.fkey = UI_F_KEY;
 		UI_FmDraw(&fm, true);

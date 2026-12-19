@@ -13,6 +13,7 @@
 #include "driver/flash.h"
 #include "driver/irq.h"
 #include "driver/st7735s.h"
+#include "ui/keyline.h"
 #include "driver/system.h"
 #include "module/loader.h"
 #include "module/shelf.h"
@@ -995,7 +996,7 @@ static void draw(bool full)
 	}
 	if (s_state == GO) {
 		UI_PrintPadded("WAITING FOR THE PC", 2, 24, COLOR_TEXT, COLOR_BG, 21);
-		UI_PrintPadded("EXIT   CANCEL", 2, 118, COLOR_DIM, COLOR_BG, 21);
+		UI_KeyLine("|EXIT CANCEL", 116);
 		return;
 	}
 	UI_PrintPadded(!del ? "UPDATE AVAILABLE" : s_want_mods > 1u ? "DELETE THESE APPS?" : "DELETE THIS APP?", 2, 15, COLOR_WARN, COLOR_BG, 21);
@@ -1012,10 +1013,9 @@ static void draw(bool full)
 	UI_PrintPadded(b, 2, 36, COLOR_INFO, COLOR_BG, 21);
 	for (unsigned r = 0; r < NOTE_SHOWN; r++)
 		UI_PrintPadded(s_note_top + r < s_notes ? s_note[s_note_top + r] : "", 2, (uint8_t)(49u + 10u * r), COLOR_TEXT, COLOR_BG, 21);
-	UI_PrintPadded(del ? "MENU DELETE" : "MENU INSTALL", 2, 107, COLOR_TEXT, COLOR_BG, 14);
-	UI_PrintPadded(del ? "EXIT KEEP" : "EXIT LATER", 2, 117, COLOR_TEXT, COLOR_BG, 14);
-	UI_PrintPadded(s_note_top ? "UP" : "", 98, 107, COLOR_DIM, COLOR_BG, 5);
-	UI_PrintPadded(s_notes > s_note_top + NOTE_SHOWN ? "DOWN" : "", 98, 117, COLOR_DIM, COLOR_BG, 5);
+	/* personal build: the keys as badges (ui/keyline.h); UP/DN when the notes go on above or below */
+	UI_KeyLine(s_note_top || s_notes > s_note_top + NOTE_SHOWN ? "UP/DN MORE" : "", 104);
+	UI_KeyLine(del ? "MENU DELETE|EXIT KEEP" : "MENU INSTALL|EXIT LATER", 116);
 }
 
 static void enter(void)

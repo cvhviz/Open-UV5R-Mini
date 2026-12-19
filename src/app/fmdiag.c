@@ -101,6 +101,14 @@ void FMDIAG_Last(char diag[3][22])
 	}
 	if (!(FM_BRINGUP && DEBUG_ON) && !gFmCrumb.exc)      /* normal use: shown only after a crash */
 		return;
+	if (!(FM_BRINGUP && DEBUG_ON)) {                     /* personal build: in words; the address for a bug report */
+		copy(diag[0], "FM CRASHED LAST TIME", 22);
+		copy(diag[1], "AT START STEP ", 22);
+		*put_int(diag[1] + 14, (int)gFmCrumb.step) = 0;
+		copy(diag[2], "ADDRESS ", 22);
+		put_hex(diag[2] + 8, gFmCrumb.exc_pc, 8);
+		return;
+	}
 	p = diag[0];
 	copy(p, gFmCrumb.step ? "LAST " : "LAST OK ", 9);
 	while (*p)

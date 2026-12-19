@@ -1068,3 +1068,22 @@ RADIO's station name is in the NAME font, and its radio text too when the font i
 - [ ] With a NAME font: FM RADIO's station name, on the FM view and the RDS page, in that font
 - [ ] WEATHER 1.2 in FM RADIO's look: 1-7, UP/DN and * move the WX tag, the frequency and the channel tags; the
       signal bar and dBm move with the station
+
+## Key badges and panels on every screen (personal build)
+
+The keys on a screen's bottom line are FM RADIO's badges (src/ui/keyline.h): the key help, ABOUT, the install and
+delete screens, SYSTEM INFO and TASKS. Menu item numbers are badges, and HEARD shows the side and the channel number as
+badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has its rows on a panel.
+
+- [ ] The key help: UP/DN MORE at the left when it scrolls, EXIT BACK at the right
+- [ ] ABOUT: EXIT BACK at the right; any other key still goes back
+- [ ] An app installed or deleted from the page: MENU INSTALL (or DELETE) and EXIT LATER (or KEEP) as badges, UP/DN
+      MORE above them when the notes scroll
+- [ ] The menu: each item's number in a badge (a hidden item's in yellow)
+- [ ] HEARD 1.1: the side and the channel number (VFO for a frequency) as badges, the name or frequency after them;
+      the frequency large under the list with how long and how long ago; the pick stays on its row when a new one comes
+- [ ] SYSTEM INFO 1.3: the rows on a panel, EXIT BACK as a badge
+- [ ] TASKS 1.1: MEMORY and STORAGE in panels with bars; RUNNING as the info page; APPS as the menu's list with the
+      size and where it is stored; MENU opens the picked app
+- [ ] FM RADIO 2.3: only after a crash at the FM start, "FM CRASHED LAST TIME", the step and the address in place of
+      the RDS panel

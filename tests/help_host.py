@@ -9,6 +9,7 @@ C = r'''
 #include "ui/screen_help.c"
 void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 void UI_TitleBar(const char *a, const char *b) { (void)a; (void)b; }
+void UI_KeyLine(const char *s, uint8_t y) { (void)s; (void)y; }   /* personal build: the bottom line (screen_apps.c) */
 uint8_t UI_PrintString(const char *s, uint8_t x, uint8_t y, uint16_t f, uint16_t b, uint8_t sc)
 {
 	(void)f; (void)sc;

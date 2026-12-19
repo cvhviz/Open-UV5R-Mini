@@ -109,6 +109,7 @@ void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c) { 
 uint8_t UI_PrintString(const char *s, uint8_t x, uint8_t y, uint16_t f, uint16_t b, uint8_t k) { (void)s; (void)x; (void)y; (void)f; (void)b; (void)k; return 0; }
 uint8_t UI_PrintPadded(const char *s, uint8_t x, uint8_t y, uint16_t f, uint16_t b, uint8_t k) { (void)s; (void)x; (void)y; (void)f; (void)b; (void)k; return 0; }
 void UI_TitleBar(const char *a, const char *b) { (void)a; (void)b; }
+void UI_KeyLine(const char *s, uint8_t y) { (void)s; (void)y; }   /* personal build: the bottom line (screen_apps.c) */
 void HOST_Restart(void);
 void HOST_Restart(void) { restarted = 1; }
 

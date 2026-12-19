@@ -5,6 +5,7 @@
 #include "ui/helper.h"
 #include "ui/status.h"
 #include "ui/theme.h"
+#include "ui/keyline.h"
 
 #define KEY_COLS  9u                /* characters of the keys column */
 #define ACT_COLS  11u               /* ... and of what they do, with the widest keys */
@@ -109,18 +110,6 @@ static unsigned len(const char *s)
 	while (s[n])
 		n++;
 	return n;
-}
-
-/* a key in a badge, its word after it; the x after them */
-static uint8_t key_pill(uint8_t x, const char *k, const char *w)
-{
-	uint8_t kw = (uint8_t)(6u * len(k) + 3u);
-
-	box(x, 117, kw, 9, COLOR_ACCENT);
-	UI_PrintString(k, (uint8_t)(x + 2), 118, COLOR_BG, COLOR_ACCENT, 1);
-	x = (uint8_t)(x + kw + 2u);
-	UI_PrintString(w, x, 118, COLOR_DIM, COLOR_BG, 1);
-	return (uint8_t)(x + 6u * len(w));
 }
 
 static bool left(const char *s, unsigned n, unsigned at)
@@ -315,8 +304,6 @@ unsigned UI_HelpEnd(void)
 		ST7735S_FillRect(126, ROW_Y, 2, (uint8_t)all, COLOR_FAINT);
 		ST7735S_FillRect(126, (uint8_t)(ROW_Y + all * s_top / s_rows), 2, (uint8_t)h, COLOR_ACCENT);
 	}
-	if (s_rows > UI_HELP_ROWS)
-		(void)key_pill(1, "UP/DN", "MORE");
-	(void)key_pill((uint8_t)(LCD_WIDTH - 53u), "EXIT", "BACK");   /* at the right: a badge of 4 letters (27), 2, and 4 letters */
+	UI_KeyLine(s_rows > UI_HELP_ROWS ? "UP/DN MORE|EXIT BACK" : "|EXIT BACK", 116);   /* ui/keyline.h, FM RADIO's */
 	return s_rows;
 }
