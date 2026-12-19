@@ -117,7 +117,8 @@ void UI_DrawBattery(const UiStatus_t *v)
 /* the whole bar for a call; full = not only the bars */
 static void draw_call(const UiStatus_t *v, bool full)
 {
-	uint16_t c = v->call_tx ? COLOR_TX : COLOR_RX, faint = v->call_tx ? RGB565(160, 20, 20) : RGB565(0, 140, 50);
+	/* personal build: the unlit bars a shade of the call's color toward the background, so they follow THEME */
+	uint16_t c = v->call_tx ? COLOR_TX : COLOR_RX, faint = THEME_Mix(c, COLOR_BG, 2u, 5u);
 
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, UI_BAR_H, c);

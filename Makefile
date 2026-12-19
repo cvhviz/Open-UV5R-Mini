@@ -99,6 +99,9 @@ $(SMALL): CFLAGS += -Oz
 # The screen's colors (ui/theme.c): the system's own units draw with the table it keeps, so COLOR_* read gTheme. A
 # module is linked on its own and cannot reach it, so it stays with the constants of ui/theme.h.
 $(OBJ): CFLAGS += -DTHEME_DYNAMIC
+# Personal build: a module asks the system for each color through the theme's feature table (ui/theme.h, THEME_LIVE),
+# so the apps built in follow THEME too.
+$(addprefix $(BUILD)/,$(MODULE_SRC:.c=.o)): CFLAGS += -DTHEME_LIVE
 $(BUILD)/src/app/version.o: FORCE
 FORCE:
 

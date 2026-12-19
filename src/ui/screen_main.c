@@ -128,9 +128,9 @@ static uint16_t mix(uint16_t b, uint16_t a, int num, int den)
 	return out;
 }
 
-/* the scan icon while it scans: lavender, apart from the yellow warnings and the blue of the selected side (not a
- * theme role: the same on every theme) */
-#define COLOR_SCAN RGB565(190, 140, 255)
+/* the scan icon while it scans: apart from the warnings and the selected side's accent. Personal build: made from the
+ * theme (half way from the accent to TRANSMIT, a lavender on the default theme), so it follows THEME */
+#define COLOR_SCAN THEME_Mix(COLOR_ACCENT, COLOR_TX, 1u, 2u)
 
 /* The top bar: the theme's bar color as it is (THEME sets it; 2026-12-16, a blue one is picked there, not mixed here) */
 static uint16_t bar_color(void) { return COLOR_BAR; }

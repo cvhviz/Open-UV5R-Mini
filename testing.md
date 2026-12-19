@@ -1042,4 +1042,27 @@ closed first. About 4 KB of RAM is free again.
 - [ ] FM RADIO: A/B to the RDS page and back draws each screen whole, with nothing left over from the other
 - [ ] FM RADIO on a weak station: the type tag (COUNTRY, NEWS...) stays on the station's own and does not cycle
 - [ ] The RDS page on a weak station: TP, TA and MUSIC/SPEECH stay as the station sends them and do not cycle
-- [ ] The RDS page's bottom line: E bad blocks, S times sync was lost, D samples dropped; on a good station S and D stay at 0
+- [ ] The RDS page's bottom line: G the longest wait for a read in ms, S times sync was lost, D samples dropped; on a good
+      station S and D stay at 0 and G well under 108 (the ring, 1024 samples, is 108 ms)
+
+## Key help look (personal build)
+
+Every help screen (main screen, MENU, FREQ COPY, apps): keys in badges, headings in a band, how to press ("HOLD, OR F
+THEN KEY:", "SHORT PRESS:", "AFTER F:", the HOLD/X2/F of a key) in WARN as a note, what keys do starting after the
+widest key of the section, UP/DN MORE and EXIT BACK as badges. PC: `python tests/help_host.py`, `python
+tests/ui_preview.py` (`build/ui/help_*.png`), `node tests/help_emu.mjs`.
+
+- [ ] The main screen's help: YOUR BUTTONS and WHILE SCANNING in a band, HOLD, OR F THEN KEY and SHORT PRESS as notes
+- [ ] An app's help: its rows and the system's (# F ON/OFF, LAMP LIGHT) line up
+- [ ] Scrolling with UP/DN and leaving with EXIT as before
+
+## The theme everywhere (personal build)
+
+The apps built in (WEATHER, HEARD, TASKS) ask the system for the colors THEME set (ui/theme.h, THEME_LIVE); THEME 1.4
+and ZONES+ 2.3 (UV-5R-Mini-Apps, my-apps) do the same. The scan tag and the call bars are made from the theme. FM
+RADIO's station name is in the NAME font, and its radio text too when the font is at most 6 x 9.
+
+- [ ] With NEON (or any theme but the default): WEATHER, HEARD and TASKS in its colors
+- [ ] THEME 1.4 and ZONES+ 2.3 in its colors (THEME's own frames change once APPLY is done)
+- [ ] The SCAN tag while scanning, and the bars of a call in the status bar, in the theme's colors
+- [ ] With a NAME font: FM RADIO's station name, on the FM view and the RDS page, in that font
