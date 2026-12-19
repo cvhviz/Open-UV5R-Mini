@@ -1029,3 +1029,14 @@ in the name shows one word after another. PC: `python tests/ui_preview.py` (`bui
 - [ ] A station with radio text shows it under the name, and on the RDS page
 - [ ] The bottom line: = SEEK and A/B RDS; no volume keys or tag, the knob sets it
 - [ ] RDS fills in on the FM view with BARS or WAVE moving, as fast as on the RDS page; tags do not flash
+
+## Programming's buffer in the scratch RAM (personal build)
+
+CHIRP's 4 KB sector buffer, also used for the power-on picture and the fonts from the web page, is now borrowed from the
+16 KB scratch RAM instead of being kept all the time. An app that has the scratch RAM (SDR, SUBGHZ, AES TEXT, NEARBY) is
+closed first. About 4 KB of RAM is free again.
+
+- [ ] CHIRP: download, change a channel, upload; the channel is right after a restart
+- [ ] CHIRP with SDR open: SDR closes when CHIRP connects, the upload works, SDR opens again afterwards
+- [ ] A power-on picture and a font sent from the web page arrive whole
+- [ ] FM RADIO: A/B to the RDS page and back draws each screen whole, with nothing left over from the other

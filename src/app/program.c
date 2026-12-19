@@ -37,6 +37,7 @@
 #include <stdbool.h>
 #include "app/program.h"
 #include "app/io.h"
+#include "app/scratch.h"
 #include "app/monitor.h"
 #include "app/rf.h"
 #include "app/serial.h"
@@ -115,10 +116,18 @@ static uint8_t  s_link;              /* the link the current session came over; 
 static uint8_t  s_window[16];        /* the last 16 bytes from the cable, for the hello */
 static uint8_t  s_in[4 + 0x80];
 static uint32_t s_in_n;
-static uint8_t  s_sec[SECTOR];
+static uint8_t *s_sec;               /* personal build: SECTOR bytes of the scratch RAM (app/scratch.h), only while s_sec_addr >= 0 */
 static int32_t  s_sec_addr = -1;
 static bool     s_sec_dirty, s_failed, s_written;
 static uint8_t  s_cable;             /* readiness and the wired receive pause (PROGRAM_Ready, app/serial.c) */
+
+#ifdef PROGRAM_HOST_TEST
+uint8_t *SCRATCH_ForProgram(void)       /* on the PC: the radio's is in app.c */
+{
+	static uint8_t b[SECTOR];
+	return b;
+}
+#endif
 
 #ifndef PROGRAM_HOST_TEST
 /* ------------------------------------------------------------------------------------------- pin clash finder
@@ -271,6 +280,8 @@ static int load_sector(uint32_t addr)
 		return 0;
 	if (flush())
 		return -1;
+	if (s_sec_addr < 0)                  /* the first sector: borrow the scratch RAM (an app that has it is closed) */
+		s_sec = SCRATCH_ForProgram();
 	EXTFLASH_Read(a, s_sec, SECTOR);
 	s_sec_addr = (int32_t)a;
 	return 0;
@@ -385,11 +396,17 @@ static bool write_picture(uint32_t off, const uint8_t *d, uint32_t n)
 
 static bool sector_end(void)
 {
-	int r = flush();
+	bool ok = flush() == 0 && !s_failed;   /* a sector dropped on the way (PROGRAM_SectorDrop) that did not take */
 
 	s_sec_addr = -1;                     /* nothing kept: CHIRP's session, the next picture or font reads it fresh */
 	s_failed = false;
-	return r == 0;
+	return ok;
+}
+
+void PROGRAM_SectorDrop(void)
+{
+	flush();
+	s_sec_addr = -1;                     /* the scratch RAM is someone else's now; the next write loads it again */
 }
 
 bool PROGRAM_PictureEnd(void)
@@ -692,6 +709,7 @@ static int session(void)
 	}
 end:
 	flush();
+	s_sec_addr = -1;                     /* the scratch RAM is free again */
 	return s_written ? PROGRAM_DONE_WRITTEN : PROGRAM_DONE_READ;
 }
 

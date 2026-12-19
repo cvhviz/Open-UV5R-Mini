@@ -4094,6 +4094,7 @@ static uint16_t s_call_ms, s_pause_ms;
  * share for each of its ticks. Not while the radio block or the scratch RAM is somebody else's. */
 #define BG_RAM 256u
 static const AppDef_t *s_bg, *s_leaving;
+static const AppDef_t *s_scratch_by;     /* personal build: the app that took gScratch (SCRATCH_Get), while it may still use it */
 static void          (*s_bg_tick)(bool run);
 static uint8_t         s_bg_again;       /* the app that lost its RAM: started again when that is free */
 static bool            s_bg_runs;
@@ -4151,6 +4152,8 @@ static void bg_run(bool run)
 void APP_BackgroundEnd(void)
 {
 	bg_run(false);
+	if (s_bg && s_scratch_by == s_bg)
+		s_scratch_by = 0;
 	if (s_bg)
 		s_bg_again = MODULES_Id(s_bg);
 	s_bg = 0;
@@ -4179,7 +4182,21 @@ void APP_Evicted(const AppDef_t *a)
 uint8_t *SCRATCH_Get(uint32_t *len)
 {
 	APP_BackgroundEnd();                 /* who had it */
+	PROGRAM_SectorDrop();                /* a picture or a font being written: its sector to the flash first (app/program.c) */
+	s_scratch_by = s_leaving ? s_leaving : s_app ? s_app : s_bg;
 	*len = SCRATCH_LEN;
+	return gScratch;
+}
+
+static void app_close(AppsResult_t r);
+
+uint8_t *SCRATCH_ForProgram(void)
+{
+	if (s_scratch_by && s_scratch_by == s_bg)
+		APP_BackgroundEnd();
+	else if (s_scratch_by && s_scratch_by == s_app && !s_leaving)
+		app_close(APPS_EXIT);            /* an app that is open (or paused for a call) and has it */
+	s_scratch_by = 0;
 	return gScratch;
 }
 
@@ -4208,6 +4225,8 @@ static void app_leave(const AppDef_t *a)
 		if (s_bg == a)
 			bg_swap();
 	}
+	if (a && s_scratch_by == a && s_bg != a)
+		s_scratch_by = 0;                /* gone, and its scratch RAM with it */
 	/* Its contacts are the radio's again whether it has gone or gone to the background: a background app has no
 	 * contacts (app/input.c, and the owner is this app, so only its own end). What it keyed goes on only for one that
 	 * keeps running there (app/apptx.c). */
