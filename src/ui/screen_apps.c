@@ -5,6 +5,7 @@
 #include "driver/st7735s.h"
 #include "ui/helper.h"
 #include "ui/theme.h"
+#include "ui/userfont.h"
 #include "ui/status.h"
 
 static unsigned text_len(const char *s)
@@ -213,6 +214,27 @@ static void fm_row_end(uint8_t x, uint8_t y);
 #define RDS_RT_Y   48u                   /* the radio text, 3 lines */
 #define RDS_ROWS_Y 80u                   /* PI, PTYN, TIME, AF */
 
+/* Personal build: the station's name in the channel name's font (THEME's NAME), centred in a panel's 124 x 18 from y,
+ * as the main screen's names; the built-in font twice as large when there is none or the name does not fit. */
+static void fm_name(const char *s, unsigned n, uint8_t y, uint16_t fg, uint16_t bg)
+{
+	if (UFONT_Ready() && n * UFONT_Width() <= 124u && UFONT_Height() <= 18u)
+		(void)UFONT_Print(s, (uint8_t)((LCD_WIDTH - n * UFONT_Width()) / 2u), (uint8_t)(y + (18u - UFONT_Height()) / 2u),
+		                  fg, bg, (uint8_t)n);
+	else
+		UI_PrintString(s, (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u), (uint8_t)(y + 1u), fg, bg, 2);
+}
+
+/* a line of the radio text: in the NAME font too when 21 of its letters fit the line and 9 rows (a narrow font) */
+static void fm_text(const char *s, uint8_t x, uint8_t y, uint16_t fg, uint16_t bg)
+{
+	if (UFONT_Ready() && 21u * UFONT_Width() <= 126u && UFONT_Height() <= 9u) {
+		ST7735S_FillRect(x, y, (uint8_t)(LCD_WIDTH - 1u - x), UFONT_Height(), bg);
+		(void)UFONT_Print(s, x, y, fg, bg, 21);
+	} else
+		UI_PrintPadded(s, x, y, fg, bg, 21);
+}
+
 void UI_RdsDraw(const UiRds_t *r, bool full)
 {
 	const UiRds_t *o = &s_rds_shown;
@@ -236,8 +258,7 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 			n--;
 		ST7735S_FillRect(2, (uint8_t)(RDS_PS_Y + 2u), 124, 18, tint);
 		if (n)
-			UI_PrintString(r->line[0], (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u),
-			               (uint8_t)(RDS_PS_Y + 3u), COLOR_TEXT, tint, 2);
+			fm_name(r->line[0], n, (uint8_t)(RDS_PS_Y + 2u), COLOR_TEXT, tint);
 		else
 			UI_PrintString("NO NAME YET", 31, (uint8_t)(RDS_PS_Y + 7u), COLOR_DIM, tint, 1);
 	}
@@ -265,7 +286,7 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 	}
 	for (int i = 0; i < 3; i++)                      /* the radio text */
 		if (full || differ(r->line[2 + i], o->line[2 + i]))
-			UI_PrintPadded(r->line[2 + i], 1, (uint8_t)(RDS_RT_Y + 2u + 9u * (unsigned)i), COLOR_INFO, tint, 21);
+			fm_text(r->line[2 + i], 1, (uint8_t)(RDS_RT_Y + 2u + 9u * (unsigned)i), COLOR_INFO, tint);
 	for (int i = 0; i < 4; i++)                      /* rows: the label dim, its value after it */
 		if (full || differ(r->line[5 + i], o->line[5 + i])) {
 			const char *v = r->line[5 + i];
@@ -498,13 +519,12 @@ void UI_FmDraw(const UiFm_t *f, bool full)
 				n--;
 			ST7735S_FillRect(2, (uint8_t)(FM_RDS_Y + 2u), 124, 18, tint);
 			if (n)
-				UI_PrintString(f->ps, (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u),
-				               (uint8_t)(FM_RDS_Y + 3u), COLOR_TEXT, tint, 2);
+				fm_name(f->ps, n, (uint8_t)(FM_RDS_Y + 2u), COLOR_TEXT, tint);
 			else
 				UI_PrintString("NO RDS YET", 34, (uint8_t)(FM_RDS_Y + 7u), COLOR_DIM, tint, 1);
 		}
 		if (full || differ(f->rt, o->rt))
-			UI_PrintPadded(f->rt, 1, (uint8_t)(FM_RDS_Y + 22u), COLOR_INFO, tint, 21);
+			fm_text(f->rt, 1, (uint8_t)(FM_RDS_Y + 22u), COLOR_INFO, tint);
 	}
 	if (full || differ(f->bottom, o->bottom) || f->bottom_warn != o->bottom_warn)
 		fm_bottom(f);

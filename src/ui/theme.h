@@ -45,6 +45,19 @@ extern uint16_t gTheme[THEME_COUNT];
 #define COLOR_RX     gTheme[THEME_RX]
 #define COLOR_TX     gTheme[THEME_TX]
 #define COLOR_WARN   gTheme[THEME_WARN]
+#elif defined(THEME_LIVE)
+/* Personal build: a module of the image (Makefile) cannot reach gTheme, so it asks the system for each color through
+ * the theme's feature table (THEME_Live, below): the colors THEME set, as the system's own screens. */
+#define COLOR_BG     THEME_Live(THEME_BG, THEME_DEFAULT_BG)
+#define COLOR_BAR    THEME_Live(THEME_BAR, THEME_DEFAULT_BAR)
+#define COLOR_TEXT   THEME_Live(THEME_TEXT, THEME_DEFAULT_TEXT)
+#define COLOR_DIM    THEME_Live(THEME_DIM, THEME_DEFAULT_DIM)
+#define COLOR_FAINT  THEME_Live(THEME_FAINT, THEME_DEFAULT_FAINT)
+#define COLOR_ACCENT THEME_Live(THEME_ACCENT, THEME_DEFAULT_ACCENT)
+#define COLOR_INFO   THEME_Live(THEME_INFO, THEME_DEFAULT_INFO)
+#define COLOR_RX     THEME_Live(THEME_RX, THEME_DEFAULT_RX)
+#define COLOR_TX     THEME_Live(THEME_TX, THEME_DEFAULT_TX)
+#define COLOR_WARN   THEME_Live(THEME_WARN, THEME_DEFAULT_WARN)
 #else
 #define COLOR_BG     THEME_DEFAULT_BG
 #define COLOR_BAR    THEME_DEFAULT_BAR
@@ -60,6 +73,16 @@ extern uint16_t gTheme[THEME_COUNT];
 
 /* One role's color, or 0 for a role that is not there. */
 uint16_t THEME_Get(unsigned role);
+/* Personal build: two colors mixed, per channel of RGB565, num/den of the way from b to a (a color made from the
+ * theme's, in place of a fixed one). */
+static inline uint16_t THEME_Mix(uint16_t b, uint16_t a, unsigned num, unsigned den)
+{
+	unsigned r = (((b >> 11) & 31u) * (den - num) + ((a >> 11) & 31u) * num) / den;
+	unsigned g = (((b >> 5) & 63u) * (den - num) + ((a >> 5) & 63u) * num) / den;
+	unsigned l = ((b & 31u) * (den - num) + (a & 31u) * num) / den;
+
+	return (uint16_t)(r << 11 | g << 5 | l);
+}
 /* A whole theme: n must be THEME_COUNT and the colors readable. false, and nothing changed, when it is not, or when
  * the flash refuses the record. */
 bool     THEME_Set(const uint16_t *c, unsigned n);
@@ -103,5 +126,15 @@ typedef struct {
 	unsigned (*sysfont_get)(void);
 	bool     (*sysfont_set)(unsigned slot);
 } ThemeFeature_t;
+
+#ifdef THEME_LIVE
+#include "module/feature.h"
+static inline uint16_t THEME_Live(unsigned role, uint16_t dflt)
+{
+	const ThemeFeature_t *t = (const ThemeFeature_t *)SYS_Feature(SYS_FEATURE_THEME, 1u);
+
+	return t ? t->get(role) : dflt;
+}
+#endif
 
 #endif
