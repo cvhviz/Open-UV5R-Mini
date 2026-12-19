@@ -1063,6 +1063,36 @@ int main(int argc, char **argv)
 		gUiStatus.fkey = UI_F_NONE;
 		snprintf(path, sizeof path, "%s/app_fm.ppm", dir);
 		dump(path);
+		/* personal build: a station with RDS, then a weak one without, drawn over the one before (only changes) */
+		memset(fm.diag, 0, sizeof fm.diag);
+		strcpy(fm.ps, "WOPN");
+		strcpy(fm.rt, "NOW: OPEN-UV5R-MINI ");
+		fm.level = 93;
+		UI_FmDraw(&fm, false);
+		snprintf(path, sizeof path, "%s/app_fm_change.ppm", dir);
+		dump(path);
+		strcpy(fm.freq, "88.3");
+		fm.ps[0] = fm.rt[0] = 0;
+		fm.stereo = false;
+		fm.level = 24;
+		fm.vol = 6;
+		UI_FmDraw(&fm, false);
+		snprintf(path, sizeof path, "%s/app_fm_weak.ppm", dir);
+		dump(path);
+		{                                /* drawn whole, it must be what the changes alone drew */
+			static uint16_t inc[LCD_HEIGHT][LCD_WIDTH];
+			memcpy(inc, fb, sizeof fb);
+			UI_FmDraw(&fm, true);
+			if (memcmp(inc[UI_BAR_H], fb[UI_BAR_H], sizeof fb - sizeof fb[0] * UI_BAR_H)) {   /* under the bar (its F mark differs) */
+				for (int yy = UI_BAR_H; yy < LCD_HEIGHT; yy++)
+					for (int xx = 0; xx < LCD_WIDTH; xx++)
+						if (inc[yy][xx] != fb[yy][xx]) {
+							printf("FAIL: FM RADIO drawn whole differs first at x %d y %d\n", xx, yy);
+							return 1;
+						}
+				return 1;
+			}
+		}
 
 		/* a call over an app's bar, answering it, and the app's own bar after it, changed meanwhile */
 		{

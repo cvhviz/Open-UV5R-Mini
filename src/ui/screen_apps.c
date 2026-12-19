@@ -208,51 +208,111 @@ void UI_RdsDraw(const UiRds_t *r, bool full)
 	s_rds_shown = *r;
 }
 
+/* FM RADIO in the main screen's look (personal build, 2026-12-19): the frequency on a panel in the accent's faint
+ * tint with the level under it in segments, tags for stereo, volume and RDS, and the station on a second panel (its
+ * name large, the radio text under it), or the start's diagnostics there while they last. Corners rounded off as the
+ * tags. Only what changed is drawn again. */
+static uint16_t fm_mix(uint16_t b, uint16_t a, int num, int den)
+{
+	static const uint16_t MASK[3] = { 0xF800, 0x07E0, 0x001F };
+	uint16_t out = 0;
+
+	for (unsigned i = 0; i < 3; i++) {
+		int cb = b & MASK[i], ca = a & MASK[i];
+		out |= (uint16_t)((cb + (ca - cb) * num / den) & MASK[i]);
+	}
+	return out;
+}
+
+static void fm_box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill)
+{
+	ST7735S_FillRect(x, y, w, h, fill);
+	ST7735S_FillRect(x, y, 1, 1, COLOR_BG);
+	ST7735S_FillRect((uint8_t)(x + w - 1), y, 1, 1, COLOR_BG);
+	ST7735S_FillRect(x, (uint8_t)(y + h - 1), 1, 1, COLOR_BG);
+	ST7735S_FillRect((uint8_t)(x + w - 1), (uint8_t)(y + h - 1), 1, 1, COLOR_BG);
+}
+
+static uint8_t fm_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg)
+{
+	uint8_t w = (uint8_t)(6u * text_len(t) + 3u);
+
+	fm_box(x, y, w, 9, fill);
+	UI_PrintString(t, (uint8_t)(x + 2), (uint8_t)(y + 1), fg, fill, 1);
+	return (uint8_t)(x + w + 3u);
+}
+
+#define FM_TOP_Y   13u                   /* the frequency's panel */
+#define FM_TOP_H   40u
+#define FM_BAR_Y   45u                   /* the level, in segments, inside it */
+#define FM_TAGS_Y  57u
+#define FM_RDS_Y   70u                   /* the station's panel */
+#define FM_RDS_H   41u
+
 void UI_FmDraw(const UiFm_t *f, bool full)
 {
 	const UiFm_t *o = &s_fm_shown;
+	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
+	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
+	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
 
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
-		ST7735S_FillRect(0, 112, LCD_WIDTH, 1, COLOR_BAR);
+		title_bar("FM RADIO", 0);
+		fm_box(0, FM_TOP_Y, LCD_WIDTH, FM_TOP_H, tint);
 	}
-	if (full || f->stereo != o->stereo)
-		title_bar("FM RADIO", f->stereo ? "STEREO" : "MONO");
 	if (full || differ(f->freq, o->freq)) {
 		unsigned n = text_len(f->freq);
-		ST7735S_FillRect(0, 16, LCD_WIDTH, 24, COLOR_BG);
-		UI_PrintString(f->freq, (uint8_t)(n * 18u < 100u ? (100u - n * 18u) / 2u : 0u), 16, COLOR_TEXT, COLOR_BG, 3);
-		UI_PrintString("MHZ", 104, 30, COLOR_DIM, COLOR_BG, 1);
+		ST7735S_FillRect(2, (uint8_t)(FM_TOP_Y + 3u), 124, 24, tint);
+		UI_PrintString(f->freq, (uint8_t)(n * 18u < 104u ? (104u - n * 18u) / 2u : 0u), (uint8_t)(FM_TOP_Y + 4u),
+		               COLOR_TEXT, tint, 3);
+		UI_PrintString("MHZ", 104, (uint8_t)(FM_TOP_Y + 18u), COLOR_DIM, tint, 1);
 	}
-	if (full || f->level != o->level) {
-		uint8_t w = (uint8_t)(f->level > 100 ? 120 : f->level * 120u / 100u);
-		ST7735S_FillRect(4, 46, 120, 8, COLOR_FAINT);
-		if (w)
-			ST7735S_FillRect(4, 46, w, 8, COLOR_RX);
+	if (full || f->level != o->level) {  /* 30 segments of 3 pixels; green, yellow from 70, red from 90 */
+		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
+		for (unsigned i = 0; i < 30u; i++) {
+			uint16_t c = i >= lit ? fm_mix(tint, COLOR_DIM, 1, 3) : i >= 27u ? COLOR_TX : i >= 21u ? COLOR_WARN : COLOR_RX;
+			ST7735S_FillRect((uint8_t)(4u + 4u * i), FM_BAR_Y, 3, 5, c);
+		}
 	}
-	if (full || f->vol != o->vol) {
-		char b[8] = "VOL ";
-		b[4] = (char)('0' + f->vol / 10u);
-		b[5] = (char)('0' + f->vol % 10u);
-		b[6] = 0;
-		UI_PrintPadded(b, 4, 60, COLOR_INFO, COLOR_BG, 8);
+	if (full || f->stereo != o->stereo || f->vol != o->vol || rds != was_rds) {
+		char v[7] = "VOL ";
+		uint8_t x = 2;
+		v[4] = (char)('0' + f->vol / 10u);
+		v[5] = (char)('0' + f->vol % 10u);
+		v[6] = 0;
+		ST7735S_FillRect(0, FM_TAGS_Y, LCD_WIDTH, 9, COLOR_BG);
+		x = fm_pill(x, FM_TAGS_Y, f->stereo ? "STEREO" : "MONO", f->stereo ? COLOR_RX : COLOR_FAINT,
+		            f->stereo ? COLOR_BG : COLOR_TEXT);
+		x = fm_pill(x, FM_TAGS_Y, v, COLOR_INFO, COLOR_BG);
+		if (rds)
+			(void)fm_pill(x, FM_TAGS_Y, "RDS", COLOR_ACCENT, COLOR_BG);
 	}
-	for (int i = 0; i < 3; i++)
-		if (full || differ(f->diag[i], o->diag[i]))
-			UI_PrintPadded(f->diag[i], 2, (uint8_t)(74 + 11 * i), COLOR_DIM, COLOR_BG, 21);
-	if (!f->diag[0][0] && !f->diag[1][0] && !f->diag[2][0]) {   /* RDS where the diagnostics would be */
+	if (full || diag != was_diag) {
+		fm_box(0, FM_RDS_Y, LCD_WIDTH, FM_RDS_H, tint);
+		full = true;                     /* everything on the panel again */
+	}
+	if (diag) {
+		for (int i = 0; i < 3; i++)
+			if (full || differ(f->diag[i], o->diag[i]))
+				UI_PrintPadded(f->diag[i], 1, (uint8_t)(FM_RDS_Y + 4u + 12u * (unsigned)i), COLOR_DIM, tint, 21);
+	} else {
 		if (full || differ(f->ps, o->ps)) {
 			unsigned n = text_len(f->ps);
 			while (n && f->ps[n - 1u] == ' ')   /* centred on the name, not its padding */
 				n--;
-			ST7735S_FillRect(0, 72, LCD_WIDTH, 18, COLOR_BG);
-			UI_PrintString(f->ps, (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u), 74, COLOR_TEXT,
-			               COLOR_BG, 2);
+			ST7735S_FillRect(2, (uint8_t)(FM_RDS_Y + 3u), 124, 18, tint);
+			if (n)
+				UI_PrintString(f->ps, (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u),
+				               (uint8_t)(FM_RDS_Y + 4u), COLOR_TEXT, tint, 2);
+			else
+				UI_PrintString("NO RDS YET", 34, (uint8_t)(FM_RDS_Y + 8u), COLOR_DIM, tint, 1);
 		}
 		if (full || differ(f->rt, o->rt))
-			UI_PrintPadded(f->rt, 2, 96, COLOR_INFO, COLOR_BG, 21);
+			UI_PrintPadded(f->rt, 1, (uint8_t)(FM_RDS_Y + 27u), COLOR_INFO, tint, 21);
 	}
 	if (full || differ(f->bottom, o->bottom) || f->bottom_warn != o->bottom_warn)
-		UI_PrintPadded(f->bottom, 2, 116, f->bottom_warn ? COLOR_WARN : COLOR_DIM, COLOR_BG, 21);
+		UI_PrintPadded(f->bottom, 1, 117, f->bottom_warn ? COLOR_WARN : COLOR_DIM, COLOR_BG, 21);
 	s_fm_shown = *f;
 }
