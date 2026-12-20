@@ -1200,6 +1200,7 @@ The DAC handle is 512 bytes, not 1,024:
 The channel and zone sector buffer is the RDS sample ring while a sector is rewritten:
 
 - [ ] With FM RADIO playing and RDS shown: save a memory channel, overwrite it, delete it. The station name stays and the text goes on; note how much D rises at each save
+- [ ] At each of those saves the RDS page's sync mark goes out for a moment and is back within about a tenth of a second (block sync is looked for again at once after the gap); S does not rise, only D. PC: `python tests/rds_lend_host.py`
 - [ ] The same with a channel put in a zone and taken out, a BUTTON MAP entry changed, and the radio's name changed
 - [ ] FM sound has no gap or click at those saves
 - [ ] Switch off and on: the channels, zones, BUTTON MAP and name are as saved; a CHIRP or CPS read-back matches what was written

@@ -303,6 +303,7 @@ check:
 	$(PYTHON) tests/flasher_guard.py
 	$(PYTHON) tests/extflash_fence_host.py
 	$(PYTHON) tests/zones_host.py
+	$(PYTHON) tests/rds_lend_host.py
 	$(PYTHON) tests/theme_host.py
 	$(PYTHON) tests/userfont_host.py
 	$(PYTHON) tests/monitor_host.py

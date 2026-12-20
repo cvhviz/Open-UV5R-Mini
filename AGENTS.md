@@ -80,7 +80,7 @@ has the same size as release.
   unless they cannot; say in a pull request how many bytes it adds.
 - Never switch a feature off to make a change fit.
 - RAM did not grow. The main region (`.data` + `.bss`, 0x14000..0x22000) was full until 2026-12-20; it is 79 % used
-  now (`__bss_end` 0x1F1B0 on NRFB): the remote's picture moved to the low RAM at 0x12800 (`.lowram` in
+  now (`__bss_end` 0x1F1B8 on NRFB): the remote's picture moved to the low RAM at 0x12800 (`.lowram` in
   `src/firmware.ld`, not tried on a radio), and the channel sector buffer borrows the RDS ring (`STORE_Sector`,
   `STORE_SectorDone` in `src/store/channels.h`).
 
@@ -138,7 +138,7 @@ then `tools/lift/lift.py --variant nrfb`.
 
 ## Checks before you commit
 
-- `make check` (also checks the generated icons are up to date), and `make TOOLCHAIN=…` if you touched firmware code; `make ufw-nrfb TOOLCHAIN=… ENABLE_DEBUGGING=1` too (Quickstart); the RAM region ends at 0x22000 (`__bss_end` 0x1F1B0 on 2026-12-20, 79 % used): say in the commit what a change adds to it.
+- `make check` (also checks the generated icons are up to date), and `make TOOLCHAIN=…` if you touched firmware code; `make ufw-nrfb TOOLCHAIN=… ENABLE_DEBUGGING=1` too (Quickstart); the RAM region ends at 0x22000 (`__bss_end` 0x1F1B8 on 2026-12-20, 79 % used): say in the commit what a change adds to it.
 - Screen or icons changed: `python tests/ui_preview.py`, then look at `build/ui/*.png`; `--screenshots` also refreshes `docs/screenshots/` (the README pictures).
 - Patch code, the updater, the loader or `web/lib/updater.js`, `patch.js` changed: `python tests/patch_host.py`, `python tests/updater_host.py` (Windows and Linux), `node tests/update_emu.mjs` (apps put into the built image in the emulator, some minutes), apps of the external flash (`src/module/shelf.c`): `node tests/shelf_emu.mjs` and `node tests/appdata_emu.mjs` (an app's own 256 bytes: saved, loaded after a restart, erased with the app; both need `build/site`), `python emu/boot_chain.py --isa ../pi32v2-isa` (also `--patch`, `--held`). An app uses a system function for the first time: add it at the end of its list in `src/module/modules.def`, run `python tools/mkapi.py`. An app's source changed: raise its version in `src/module/modules.def` (`make check` says so), run `python tools/mkapi.py`, and say what is new in `web/lib/appinfo.js` (`news: { '1.1': '...' }`). Something new for people in the system: a line in `web/lib/news.js`.
 - A pull request that changes a file in `.github/protected-paths.txt` (the core, the updater, flash write limits) fails
