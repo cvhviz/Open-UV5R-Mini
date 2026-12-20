@@ -234,10 +234,10 @@ static uint8_t fm_tag(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16
 static void fm_row_end(uint8_t x, uint8_t y);
 
 /* The RDS page (FM RADIO 2.10, personal build), in the FM screen's look:
- *   y 12-33   a display window: the station's name, large
+ *   y 12-33   a display window: the station's name, large (its 14 rows at y 16-29)
  *   y 36-44   the call sign and the program type as tags, the PI code at the right
- *   y 47-75   a panel: the radio text, 3 lines
- *   y 78-106  a panel: PTYN, TIME, AF, the label dim and its value after it
+ *   y 47-75   a panel: the radio text, 3 lines (y 49-55, 58-64, 67-73: 2 rows of the panel above and below)
+ *   y 78-106  a panel: PTYN, TIME, AF, the label dim and its value after it (y 80-86, 89-95, 98-104)
  *   y 109-117 tags: SYNC and PILOT at the left (the reception), TP or TA and MUSIC or SPEECH at the right
  *   y 120-127 the decoder's numbers, dim */
 #define RDS_WIN_Y  12u
@@ -265,14 +265,15 @@ static void fm_window(uint8_t y, uint8_t h)
 }
 
 /* Personal build: the station's name in the channel name's font (THEME's NAME), centred in a window's 124 x 18 from
- * y, as the main screen's names; the built-in font twice as large when there is none or the name does not fit. */
+ * y, as the main screen's names; the built-in font twice as large when there is none or the name does not fit: its
+ * letters are 14 rows of the cell's 16, so from y + 2 they have 2 rows above and below. */
 static void fm_name(const char *s, unsigned n, uint8_t y, uint16_t fg, uint16_t bg)
 {
 	if (UFONT_Ready() && n * UFONT_Width() <= 124u && UFONT_Height() <= 18u)
 		(void)UFONT_Print(s, (uint8_t)((LCD_WIDTH - n * UFONT_Width()) / 2u), (uint8_t)(y + (18u - UFONT_Height()) / 2u),
 		                  fg, bg, (uint8_t)n);
 	else
-		UI_PrintString(s, (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u), (uint8_t)(y + 1u), fg, bg, 2);
+		UI_PrintString(s, (uint8_t)(n * 12u < LCD_WIDTH ? (LCD_WIDTH - n * 12u) / 2u : 0u), (uint8_t)(y + 2u), fg, bg, 2);
 }
 
 /* a line of the radio text: in the NAME font too when 21 of its letters fit the line and 9 rows (a narrow font) */
@@ -399,20 +400,20 @@ static void rds_draw(const UiRds_t *r, bool full)
 		if (n)
 			fm_name(r->line[0], n, (uint8_t)(RDS_WIN_Y + 2u), COLOR_TEXT, fm_win_fill());
 		else
-			UI_PrintString("NO NAME", 22, (uint8_t)(RDS_WIN_Y + 3u), COLOR_DIM, fm_win_fill(), 2);
+			UI_PrintString("NO NAME", 22, (uint8_t)(RDS_WIN_Y + 4u), COLOR_DIM, fm_win_fill(), 2);
 	}
 	if (full || differ(r->line[1], o->line[1]) || differ(r->line[5], o->line[5]) || differ(r->line[10], o->line[10]))
 		rds_tags(r);
 	for (int i = 0; i < 3; i++)                      /* the radio text */
 		if (full || differ(r->line[2 + i], o->line[2 + i]))
-			fm_text(i || r->line[2][0] ? r->line[2 + i] : "...", 2, (uint8_t)(RDS_RT_Y + 1u + 9u * (unsigned)i),
+			fm_text(i || r->line[2][0] ? r->line[2 + i] : "...", 2, (uint8_t)(RDS_RT_Y + 2u + 9u * (unsigned)i),
 			        i || r->line[2][0] ? COLOR_INFO : COLOR_DIM, tint);   /* none yet: the waiting mark */
 	for (int i = 0; i < 3; i++)                      /* PTYN, TIME, AF: the label dim, its value after it */
 		if (full || differ(r->line[6 + i], o->line[6 + i])) {
 			const char *v = r->line[6 + i];
 			char l[5];
 			unsigned n = 0;
-			uint8_t y = (uint8_t)(RDS_ROWS_Y + 1u + 9u * (unsigned)i);
+			uint8_t y = (uint8_t)(RDS_ROWS_Y + 2u + 9u * (unsigned)i);
 			while (*v && *v != '|' && n < sizeof l - 1u)
 				l[n++] = *v++;
 			l[n] = 0;
@@ -770,7 +771,7 @@ static void fm_draw(const UiFm_t *f, bool full)
 				(void)UFONT_Print(f->title, (uint8_t)(2u + (124u - 10u * UFONT_Width()) / 2u),
 				                  (uint8_t)(FM_NAME_Y + (18u - UFONT_Height()) / 2u), COLOR_TEXT, win, 10);
 			else
-				UI_PrintString(f->title, 4, (uint8_t)(FM_NAME_Y + 1u), COLOR_TEXT, win, 2);
+				UI_PrintString(f->title, 4, (uint8_t)(FM_NAME_Y + 2u), COLOR_TEXT, win, 2);
 		}
 	} else if (full || o->title[0] || differ(f->ps, o->ps) || diag != was_diag || !f->rt[0] != !o->rt[0]) {
 		unsigned n = text_len(f->ps);
@@ -780,7 +781,7 @@ static void fm_draw(const UiFm_t *f, bool full)
 		if (n)
 			fm_name(f->ps, n, FM_NAME_Y, COLOR_TEXT, win);
 		else if (!f->rt[0] && !diag)     /* not while radio text comes in, nor at the start or on air */
-			UI_PrintString("NO RDS", 28, (uint8_t)(FM_NAME_Y + 1u), COLOR_DIM, win, 2);
+			UI_PrintString("NO RDS", 28, (uint8_t)(FM_NAME_Y + 2u), COLOR_DIM, win, 2);
 	}
 	if (full || f->level != o->level || f->level_pk != o->level_pk) {   /* the signal, between the window and the panel */
 		unsigned lit = f->level >= 100u ? FM_LVL_N : f->level * FM_LVL_N / 100u;

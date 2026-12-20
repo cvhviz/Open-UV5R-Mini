@@ -1715,8 +1715,9 @@ int main(int argc, char **argv)
 		}
 
 		/* The RDS page of FM RADIO 2.10, each drawn as a change from the one before and compared with the page drawn
-		 * whole: all there, nothing yet, what the station does not send, a long radio text, many AF, an
-		 * announcement on a speech station, and the lines of a module before 2.10. */
+		 * whole: all there, nothing yet, what the station does not send, a long radio text, one of 63 characters
+		 * with spaces (cut every 21 from 2.12 on, tests/rt_wrap_host.py), many AF, an announcement on a speech
+		 * station, and the lines of a module before 2.10. */
 		{
 			static const struct { const char *shot, *right; const char *l[UI_RDS_LINES]; } P[] = {
 				{ "rds_full", "101.1", { "WOPN    ", "WOPN|COUNTRY|TP|M", "NOW PLAYING: SOME ", "SONG BY SOMEONE ON ",
@@ -1732,6 +1733,9 @@ int main(int argc, char **argv)
 				{ "rds_long", "107.9", { "CLASSIC ", "WXYZ|CLS ROCK|TP|M", "ABCDEFGHIJKLMNOPQRSTU", "VWXYZ0123456789ABCDEF",
 				  "GHIJKLMNOPQRSTUVWXYZ0", "PI|9F21 ECC A0", "PTYN|CLASSICS", "TIME|00:05 01-01 +5.5",
 				  "AF|NO OTHER", "G999D S99 D9999", "11", "B100%" } },
+				{ "rds_text63", "101.5", { "RIVER   ", "KRVR|ROCK|M", "NOW PLAYING: FLEETWOO", "D MAC - GO YOUR OWN W",
+				  "AY ON 101.5 THE RIVER", "PI|4F2A", "PTYN|NOT SENT", "TIME|RECEIVING", "AF|NOT SENT",
+				  "G57 S0 D0", "11", "BAD 1%" } },
 				{ "rds_af", "64.0", { "RADIO 1 ", "C201|NEWS|TP|TA|S", "TRAFFIC: THE A1 IS ", "CLOSED NORTH OF THE ",
 				  "RIVER UNTIL 18:00", "PI|C201 ECC E1", "PTYN|TRAFFIC", "TIME|17:42 12-20 +1H",
 				  "AF|88.1 90.3 +22", "G40T S1 D12", "11", "BAD 7%" } },

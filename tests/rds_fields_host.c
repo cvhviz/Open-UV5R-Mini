@@ -30,7 +30,8 @@ typedef struct {
 	double      ber;                     /* wrong bits on the air */
 	int         af;                      /* 0 none ("no AF" and a filler), 1 method A, 2 method B */
 	int         ptyn;                    /* 0 none, 1 "COUNTRY!", 2 the same, then "CLASSICS" from PTYN_NEW_S on */
-	int         ct;                      /* 0 none, 1 every minute, 2 the first minute only */
+	int         ct;                      /* 0 none, 1 every minute, 2 the first minute only, 3 every minute with
+	                                      * day 0 and 00:00 (an encoder with no clock source: "not valid") */
 	unsigned    first_min_s;             /* the first minute edge, seconds after tuning */
 	int         rds;                     /* 0: pilot and noise only */
 } Station_t;
@@ -90,6 +91,9 @@ static void group_make(unsigned long g)
 		unsigned long t = BASE_H * 60ul + 58ul + (m1 - 1ul) + (23ul - BASE_H) * 60ul;   /* minutes from 00:00 */
 		unsigned long mjd = MJD0 + t / 1440ul;
 		unsigned h = (unsigned)(t % 1440ul / 60ul), mi = (unsigned)(t % 60ul);
+
+		if (st->ct == 3)
+			mjd = h = mi = 0;
 
 		s_grp[1] = (uint16_t)((4u << 12) | flags | (mjd >> 15));
 		s_grp[2] = (uint16_t)((mjd & 0x7FFFu) << 1 | h >> 4);
@@ -169,6 +173,7 @@ static void run(const Station_t *s)
 {
 	const RdsInfo_t *r = RDS_Info();
 	const uint8_t *set = s->af == 2 ? AF_B_SET : AF_A_SET;
+	const int has_ct = s->ct && s->ct != 3;      /* a time is sent */
 	unsigned long blocks = (unsigned long)(s->seconds * 1171.0), b;
 	double t_ps = -1, t_ptyn = -1, t_ptyn2 = -1, t_ct = -1, t_af1 = -1, t_af = -1;
 	int wrong_ptyn = 0, wrong_af = 0, wrong_ct = 0, cts = 0;
@@ -215,7 +220,7 @@ static void run(const Station_t *s)
 
 				ct_seen = now;
 				cts++;
-				wrong_ct += !s->ct || r->ct_offset != -10 || (now != want && now != (want + 1u) % 1440u
+				wrong_ct += !has_ct || r->ct_offset != -10 || (now != want && now != (want + 1u) % 1440u
 				                                              && (now + 1u) % 1440u != want);
 			}
 		}
@@ -239,7 +244,7 @@ static void run(const Station_t *s)
 		printf(", the new one %.1f s after it changed", t_ptyn2 < 0 ? -1.0 : t_ptyn2 - PTYN_NEW_S);
 	printf(" | TIME %04u-%02u-%02u %02u:%02u %+d %.1f s", r->ct_year, r->ct_month, r->ct_day, r->ct_hour, r->ct_min,
 	       r->ct_offset, t_ct);
-	if (s->ct)
+	if (has_ct)
 		printf(" (%.1f s after the first minute edge; %d times shown)", t_ct < 0 ? -1.0 : t_ct - s->first_min_s, cts);
 	printf(" | AF");
 	for (unsigned i = 0; i < r->naf; i++)
@@ -262,9 +267,9 @@ static void run(const Station_t *s)
 	if (s->ber <= 0.011) {               /* in the time given, the fields that are sent come */
 		CHECK(s->ptyn ? !memcmp(r->ptyn, s->ptyn == 2 ? "CLASSICS" : "COUNTRY!", 8) : 1, "the type name is shown");
 		CHECK(s->af ? r->naf == 4u : 1, "all four alternative frequencies are listed");
-		CHECK(s->ct ? r->ct && t_ct - s->first_min_s < (s->ber > 0.0 ? 600.0 : 1.0) : 1,
+		CHECK(has_ct ? r->ct && t_ct - s->first_min_s < (s->ber > 0.0 ? 600.0 : 1.0) : 1,
 		      s->ber > 0.0 ? "the clock is shown" : "the clock is shown from the first 4A group");
-		if (s->ct) {                     /* and it is right at the end: counted on when no 4A came for that minute */
+		if (has_ct) {                    /* and it is right at the end: counted on when no 4A came for that minute */
 			unsigned long m = minute_at((unsigned long)s_kd);
 			unsigned want = (unsigned)((23ul * 60ul + 58ul + m - 1ul) % 1440ul);
 
@@ -275,14 +280,17 @@ static void run(const Station_t *s)
 #ifdef RDS_NONE_CT_S
 	if (s->ber <= 0.011) {
 		CHECK(r->ptyn_state == (s->ptyn ? RDS_OPT_HEARD : RDS_OPT_NONE), "PTYN's state: heard, or not sent");
-		CHECK(r->ct_state == (s->ct ? RDS_OPT_HEARD : RDS_OPT_NONE), "the clock's state: heard, or not sent");
+		CHECK(r->ct_state == (has_ct ? RDS_OPT_HEARD : RDS_OPT_NONE), "the clock's state: heard, or not sent");
 		CHECK(r->af_state == (s->af ? RDS_OPT_HEARD : RDS_OPT_NONE), "AF's state: heard, or not sent");
 		CHECK((s->ptyn || (t_none[0] > RDS_NONE_PTYN_S - 1 && t_none[0] < RDS_NONE_PTYN_S * 1.5 + 5))
 		      && (s->ct || (t_none[1] > RDS_NONE_CT_S - 1 && t_none[1] < RDS_NONE_CT_S * 1.5 + 5))
 		      && (s->af || (t_none[2] > RDS_NONE_AF_S - 1 && t_none[2] < RDS_NONE_AF_S * 1.5 + 5)),
 		      "'not sent' comes after its time of good groups, not before");
-		CHECK((!s->ptyn || t_none[0] < 0) && (!s->ct || t_none[1] < 0) && (!s->af || t_none[2] < 0),
+		CHECK((!s->ptyn || t_none[0] < 0) && (!has_ct || t_none[1] < 0) && (!s->af || t_none[2] < 0),
 		      "and never for a field that is sent");
+		if (s->ct == 3)                  /* 4A groups with no time in them: "receiving", then "not sent" at the third */
+			CHECK(!r->ct && t_come[1] > 0 && t_none[1] > s->first_min_s + 119.0 && t_none[1] < s->first_min_s + 122.0,
+			      "clock groups with no valid time: not sent, from the third such group");
 	}
 #endif
 }
@@ -296,8 +304,9 @@ int main(int argc, char **argv)
 		{ "all three, method A, weak",      200, 0.001,  1, 2,   1, 20,   1 },
 		{ "all three, method B, weaker",    400, 0.01,   2, 1,   1, 50,   1 },
 		{ "the clock once, then counted on", 200, 0.0,   1, 1,   2, 20,   1 },
-		{ "none of the three",              150, 0.0,    0, 0,   0, 20,   1 },
-		{ "none of the three, weaker",      250, 0.01,   0, 0,   0, 20,   1 },
+		{ "none of the three",              220, 0.0,    0, 0,   0, 20,   1 },
+		{ "none of the three, weaker",      300, 0.01,   0, 0,   0, 20,   1 },
+		{ "the clock's group with no time", 160, 0.0,    1, 1,   3, 20,   1 },
 		{ "all three, mostly errors",        90, 0.1,    1, 1,   1, 20,   1 },
 		{ "no RDS at all",                   30, 0.0,    0, 0,   0, 20,   0 },
 	};
