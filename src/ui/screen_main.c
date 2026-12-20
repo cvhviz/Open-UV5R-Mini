@@ -590,7 +590,11 @@ char *UI_FormatSignal(char *p, int dbm)
 	return p;
 }
 
-static void draw_signal(const UiSide_t *s)
+static void draw_signal_at(const UiSide_t *s, uint8_t y, uint8_t h);
+
+static void draw_signal(const UiSide_t *s) { draw_signal_at(s, SIGNAL_Y, 7); }
+
+static void draw_signal_at(const UiSide_t *s, uint8_t y, uint8_t h)
 {
 	/* the whole row (2026-12-15): the value is on the bottom line (app.c), as on two sides. Receiving: the level as
 	 * read now; sending: the microphone's level (all red with MIC METER off); nothing heard: the noise floor in gray */
@@ -599,7 +603,7 @@ static void draw_signal(const UiSide_t *s)
 	bool fm = false;
 
 	if (s->state == UI_STATE_TX && s->mic) {
-		draw_mic_bar(2, SIGNAL_Y, 7, SIGNAL_SEGS, s->mic);
+		draw_mic_bar(2, y, h, SIGNAL_SEGS, s->mic);
 		return;
 	}
 	if (s->state == UI_STATE_TX) {
@@ -614,7 +618,7 @@ static void draw_signal(const UiSide_t *s)
 		lit = bar_lit(s->noise, SIGNAL_SEGS);
 		c = COLOR_DIM;
 	}
-	draw_level_bar(2, SIGNAL_Y, 7, SIGNAL_SEGS, lit, c, fm, s->state == UI_STATE_TX ? 0u : s->pk);
+	draw_level_bar(2, y, h, SIGNAL_SEGS, lit, c, fm, s->state == UI_STATE_TX ? 0u : s->pk);
 }
 
 /* SCOPE VIEW's panel: one column. A wave column is mirrored about the middle line (0: a dot on it), green, yellow from
@@ -1004,17 +1008,246 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	}
 }
 
+/* ------------------------------------------------------------------------------------------- SINGLE VFO, large
+ * Personal build (2026-12-19): WATCH MODE SINGLE VFO for eyes that cannot read the small font. Only what is needed to
+ * use the radio, all of it at least twice the font: the channel, its name or frequency, the signal and what the radio
+ * is doing. Each row paints its whole width when it changes, so nothing is cleared first. Layout in ui/screen_main.h. */
+#define SIMPLE_HEAD_Y  14u
+#define SIMPLE_BIG_Y   33u
+#define SIMPLE_BIG_H   24u
+#define SIMPLE_FREQ_Y  60u
+#define SIMPLE_BAR_Y   79u
+#define SIMPLE_BAR_H   12u
+#define SIMPLE_SIG_Y   94u
+#define SIMPLE_BOT_Y   112u
+
+/* a frequency without the zeros at its end past the kHz, and without the leading space: "146.520", "446.00625" */
+static const char *simple_freq(char *b, const UiSide_t *s, uint32_t f)
+{
+	unsigned n = length(side_freq(b, s, f));
+
+	while (n > 7u && b[n - 1u] == '0')
+		b[--n] = 0;
+	return b[0] == ' ' ? b + 1 : b;
+}
+
+/* a row of 16 pixels (24 for the big one) with t centred, at `scale`; empty: the row cleared */
+static void simple_row(const char *t, unsigned n, uint8_t scale, uint8_t y, uint8_t h, uint16_t fg)
+{
+	if (!n)
+		ST7735S_FillRect(0, y, LCD_WIDTH, h, s_bg);
+	else
+		band_line(t, n, scale, y, h, 0, fg);
+}
+
+/* the header's two parts: "CH 5" (the zone and the name are elsewhere or left out), "VFO", or a broadcast station's
+ * name; at the right what the radio is doing */
+static unsigned simple_left(const UiSide_t *s, char *t)
+{
+	unsigned n = 0;
+
+	if (s->num == UI_NUM_NONE) {
+		while (s->label[n] && n < 9u) {
+			t[n] = s->label[n];
+			n++;
+		}
+	} else if (!s->num) {
+		t[0] = 'V', t[1] = 'F', t[2] = 'O';
+		n = 3;
+	} else {
+		char d[4];
+		unsigned k = 0, v = s->num;
+		t[n++] = 'C', t[n++] = 'H', t[n++] = ' ';
+		do
+			d[k++] = (char)('0' + v % 10u);
+		while ((v /= 10u) && k < 3u);
+		while (k)
+			t[n++] = d[--k];
+	}
+	t[n] = 0;
+	return n;
+}
+
+static const char *simple_right(const UiMain_t *v, const UiSide_t *s, uint16_t *c)
+{
+	if (s->state == UI_STATE_TX) {
+		*c = COLOR_TX;
+		return "TX";
+	}
+	if (v->scan) {
+		*c = v->scan_hold ? COLOR_RX : COLOR_SCAN;
+		return "SCAN";
+	}
+	*c = COLOR_RX;
+	return s->state == UI_STATE_RX ? "RX" : "";
+}
+
+/* the big line's text and its length: what is typed, the name, or the frequency */
+static unsigned simple_big(const UiMain_t *v, const UiSide_t *s, char *p, uint16_t *fg)
+{
+	char b[12];
+	const char *t = v->entry[0] ? v->entry : s->big[0] ? s->big : simple_freq(b, s, s->freq);
+	unsigned n = 0, k;
+
+	*fg = v->entry[0] ? COLOR_WARN : freq_color(s, true);
+	for (; t[n] && n < 12u; n++)
+		p[n] = t[n];
+	while (n && p[n - 1u] == ' ')       /* typed digits come padded */
+		n--;
+	p[n] = 0;
+	if (n * 18u <= LCD_WIDTH)
+		return n;
+	/* twice the font: up to 10 characters; a longer name loses its spaces from the left, then its end (as on two sides) */
+	for (k = 0; n > 10u && k < n; ) {
+		if (p[k] == ' ') {
+			for (unsigned i = k; i < n; i++)
+				p[i] = p[i + 1u];
+			n--;
+		} else
+			k++;
+	}
+	if (n > 10u)
+		n = 10u;
+	p[n] = 0;
+	return n;
+}
+
+static void draw_simple(const UiMain_t *v, bool full)
+{
+	const UiSide_t *s = &v->side[v->active], *o = &s_shown.side[s_shown.active];
+	char t[13], u[13];
+	uint16_t c, oc;
+	unsigned n, m;
+
+	s_bg = COLOR_BG;
+	if (full) {                          /* the gaps between the rows */
+		ST7735S_FillRect(0, SIMPLE_HEAD_Y - 3u, LCD_WIDTH, 3, s_bg);
+		ST7735S_FillRect(0, SIMPLE_HEAD_Y + 16u, LCD_WIDTH, SIMPLE_BIG_Y - SIMPLE_HEAD_Y - 16u, s_bg);
+		ST7735S_FillRect(0, SIMPLE_BIG_Y + SIMPLE_BIG_H, LCD_WIDTH, SIMPLE_FREQ_Y - SIMPLE_BIG_Y - SIMPLE_BIG_H, s_bg);
+		ST7735S_FillRect(0, SIMPLE_FREQ_Y + 16u, LCD_WIDTH, SIMPLE_BAR_Y - SIMPLE_FREQ_Y - 16u, s_bg);
+		ST7735S_FillRect(0, SIMPLE_BAR_Y, 2, SIMPLE_BAR_H, s_bg);
+		ST7735S_FillRect(LCD_WIDTH - 2u, SIMPLE_BAR_Y, 2, SIMPLE_BAR_H, s_bg);
+		ST7735S_FillRect(0, SIMPLE_BAR_Y + SIMPLE_BAR_H, LCD_WIDTH, SIMPLE_SIG_Y - SIMPLE_BAR_Y - SIMPLE_BAR_H, s_bg);
+		ST7735S_FillRect(0, SIMPLE_SIG_Y + 16u, LCD_WIDTH, SIMPLE_BOT_Y - SIMPLE_SIG_Y - 16u, s_bg);
+		ST7735S_FillRect(0, SIMPLE_HEAD_Y, 4, 16, s_bg);
+		ST7735S_FillRect(LCD_WIDTH - 4u, SIMPLE_HEAD_Y, 4, 16, s_bg);
+	}
+
+	/* the header: the left part padded to where the right part starts, in two prints of the whole 10 characters */
+	n = simple_left(s, t);
+	simple_left(o, u);
+	const char *r = simple_right(v, s, &c), *ro = simple_right(&s_shown, o, &oc);
+	m = length(r);
+	if (full || differ(t, u) || differ(r, ro) || c != oc) {
+		unsigned room = 10u - m;
+		for (unsigned i = n; i < room; i++)
+			t[i] = ' ';
+		t[room] = 0;
+		UI_PrintString(t, 4, SIMPLE_HEAD_Y, COLOR_TEXT, s_bg, 2);
+		if (m)
+			UI_PrintString(r, (uint8_t)(4u + 12u * room), SIMPLE_HEAD_Y, c, s_bg, 2);
+	}
+
+	/* the name or the frequency */
+	{
+		uint16_t fg, ofg;
+		n = simple_big(v, s, t, &fg);
+		m = simple_big(&s_shown, o, u, &ofg);
+		if (full || n != m || differ(t, u) || fg != ofg)
+			simple_row(t, n, n * 18u <= LCD_WIDTH ? 3u : 2u, SIMPLE_BIG_Y, SIMPLE_BIG_H, fg);
+	}
+
+	/* a channel's frequency under its name */
+	{
+		char b[12], bo[12];
+		const char *f = s->big[0] && !v->entry[0] ? simple_freq(b, s, s->freq) : "";
+		const char *fo = o->big[0] && !s_shown.entry[0] ? simple_freq(bo, o, o->freq) : "";
+		if (full || differ(f, fo))
+			simple_row(f, length(f), 2, SIMPLE_FREQ_Y, 16, COLOR_TEXT);
+	}
+
+	/* the signal bar, as one side's but 12 pixels high */
+	if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
+	    || s->fm_level != o->fm_level || s->mic != o->mic || s->pk != o->pk)
+		draw_signal_at(s, SIMPLE_BAR_Y, SIMPLE_BAR_H);
+
+	/* receiving: the S reading in its color; sending: the power */
+	{
+		char a[12], b[12];
+		uint16_t ac = COLOR_RX, bc = COLOR_RX;
+		const UiSide_t *x[2] = { s, o };
+		char *w[2] = { a, b };
+		uint16_t *wc[2] = { &ac, &bc };
+		for (unsigned i = 0; i < 2u; i++) {
+			const UiSide_t *e = x[i];
+			w[i][0] = 0;
+			if (e->state == UI_STATE_TX) {
+				const char *q = e->high_power ? "HIGH" : "LOW";
+				unsigned k = 0;
+				while ((w[i][k] = q[k]) != 0)
+					k++;
+				*wc[i] = COLOR_TX;
+			} else if (e->state == UI_STATE_RX && e->dbm) {
+				UI_FormatSignal(w[i], e->dbm);
+				for (unsigned k = 0; w[i][k]; k++)
+					if (w[i][k] == ' ')
+						w[i][k] = 0;
+				*wc[i] = e->dbm >= -73 ? COLOR_TX : e->dbm >= -93 ? COLOR_WARN : COLOR_RX;
+			}
+		}
+		if (full || differ(a, b) || ac != bc)
+			simple_row(a, length(a), 2, SIMPLE_SIG_Y, 16, ac);
+	}
+}
+
+/* the bottom line: twice the font when it fits (10 characters, one color), else as on the other views */
+static void simple_bottom(const UiMain_t *v, bool full)
+{
+	const UiMain_t *o = &s_shown;
+	unsigned n = length(v->bottom);
+	bool big = n <= 10u && !v->bottom_split;
+
+	if (!full && !differ(v->bottom, o->bottom) && v->bottom_color == o->bottom_color && v->bottom_split == o->bottom_split
+	    && v->bottom_color2 == o->bottom_color2)
+		return;
+	s_bg = COLOR_BG;
+	if (big) {
+		simple_row(v->bottom, n, 2, SIMPLE_BOT_Y, 16, v->bottom_color);
+		return;
+	}
+	ST7735S_FillRect(0, SIMPLE_BOT_Y, LCD_WIDTH, 4, COLOR_BG);
+	ST7735S_FillRect(0, SIMPLE_BOT_Y + 12u, LCD_WIDTH, 4, COLOR_BG);
+	ST7735S_FillRect(126, SIMPLE_BOT_Y + 4u, 2, 8, COLOR_BG);
+	if (v->bottom_split && v->bottom_split < 21u) {
+		char left[22];
+		unsigned k = 0;
+		for (; k < v->bottom_split && v->bottom[k]; k++)
+			left[k] = v->bottom[k];
+		left[k] = 0;
+		UI_PrintPadded(left, 0, SIMPLE_BOT_Y + 4u, v->bottom_color, COLOR_BG, v->bottom_split);
+		UI_PrintPadded(v->bottom + k, (uint8_t)(6u * k), SIMPLE_BOT_Y + 4u, v->bottom_color2, COLOR_BG, (uint8_t)(21u - k));
+	} else
+		UI_PrintPadded(v->bottom, 0, SIMPLE_BOT_Y + 4u, v->bottom_color, COLOR_BG, 21);
+}
+
 /* ------------------------------------------------------------------------------------------- whole screen */
 void UI_MainDraw(const UiMain_t *v, bool full)
 {
 	/* the layout has changed: everything again, on a cleared screen. The one side shown has changed (A/B, a PTT of
 	 * the other side): that side whole, painted over the other (s_wipe), the top bar and the bottom line as they are */
 	bool swap = v->single && s_shown.single && v->active != s_shown.active && !full;
-	if (v->single != s_shown.single || !v->scope != !s_shown.scope)
+	bool simple = v->single && v->simple;
+	if (v->single != s_shown.single || !v->scope != !s_shown.scope || simple != (s_shown.single && s_shown.simple))
 		full = true;
 	if (full)
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 	draw_status(v, full);
+	if (simple) {
+		draw_simple(v, full || swap);
+		simple_bottom(v, full);
+		s_shown = *v;
+		return;
+	}
 	if (v->single) {
 		if (full)                            /* the line over the bottom text, where side B's panel ends */
 			ST7735S_FillRect(0, PANEL_Y0 + 2 * PANEL_H + PANEL_GAP - 1, LCD_WIDTH, 1, COLOR_BAR);

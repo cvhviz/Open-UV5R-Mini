@@ -409,6 +409,103 @@ static int single_scenes(const char *dir)
 	return 0;
 }
 
+/* Personal build: SINGLE VFO's large view (UiMain_t.simple). Each scene is drawn by changes from the one before, saved,
+ * and checked against a full redraw. */
+static int simple_shot(const UiMain_t *s, const char *dir, const char *name)
+{
+	static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+	char path[512];
+
+	UI_MainDraw(s, false);
+	snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
+	dump(path);
+	memcpy(keep, fb, sizeof fb);
+	memset(fb, 0xAA, sizeof fb);
+	UI_MainDraw(s, true);
+	if (memcmp(keep, fb, sizeof fb)) {
+		printf("FAIL: large SINGLE VFO %s drawn by changes differs from a full redraw\n", name);
+		return 1;
+	}
+	return 0;
+}
+
+static int simple_scenes(const char *dir)
+{
+	static UiMain_t s;
+	int bad = 0;
+
+	memset(&s, 0, sizeof s);
+	side(&s.side[0], 14655000u, "005 146.55", UI_TONE_CTCSS, "100.0");
+	strcpy(s.side[0].big, "SIMPLEX");
+	s.side[0].tx_freq = 14655000u;
+	s.side[0].high_power = true;
+	s.side[0].noise = -121;
+	s.side[0].meter = 0;
+	side(&s.side[1], 44600625u, "CH-003 PMR3", UI_TONE_CTCSS, "88.5");
+	s.single = s.simple = true;
+	s.battery = 4;
+	strcpy(s.name, "BLUE FOX 42");
+	UI_MainDraw(&s, true);
+	bad |= simple_shot(&s, dir, "big_idle");
+
+	s.side[0].state = UI_STATE_RX;
+	s.side[0].meter = 5;
+	s.side[0].dbm = s.side[0].dbm_now = -79;
+	s.side[0].pk = 70;
+	bad |= simple_shot(&s, dir, "big_rx");
+
+	s.side[0].state = UI_STATE_TX;
+	s.side[0].dbm = s.side[0].dbm_now = 0;
+	s.side[0].pk = 0;
+	s.side[0].mic = 1 + 30;
+	bad |= simple_shot(&s, dir, "big_tx");
+
+	s.side[0].state = UI_STATE_IDLE;
+	s.side[0].mic = 0;
+	s.side[0].meter = 0;
+	strcpy(s.bottom, "RX RELOCKED");   /* 11 characters: the small font */
+	s.bottom_color = COLOR_WARN;
+	bad |= simple_shot(&s, dir, "big_note_long");
+	strcpy(s.bottom, "VOX ON");
+	bad |= simple_shot(&s, dir, "big_note");
+	s.bottom[0] = 0;
+
+	side(&s.side[0], 44200000u, "012 442.00", UI_TONE_DCS, "D023N");
+	strcpy(s.side[0].big, "CITY RPTR 70");
+	s.side[0].tx_freq = 44700000u;
+	s.side[0].noise = -118;
+	s.side[0].meter = 0;
+	bad |= simple_shot(&s, dir, "big_long");
+
+	side(&s.side[0], 14652000u, "", UI_TONE_NONE, "");
+	s.side[0].noise = -124;
+	s.side[0].meter = 0;
+	bad |= simple_shot(&s, dir, "big_vfo");
+
+	side(&s.side[0], 44600625u, "", UI_TONE_NONE, "");
+	s.side[0].state = UI_STATE_RX;
+	s.side[0].meter = 7;
+	s.side[0].dbm = s.side[0].dbm_now = -64;
+	bad |= simple_shot(&s, dir, "big_vfo_rx");
+
+	s.side[0].state = UI_STATE_IDLE;
+	s.side[0].dbm = s.side[0].dbm_now = 0;
+	s.side[0].meter = 0;
+	strcpy(s.entry, "145.5--  ");
+	bad |= simple_shot(&s, dir, "big_entry");
+	s.entry[0] = 0;
+
+	s.scan = true;
+	bad |= simple_shot(&s, dir, "big_scan");
+	s.scan = false;
+
+	s.simple = false;                    /* to the other one-side view and back */
+	UI_MainDraw(&s, false);
+	s.simple = true;
+	bad |= simple_shot(&s, dir, "big_back");
+	return bad;
+}
+
 /* Both sides: B heard while A is selected (its bar and S reading, the signal on the bottom line), A sending (a red bar),
  * ID and SKIP tags, a 10-character name large, the selected side's tint moved by A/B; the 10-character name then a frequency, drawn by changes and checked
  * against a full redraw. */
@@ -1342,6 +1439,8 @@ int main(int argc, char **argv)
 	}
 
 	if (dual_scenes(dir))
+		return 1;
+	if (simple_scenes(dir))
 		return 1;
 	if (single_scenes(dir))
 		return 1;
