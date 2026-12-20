@@ -7456,6 +7456,20 @@ void APP_Tick(void)
 			RADIO_Tick();
 		}
 	}
+	{
+		/* the synthesizer's lock in receive (radio.c, rx_lock_tick): said on the bottom line, so a deaf channel can be told
+		 * from a quiet one */
+		static uint16_t fixed;
+		static bool failed;
+		bool f = RADIO_RxUnlocked();
+		if (RADIO_RxRelocks() != fixed) {
+			fixed = RADIO_RxRelocks();
+			note("RX RELOCKED", COLOR_WARN);
+		}
+		if (f && !failed)
+			note("RX NO LOCK: RETUNE", COLOR_TX);
+		failed = f;
+	}
 	AUDIO_Tick(!s_app && !gAppMode);     /* the wire's sound to the phone on the main screen (app/audiolink.h) */
 	gAppsUptimeMs += APP_TICK_MS;
 	CRASH_Tick(gAppsUptimeMs);

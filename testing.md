@@ -1111,6 +1111,9 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       7/10, red from 9/10
 - [ ] One side with SCOPE VIEW: the bottom line's B badge and channel number stay still while the noise floor at the
       right changes; two sides: the badge stays still while the receive time counts
+- [ ] NRFB receive lock: a channel that used to go deaf (the bar flat until tuned away and back) hears; "RX RELOCKED"
+      on the bottom line when a new calibration fixed it, "RX NO LOCK: RETUNE" when six did not; neither shows on
+      ordinary tuning
 - [ ] UPDATE screen (an app or the system from the page): asking on panels with tags, the notes scroll with UP/DOWN,
       MENU INSTALL and EXIT NO fit the bottom line; waiting; receiving with a large percentage and a bar; OK, DELETED
       or FAILED large with the reason under it and EXIT BACK; nothing of one view stays on the next
