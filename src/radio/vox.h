@@ -16,5 +16,9 @@ typedef enum { VOX_NONE = 0, VOX_START, VOX_STOP } VoxAction_t;
 void        VOX_Reset(void);
 /* Every tick: mic = the 8-bit level, transmitting = whether the radio is in TX now. */
 VoxAction_t VOX_Tick(uint8_t mic, uint8_t level, uint8_t delay, bool transmitting, uint16_t tick_ms);
+/* Every tick while VOX waits for quiet before it may start again (after the speaker's sound, after a time-out):
+ * true once the mic has not been above the level that starts VOX for the VOX delay. The start level, not the lower
+ * one of VOX_Tick while transmitting: a room that reads between the two never started VOX and must not hold it off. */
+bool        VOX_Quiet(uint8_t mic, uint8_t level, uint8_t delay, uint16_t tick_ms);
 
 #endif

@@ -510,7 +510,9 @@ static uint32_t rx_freq(void)
  * first tuning running out of tries switched the watch off for good, saying nothing. Until the bit has once read
  * locked, RX_LOCK_BLIND tunings must run out of tries; the ones before the last say so like any other
  * (s_lk_failed). A radio whose bit is always low here pays three rounds of tries and two false notes after
- * power-on. */
+ * power-on. A tuning is a frequency: a key beep's end and RADIO_Apply on the same frequency start the tries again
+ * too, and counted as tunings they switched the watch off on the deaf start channel after two key presses. So a
+ * round counts only when its frequency is not the one counted last (s_lk_at). */
 #define RX_LOCK_BIT   (1u << 9)
 #define RX_LOCK_WAIT  3u                 /* 10 ms steps after a calibration before the bit is believed */
 #define RX_LOCK_LOW   2u                 /* reads low in a row: not locked */
@@ -521,6 +523,7 @@ static uint8_t  s_lk_wait, s_lk_low, s_lk_tries;
 static uint8_t  s_lk_blind;              /* such tunings so far; RX_LOCK_SEEN once the bit has read locked in receive */
 static bool     s_lk_dead, s_lk_failed, s_lk_retried;
 static uint16_t s_lk_fixed;              /* tunings a new calibration made hear */
+static uint16_t s_lk_at;                 /* the frequency of the round s_lk_blind counted last, folded to 16 bits */
 
 static void rx_lock_new(void)            /* just after BK4819_RxOn: a calibration */
 {
@@ -551,7 +554,15 @@ static void rx_lock_tick(uint16_t r0c)    /* r0c: REG_0C as this step read it */
 		return;
 	s_lk_low = 0;
 	if (s_lk_tries >= RX_LOCK_TRIES) {
-		if (s_lk_blind != RX_LOCK_SEEN && ++s_lk_blind >= RX_LOCK_BLIND)
+		uint32_t f = rx_freq();
+		uint16_t at = (uint16_t)(f ^ (f >> 16));
+
+		/* two frequencies that fold alike count once: the watch stays on a round longer, no more */
+		if (s_lk_blind != RX_LOCK_SEEN && (!s_lk_blind || at != s_lk_at)) {
+			s_lk_at = at;
+			s_lk_blind++;
+		}
+		if (s_lk_blind == RX_LOCK_BLIND)
 			s_lk_dead = true;            /* the bit has never read locked in receive: it says nothing here */
 		else
 			s_lk_failed = true;          /* until the next tuning */

@@ -185,12 +185,14 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] Personal build, BLUETOOTH ON (and in FM RADIO): every key works on the first press, MENU and EXIT too; KEY TEST's ROWS readout is the same as with BLUETOOTH OFF (the keypad's 20 us settle is now in real time, it was about 7 us at the fast clock)
 - [ ] Personal build: quick taps right after a slow moment (a redraw, a scan's sweep) count once, none twice and none lost (the debounce now times the gap between two readings of the keys)
 - [ ] Personal build: MENU, BLUETOOTH, UP to ON, then MENU and EXIT at once: every press is taken; PAIR YOUR PHONE NOW and the link come about half a second after the last key is let go; the same to OFF; UP held on the row ends on one value and the link follows it once; BLUETOOTH set from the web page's settings still acts at once (`tests/btkey_emu.mjs`)
+- [ ] Personal build: MENU, BLUETOOTH, UP to ON, then PTT at once and held for some seconds: the transmission is whole (no gap, PTT's release and the roger as always); PAIR YOUR PHONE NOW and the link come about half a second after PTT is let go (`tests/btkey_emu.mjs`)
 - [ ] Personal build: `!font` alone (and `!font nonsense`) typed on the remote link, by cable and over Bluetooth, answers one `@err` line with the list of font commands and the radio carries on (it wrote past a buffer before; `tests/monitor_host.py`)
 - [ ] Personal build: `!boot r 0 999` on the remote link answers 8 lines and `@ok`, and the radio stays live; the web page's Tools tab still reads the power-on picture whole
 - [ ] Personal build: after the battery is pulled right as a setting is saved, the next changes still save (no SAVE FAIL on every key press) and are there after a restart (`tests/settings_host.py`)
 - [ ] Personal build: a radio whose VFO log is blank or bad (VFOs back at 145.520 after every restart) keeps the VFO frequency, tones, power, step and squelch over a restart from the first change on; CHIRP then reads the VFOs as set (`tests/vfosave_emu.mjs`)
 - [ ] Personal build: MENU, POWER, OFF on a VFO (not a channel): after a restart POWER still reads OFF and PTT does not transmit; HIGH or LOW chosen again transmits again; the side's squelch is as it was; the web CPS saving the VFOs keeps it (`tests/vfosave_emu.mjs`)
 - [ ] Personal build (NRFB), power-on on a frequency that does not lock: RX NO LOCK: RETUNE shows on the bottom line (it said nothing before, and the lock watch was off until the next power-on); tuned away and back it hears again. On a radio that hears well everywhere: no RX NO LOCK note in the first minute, on three different frequencies (if there are two notes and then none, the lock bit says nothing in receive: report it)
+- [ ] Personal build (NRFB), on a frequency that shows RX NO LOCK: RETUNE from power-on: key presses with BEEP on, a squelch or menu change, and a wake from BAT SAVE leave the note there (two key beeps used to switch the lock watch off, and the note went away with the channel still deaf); tuned away and back it hears again (`tests/radio_host.py`)
 - [ ] Personal build: no AM FIX row in SYSTEM (nor on the web page's settings); airband sounds as it did with AM FIX off; near stations are not distorted
 - [ ] Personal build: dual watch, the priority channel, a scan and BUSY LOCK still stop on and hold a signal as before, and leave it as fast when it ends; the signal bar and the spectrum of SCOPE VIEW come and go with the signal as before (the chip's squelch bit is now read once every 10 ms, not on every question; `tests/radio_host.py`, `tests/watch_emu.mjs`)
 - [ ] Personal build: the signal bar looks as before on two sides, one side, SCOPE VIEW and the large SINGLE VFO: it rises and falls with the signal, the white peak segment holds and falls, the microphone's level shows while transmitting, and no segment is left lit or dark behind it, also after A/B, a menu and back, and a theme change (only the segments that change are painted now; `tests/ui_preview.py`)
@@ -1137,6 +1139,7 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] Key help on the main screen: the row for 7 reads "VOX (F ONLY)"; F then 7 switches VOX, 7 held does nothing
 - [ ] A receive-only side (TX POWER OFF): F then 6, 6 held, and a BUTTON MAP key set to POWER say "TX OFF" with the
       low beep; TX POWER still says OFF, and after setting it back the level is the one it had before
+- [ ] A receive-only side (TX POWER OFF) with BEEP ON: F then 6 gives the low beep alone, not the ordinary key beep
 - [ ] Scanning: the SCAN tag blue (the theme's accent) with dark text, green while stopped on a signal
 - [ ] One side: the bottom line going from the other side's badge to "RX 0:42" leaves no line of the badge behind
 - [ ] NRFB receive lock: a channel that used to go deaf (the bar flat until tuned away and back) hears; "RX RELOCKED"
@@ -1167,6 +1170,11 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       again until the sound has stopped for the VOX DELAY; then VOX works as before
 - [ ] VOX ON: a loud station in the speaker, the monitor's noise and a key beep do not key the radio, during them or
       just after; speaking after the station has ended keys it as before; squelch 0 with no signal still lets VOX key
+- [ ] VOX ON and TX TIMEOUT 15 S, speaking on through the time-out with the usual gaps between words: nothing is
+      keyed again right after the time-out beep; only after a silence as long as the VOX DELAY does VOX start again
+- [ ] VOX ON in a room with a steady noise just too low to start VOX (a fan): after a key beep or a received call,
+      speaking still keys the radio (the wait for quiet used the lower level VOX holds a transmission with, and VOX
+      stayed off until the room went silent)
 
 ## Display windows (personal build)
 
