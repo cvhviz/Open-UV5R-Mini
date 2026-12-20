@@ -67,7 +67,8 @@ void RDS_FeBlock(const volatile int32_t *x, uint32_t n);
 bool RDS_Poll(void);
 /* The ring's 4096 bytes as the store's sector buffer (store/channels.c STORE_Sector) and back. Main loop only, never
  * from an interrupt. From RDS_RingLend until RDS_RingReturn the interrupt keeps no sample (they count as dropped)
- * and RDS_Poll does nothing. What was waiting in the ring is not decoded. */
+ * and RDS_Poll does nothing. What was waiting in the ring is not decoded. When samples were lost that way,
+ * RDS_RingReturn drops block sync (not counted in sync_lost) so it is found again on the next two good blocks. */
 uint8_t *RDS_RingLend(void);
 void RDS_RingReturn(void);
 const RdsInfo_t *RDS_Info(void);

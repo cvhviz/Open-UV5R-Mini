@@ -50,6 +50,7 @@ _Static_assert(sizeof s_iq_lo >= 4096u, "the ring's words are lent as the store'
 /* The ring's words lent for one sector rewrite: while set, the interrupt stores nothing. Its one store below is the
  * only writer of s_iq_lo and s_iq_hi; any new writer must test this too. */
 static volatile bool s_lent;
+static uint32_t s_lend_drop;             /* s_drop when it was lent: RDS_RingReturn counts the gap from it */
 
 static uint32_t s_ph, s_inc, s_inc0;     /* pilot phase and step, 2^32 a cycle */
 static uint32_t s_cyc, s_dumped;         /* pilot cycles, and the count at the last value handed on */
@@ -600,14 +601,37 @@ static int32_t sign_extend20(uint32_t v)
 
 uint8_t *RDS_RingLend(void)
 {
-	s_lent = true;                       /* first: every FM interrupt from here on keeps nothing */
+	if (!s_lent)
+		s_lend_drop = s_drop;            /* before s_lent: a sample between the two is kept or counted, never neither */
+	s_lent = true;                       /* every FM interrupt from here on keeps nothing */
 	return (uint8_t *)(void *)s_iq_lo;
 }
 
+/* What was waiting in the ring is a sector's bytes now, and the samples of the write were not kept: the decoder has
+ * a gap. It skips the gap's samples in its bit timing (the interrupt goes on counting 8 a bit while it keeps none)
+ * and looks for block sync again at once: two good blocks, about 50 to 100 ms. Left "in sync" it would read blocks at
+ * the wrong bit until 36 of 50 were bad, a second or two with no name or text. S on the RDS page (sync_lost) is not
+ * counted: it means reception, and D counts the gap. With no sample lost (FM off, or nothing waiting and none
+ * arrived) nothing changes. */
 void RDS_RingReturn(void)
 {
-	s_rd = s_wr;                         /* what is in the ring is not samples: none of it is decoded */
+	uint32_t gap;
+
+	if (!s_lent)
+		return;
+	gap = s_wr - s_rd;                   /* s_wr stands still while lent */
+	s_rd = s_wr;                         /* none of it is decoded */
 	s_lent = false;
+	gap += s_drop - s_lend_drop;         /* the ring is empty: the interrupt drops nothing more before this read */
+	if (gap) {
+		s_n += gap;
+		if (s_info.sync) {
+			s_info.sync = false;
+			s_changed = true;
+		}
+		s_last_t = -1;
+		s_blk_n = s_blk_bad = 0;
+	}
 }
 
 bool RDS_Poll(void)
