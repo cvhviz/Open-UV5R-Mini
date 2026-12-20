@@ -1123,6 +1123,16 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] FM RADIO shows BARS whatever SCOPE SHOWS is set to for the main screen
 - [ ] FM RADIO 2.7: the signal bar under the frequency moves 10 times a second, rises at once and falls back
       smoothly, and a white peak segment stays a second before it falls
+- [ ] FM RADIO 2.8: the signal bar under the frequency is 4 rows high (was 2), nothing touches it, and the bars panel
+      under it is whole
+- [ ] FM RADIO 2.8, A/B: the bars, then DIAL (the bars' panel is a scale 88 to 108 with a red needle at the station;
+      the rest of the screen stays, without a flash), then the RDS page, then the bars. The bottom line says A/B DIAL
+      on the bars and A/B RDS on the dial
+- [ ] DIAL: the needle moves with UP/DOWN, a typed frequency and = SEEK, leaves no trace on the ticks and numbers,
+      and RDS fills in as on the bars view
+- [ ] DIAL below 87.0 MHz (type 760): the scale is 64 to 88; back above (type 1015) it is 88 to 108 again
+- [ ] EXIT on DIAL or the RDS page goes to the bars, a second EXIT leaves; EXIT with digits typed on DIAL drops the
+      digits first; the app opens on the bars each time
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10
