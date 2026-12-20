@@ -2685,8 +2685,13 @@ static void menu_show(void)
 static void go(Screen_t s)
 {
 	if (s == SCREEN_MAIN || (s == SCREEN_APP && s_over)) {
-		if (naming())
-			s_menu_edit = 0;             /* a name being typed is dropped */
+		if (naming() || s == SCREEN_APP) {
+			s_menu_edit = 0;             /* a name being typed is dropped; back to the app (a call can take the menu
+			                              * away with a row being set), whatever the row: the menu opened next from
+			                              * the app's EXIT would be in edit with no row */
+			s_freq_n = 0;
+			s_ch_typed = false;
+		}
 		TEXT_End();
 		s_menu_hidden = false;           /* the hidden items go with the menu */
 		s_menu_sec = -1;                 /* the menu opens at its first page */
@@ -7417,15 +7422,21 @@ void APP_Tick(void)
 		if (p == PROGRAM_IDLE)
 			MON_PUMP();
 		gRdsAt = 'O';
+		/* An app that is open ends with a programming session: left for a call already (app_leave does not leave it
+		 * twice), on the screen, or under the menu. Until 2026-12-20 only the paused one did, and the main screen
+		 * came with FM RADIO still playing and the two-way receiver off under it. Before the new settings are
+		 * read: what its leave() stores (FM RADIO's station) is the old one. */
+		if (p != PROGRAM_IDLE && s_app) {
+			const AppDef_t *a = s_app;
+			s_app = 0;
+			TEXT_End();
+			app_leave(a);
+		}
 		if (p == PROGRAM_DONE_WRITTEN) {
 			start_from_stock();          /* new channels and settings */
 			if (s_mr && SCAN_Active()) scan_map();
 		}
 		if (p != PROGRAM_IDLE) {
-			if (s_paused) {              /* left for a call already */
-				s_app = 0;
-				s_paused = false;
-			}
 			go(SCREEN_MAIN);
 			return;
 		}
@@ -8537,8 +8548,10 @@ static const char *set_put(int id, const char *v, bool by_app)
 		return "the radio is scanning";
 	if (s_entry_len || (s_screen == SCREEN_MENU && s_menu_edit))
 		return "typing on the radio";
-	if (!by_app && s_screen == SCREEN_APP && !home_open() && (id < M_SET0 || id >= M_APP0 || id == M_REGION || id == M_TXLOCK))
-		return "an app is open";   /* it has the VFO, or keeps its own copy */
+	if (!by_app && !home_open()
+	    && ((s_screen == SCREEN_APP && (id < M_SET0 || id >= M_APP0 || id == M_REGION || id == M_TXLOCK))
+	        || (s_over && id >= M_APP0)))
+		return "an app is open";   /* it has the VFO, or keeps its own copy (that also under the menu over it) */
 	sleep_wake();
 	dw_end();
 	sweep_end();

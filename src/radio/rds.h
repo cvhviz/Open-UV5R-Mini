@@ -35,11 +35,12 @@ enum {
 	RDS_OPT_WAIT,                        /* nothing of it heard, and too early to say */
 	RDS_OPT_COMING,                      /* its groups come, the value is not confirmed yet (or only half the PTYN) */
 	RDS_OPT_HEARD,                       /* shown: ct is set, ptyn has all 8 characters, naf > 0 */
-	RDS_OPT_NONE,                        /* not sent: none of it in RDS_NONE_*_S seconds of good reception */
+	RDS_OPT_NONE,                        /* not sent: none of it in RDS_NONE_*_S seconds of good reception (not even
+	                                      * its group with a bit put right), or 3 clock groups that carried no time */
 };
 #define RDS_NONE_AF_S    20u             /* every 0A carries two AF codes: 4 or more a second */
 #define RDS_NONE_PTYN_S  60u
-#define RDS_NONE_CT_S    125u            /* once a minute: two were due */
+#define RDS_NONE_CT_S    190u            /* once a minute: three were due */
 
 /* The modules read this through RDS_Info, so its size (160 bytes) and the place of each field stay: ct_state,
  * ptyn_state, af_state and good_s (2026-12-20) sit where the compiler left gaps. A system before that leaves them 0

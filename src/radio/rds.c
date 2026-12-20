@@ -211,9 +211,12 @@ static uint8_t  s_ps_twice;             /* the name's pairs heard the same twice
 static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once;
                                          * bits 4-7: the station name's pairs heard in this round (personal build) */
 /* Personal build, 2026-12-20: what a station may leave out (rds.h) */
-enum { OPT_AF = 1, OPT_4A = 2, OPT_10A = 4, OPT_LFMF = 8 };
+enum { OPT_AF = 1, OPT_4A = 2, OPT_10A = 4, OPT_LFMF = 8, OPT_4A_BAD = 0x40, OPT_4A_BAD3 = 0xC0 };
 static uint8_t  s_opt;                  /* OPT_AF: an AF list's count code came; OPT_4A, OPT_10A: such a group came
-                                         * (clean A with our PI, clean B); OPT_LFMF: the next AF code is an LF/MF one */
+                                         * (clean A with our PI, clean B); OPT_LFMF: the next AF code is an LF/MF one;
+                                         * bits 6-7: clean 4A groups whose values were no time, up to 3 */
+static uint16_t s_any_s[2];             /* good_s when a 4A, a 10A last came with a sure B (PI not asked for): weaker
+                                         * than OPT_4A and OPT_10A, it only keeps "not sent" away */
 static uint8_t  s_af_left;              /* codes still due in the AF list that is open (0: none is) */
 static uint8_t  s_af_once[26];          /* AF codes 1-204 that came once in a list, a bit each */
 static uint32_t s_ptyn_cand[2];         /* each PTYN segment's 4 characters as last heard */
@@ -338,14 +341,14 @@ static void ct_date(void)
 
 /* 4A: Modified Julian Day (17 bits), UTC hour (its top bit in block C, the rest in D) and minute, local offset in
  * half hours with a sign. Only what can be a date and time: 2020 to 2099, 0-23, 0-59, at most 14 hours off. */
-static void ct(uint16_t b, uint16_t c, uint16_t d)
+static bool ct(uint16_t b, uint16_t c, uint16_t d)
 {
 	uint32_t mjd = (uint32_t)(b & 3u) << 15 | c >> 1;
 	uint8_t hour = (uint8_t)((c & 1u) << 4 | d >> 12), min = (uint8_t)((d >> 6) & 63u);
 	int8_t off = (int8_t)(d & 31u);
 
 	if (mjd < 58849u || mjd > 88068u || hour > 23u || min > 59u || off > 28)
-		return;
+		return false;
 	if (d & 32u)
 		off = (int8_t)-off;
 	s_ct_mjd = mjd;
@@ -356,6 +359,7 @@ static void ct(uint16_t b, uint16_t c, uint16_t d)
 	s_info.ct_min = min;
 	s_info.ct_offset = off;
 	s_changed = true;
+	return true;
 }
 
 /* A minute of bits (1187.5 a second) since the clock's last one: the time shown goes on between two 4A groups, and
@@ -471,14 +475,24 @@ static void group(void)
 		}
 	} else if (type == 4u && ver == 0u) {   /* 4A: clock time, only from a group whose four blocks all came clean
 		                                     * (until 2026-12-20 A was not asked for) */
+		if (sure() & 2u)
+			s_any_s[0] = s_info.good_s;
 		if (own)
 			s_opt |= OPT_4A;
-		if (own && s_clean == 15u)
-			ct(s_g[1], s_g[2], s_g[3]);
+		if (own && s_clean == 15u) {
+			/* A station with no clock source sends the group with day 0 ("not valid"): 3 of those and no time
+			 * is "not sent", not "receiving" for ever */
+			if (ct(s_g[1], s_g[2], s_g[3]))
+				s_opt &= (uint8_t)~OPT_4A_BAD3;
+			else if ((s_opt & OPT_4A_BAD3) != OPT_4A_BAD3)
+				s_opt += OPT_4A_BAD;
+		}
 	} else if (type == 10u && ver == 0u) {  /* 10A: programme type name, 4 characters a segment */
 		unsigned seg = b & 1u, ab = (b >> 4) & 1u;
 		uint32_t v = (uint32_t)s_g[2] << 16 | s_g[3];
 
+		if (sure() & 2u)
+			s_any_s[1] = s_info.good_s;
 		if (own)
 			s_opt |= OPT_10A;
 		if ((sure() & 14u) != 14u)       /* from sure blocks */
@@ -525,9 +539,13 @@ static void group(void)
 	}
 }
 
-static void opt_state(uint8_t *st, bool heard, bool coming, unsigned none_s)
+/* since: good_s when its group last came on weaker evidence (0: never). "Not sent" is none_s seconds of good reception
+ * with not even that: a station's own group that needed a bit put right is no value, but it is a sign of one
+ * (until then two 4A groups missed in 125 s, 1 tuning in 6 at 1 bit in 100 wrong, showed NOT SENT). */
+static void opt_state(uint8_t *st, bool heard, bool coming, unsigned since, unsigned none_s)
 {
-	uint8_t v = heard ? RDS_OPT_HEARD : coming ? RDS_OPT_COMING : s_info.good_s >= none_s ? RDS_OPT_NONE : RDS_OPT_WAIT;
+	uint8_t v = heard ? RDS_OPT_HEARD : coming ? RDS_OPT_COMING
+	            : s_info.good_s - since >= none_s ? RDS_OPT_NONE : RDS_OPT_WAIT;
 
 	if (*st != v) {
 		*st = v;
@@ -542,9 +560,12 @@ static void group_done(void)
 	group();
 	if ((sure() & 2u) && s_sure_n < 65535u)
 		s_info.good_s = (uint16_t)(++s_sure_n * 5u / 57u);   /* 11.4 groups a second */
-	opt_state(&s_info.ct_state, s_info.ct, s_opt & OPT_4A, RDS_NONE_CT_S);
-	opt_state(&s_info.ptyn_state, (s_ptyn_st & 0x30u) == 0x30u, s_opt & OPT_10A, RDS_NONE_PTYN_S);
-	opt_state(&s_info.af_state, s_info.naf != 0u, s_opt & OPT_AF, RDS_NONE_AF_S);
+	if ((s_opt & OPT_4A_BAD3) == OPT_4A_BAD3 && !s_info.ct)
+		opt_state(&s_info.ct_state, false, false, 0, 0);
+	else
+		opt_state(&s_info.ct_state, s_info.ct, s_opt & OPT_4A, s_any_s[0], RDS_NONE_CT_S);
+	opt_state(&s_info.ptyn_state, (s_ptyn_st & 0x30u) == 0x30u, s_opt & OPT_10A, s_any_s[1], RDS_NONE_PTYN_S);
+	opt_state(&s_info.af_state, s_info.naf != 0u, s_opt & OPT_AF, 0, RDS_NONE_AF_S);
 }
 
 /* a block for slot s (0 A .. 3 D) */
@@ -612,7 +633,8 @@ static void bit_in(uint8_t b)
 		s_changed = true;
 		s_blk_n = s_blk_bad = 0;
 		s_nb = 0;
-		s_mask = 0;                      /* the block before is not kept: the first whole group starts at the next A */
+		s_mask = s_clean = 0;            /* the block before is not kept: the first whole group starts at the next A,
+		                                  * and this one's blocks are not "clean" by the last group's flags */
 		s_af_left = 0;                   /* nor the AF list that was open: its count code comes round again */
 		block(s_w, SLOT[t]);
 		s_exp = (uint8_t)((SLOT[t] + 1u) & 3u);
@@ -696,7 +718,7 @@ void RDS_Reset(uint32_t fs_mpx)
 	s_last_t = -1;
 	s_exp = s_nb = 0;
 	s_blk_n = s_blk_bad = 0;
-	s_mask = 0;
+	s_mask = s_clean = 0;
 	s_pi_cand = 0;
 	for (int i = 0; i < 4; i++)
 		s_ps_cand[i] = 0;
@@ -708,6 +730,7 @@ void RDS_Reset(uint32_t fs_mpx)
 		s_flag_runs[i] = 0;
 	s_rt_ab = 2;
 	s_opt = s_af_left = 0;
+	s_any_s[0] = s_any_s[1] = 0;
 	for (unsigned i = 0; i < sizeof s_af_once; i++)
 		s_af_once[i] = 0;
 	s_ptyn_cand[0] = s_ptyn_cand[1] = 0;

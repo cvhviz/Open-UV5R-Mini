@@ -2,7 +2,9 @@
 // station playing shows the menu over the app, which stays open with the FM receiver as it was (emu/boot_chain.py
 // --fmplay reports FMRX_Open, FMRX_Tune and FMRX_Close as "#fmrx" lines: none may come while the menu is up). A
 // setting is changed there, EXIT from the first page comes back to FM RADIO, the menu's time-out too. A call takes the
-// menu away and is shown over the app; PTT, another app, a scan and FREQ COPY end FM RADIO first.
+// menu away and is shown over the app (a row being set then is dropped); PTT, another app, a scan, FREQ COPY and a
+// programming session on the cable end FM RADIO first. FM RADIO's own station and volume are refused over the link
+// while it is open under the menu, as they are on its screen.
 //   node tests/fmmenu_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -116,6 +118,13 @@ check(await r.set('SQUELCH', 0) === '0' && sqWas !== '0', `SQUELCH ${sqWas} -> 0
 await r.wait(1500);
 check(!r.call && (await r.state()).includes('screen MENU ' + FM) && (await r.state()).includes(' RX '), 'the menu stays, nothing opens: ' + await r.state());
 check(await r.set('SQUELCH', sqWas) === sqWas, 'SQUELCH back to ' + sqWas);
+// FM RADIO's own station and volume: the app has its copy and would store that again, so the link is told no
+for (const name of ['FM RADIO STATION', 'FM RADIO VOLUME']) {
+  const row = await r.row(name);
+  let why = row ? 'set' : 'no such row';
+  try { if (row) await putSetting(r, row.id, 3); } catch (e) { why = e.message; }
+  check(/an app is open/.test(why), `${name} over the link with FM RADIO under the menu is refused: ${why}`);
+}
 // SAVE CH (the row before CHANNEL's last): its note has no main screen to show on, so the row answers and the menu stays
 await r.key('UP'); await r.key('UP'); await r.key('UP');
 await r.key('MENU'); await r.key('MENU');
@@ -158,6 +167,46 @@ check(last() === 'close', 'the FM receiver closed for the call: ' + last());
 r.rx(0);
 await r.wait(9000);
 check(!r.call && (await r.state()).includes('screen APP ' + FM) && last().startsWith('open 99100'), 'FM RADIO goes on after it: ' + last());
+
+// a call while a row of the menu is being set, FM RADIO opened from its row in APPS (EXIT from it goes to the menu):
+// the row is dropped, and the menu EXIT comes to is not left in edit with no row
+await r.home();
+await r.key('MENU');
+await page('TIMEOUT, MIC, VOX');
+await r.key('DOWN');                                 // APPS
+await r.key('MENU');
+for (let i = 0; i < 4; i++) {                        // FM RADIO's row
+  await r.key('MENU');
+  await r.wait(1500);
+  if ((await r.state()).includes('screen APP ' + FM)) break;
+  await r.key('EXIT');
+  await r.key('DOWN');
+}
+check((await r.state()).includes('screen APP ' + FM), 'FM RADIO opened from its row in APPS: ' + await r.state());
+await r.key('MENU');
+await page('FREQ, TONES, POWER');
+await r.key('MENU');
+for (let i = 0; i < 3; i++) await r.key('DOWN');     // the fourth row, a list (WIDE or NARROW)
+await r.key('MENU');
+{
+  let why = 'set';
+  try { await r.set('SQUELCH', sqWas); } catch (e) { why = e.message; }
+  check(/typing on the radio/.test(why), 'a row is being set (the link is told so): ' + why);
+}
+r.rx(1);
+check(await r.until(() => r.call, 3000), 'a call with a row being set: ' + r.call);
+r.rx(0);
+await r.wait(9000);
+check(!r.call && (await r.state()).includes('screen APP ' + FM), 'FM RADIO goes on after it: ' + await r.state());
+await r.key('EXIT');
+s = await r.state();
+check(s.includes('screen MENU') && !s.includes('app '), 'EXIT from FM RADIO: the menu it was opened from: ' + s);
+{
+  let why = 'set';
+  try { await r.set('SQUELCH', sqWas); } catch (e) { why = e.message; }
+  check(why === 'set', 'that menu is not in edit: SQUELCH over the link is ' + why);
+}
+await open();
 
 // another app from the menu: FM RADIO ends first (ABOUT, then 1: SYSTEM INFO)
 await r.wait(2000);
@@ -227,6 +276,24 @@ await r.key('MENU');                                 // its first row starts a s
 await r.wait(500);
 s = await r.state();
 check(s.includes('screen MAIN') && !s.includes('app ') && r.fmrx.slice(n).join() === 'close', 'SCAN from the menu: FM RADIO closed, the main screen: ' + s + ' ' + r.fmrx.slice(n).join());
+await r.key('EXIT');
+
+// a programming session on the cable (CHIRP, the CPS) with the menu over FM RADIO: FM RADIO ends, the main screen comes
+await open();
+n = r.fmrx.length;
+await r.key('MENU');
+check((await r.state()).includes('screen MENU ' + FM), 'MENU over FM RADIO for the cable');
+r.p.stdin.write('PROGRAMCOLORPROU\n');
+r.p.stdin.write('E\n');                              // the session's end
+for (let i = 0; i < 6; i++) r.p.stdin.write('\n');
+await r.wait(1000);
+s = await r.state();
+check(s.includes('screen MAIN') && !s.includes('app ') && r.fmrx.slice(n).join() === 'close',
+      'a programming session: FM RADIO closed, the main screen: ' + s + ' ' + r.fmrx.slice(n).join());
+await r.key('LAMP');
+await r.wait(1500);
+s = await r.state();
+check(s.includes('screen APP ' + FM) && last().startsWith('open '), 'and FM RADIO opens again from its key: ' + s + ' ' + last());
 await r.key('EXIT');
 r.end();
 console.log(bad ? `${bad} failed` : 'all passed');

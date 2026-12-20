@@ -1138,9 +1138,16 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       DIAL and opened again it is on DIAL; after power off and on, or left from the RDS page, it opens on the bars
 - [ ] FM RADIO 2.8 needs the whole build (system and app): FM RADIO installed from the Apps page (built without the
       dial) on this system still shows the bars, A/B there goes to its RDS page, and nothing is drawn off the panel
-- [ ] FM RADIO 2.9, RDS page on a strong station: within about two minutes each of PTYN, TIME and AF shows a value
-      or NOT SENT (AF after about 20 s, PTYN after about a minute, TIME after about two); RECEIVING shows while one
-      is coming in. Note which stations send which
+- [ ] FM RADIO 2.9, RDS page on a strong station: within about three minutes each of PTYN, TIME and AF shows a value
+      or NOT SENT (AF after about 20 s, PTYN after about a minute, TIME after a little over three, from this build
+      on); RECEIVING shows while one is coming in. Note which stations send which
+- [ ] RDS page, a station that sends the time, weak enough for BAD 10% or more, watched for ten minutes after
+      tuning, several times: TIME never says NOT SENT (two missed time signals gave it before; now the time
+      signal's group heard with a bit put right keeps it away)
+- [ ] RDS page, a station whose TIME row stays at RECEIVING for three minutes (its time signal carries no valid
+      time): the row turns to NOT SENT at its third time signal. Note the station if one is found
+- [ ] RDS page just after a channel save from the menu over FM RADIO (RDS looks for sync again then): no wrong
+      time and no AF that is not the network's comes up at that moment
 - [ ] RDS page, a station that sends the time: it shows within a second of the full minute, is right against a
       clock (if the station's is), and goes on a minute at a time; a weak station's time, once shown, goes on too
 - [ ] RDS page, AF: only frequencies that are real stations of the same network, never the station's own, and no
@@ -1167,6 +1174,12 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] RDS page 2.10, TIME in the evening (after 19:00 at -5 h): the date is today's, not tomorrow's (it was the UTC
       date before)
 - [ ] RDS page 2.10, AF on a network station with many: as many as fit and "+n" for the rest, nothing cut
+- [ ] FM RADIO 2.12, RDS page, a station with a long radio text (artist and title to the 64th character): all of it
+      is on the 3 lines, cut every 21 characters and not at spaces; a shorter text is still broken at spaces. PC:
+      `python tests/rt_wrap_host.py`
+- [ ] RDS page and FM screen from this build on: the large name has the same space above and below it in its
+      window (NO NAME and NO RDS too), and the radio text and PTYN, TIME, AF have 2 rows of their panel above the
+      first line and below the last
 - [ ] FM RADIO 2.9 or 2.8 on this system (installed from the Apps page): the FM screen has the new look, and its RDS
       page the new layout with MUSIC or SPEECH at the right, no BAD figure
 - [ ] FM RADIO 2.11, MENU with a station playing: the radio's menu comes up and the station plays on without a gap
@@ -1195,6 +1208,15 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] With a WFM frequency on the selected side: the key help over any open app, and the menu over FM RADIO, do not
       start broadcast FM under the app (it started there before)
 - [ ] FM RADIO 2.11 on a system before this build: MENU with a station playing leaves the app for the main screen
+- [ ] FM RADIO playing (on its screen, and with the menu over it), then CHIRP or the web page's read or write on the
+      cable: after it the main screen shows, the station has stopped, the two-way receiver works (a call opens the
+      squelch) and PTT transmits; FM RADIO opens again from its key. After a write, FM RADIO's station is the one
+      written
+- [ ] The menu over FM RADIO with a row being set (W/N showing its list), then a call: the call shows over FM RADIO;
+      with FM RADIO opened from its APPS row, EXIT from it afterwards shows the menu's first page, typed item
+      numbers work and the menu times out
+- [ ] The web page's Tools tab with the menu over FM RADIO: FM RADIO STATION and FM RADIO VOLUME answer "an app is
+      open" (they were taken and then put back by the app); SQUELCH and the other menu rows are still set
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10

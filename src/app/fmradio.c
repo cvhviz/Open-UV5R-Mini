@@ -292,7 +292,9 @@ static void local_date(const RdsInfo_t *r, unsigned *mo, unsigned *d)
 }
 
 /* The radio text on the page's 3 lines of 21: a line ends at a space when one is in its second half, and the next
- * starts at a letter. A word longer than that is cut, and so is what does not fit the third line. */
+ * starts at a letter. A word longer than that is cut. A text that does not fit the 3 lines that way is cut every 21
+ * characters instead, as before 2.10: 63 of its 64 are shown then (2.10 lost the end, "WOPN" of a 62-character
+ * text). */
 static void rt_wrap(const char *rt)
 {
 	unsigned n = 64, at = 0;
@@ -317,6 +319,14 @@ static void rt_wrap(const char *rt)
 		s_r.line[2u + l][k] = 0;
 		at += k;
 	}
+	while (at < n && rt[at] == ' ')
+		at++;
+	if (at < n)
+		for (unsigned l = 0; l < 3u; l++) {
+			for (unsigned i = 0; i < 21u; i++)
+				s_r.line[2u + l][i] = rt[21u * l + i];
+			s_r.line[2u + l][21] = 0;
+		}
 }
 
 /* the RDS page: everything the decoder has, in the lines UI_RdsDraw draws (ui/screen_apps.h) */
