@@ -4503,9 +4503,13 @@ static void call_app(const char *d)
 #define PAIR_MS 120000u
 static uint32_t s_pair_ms;               /* gAppsUptimeMs when pairing mode ends */
 
+#define BT_APPLY_MS 400u
+static uint16_t s_bt_due;                /* ms until the menu's BLUETOOTH value is applied; 0: nothing waits */
+
 /* BLUETOOTH in the menu. On: a phone can pair for two minutes; after that the link is for those that have */
-static void bt_switch(void)
+static void bt_apply(void)
 {
+	s_bt_due = 0;
 	gMonBt = s_bt_on;
 	BT_SetPairable(s_bt_on);
 	s_pair_ms = gAppsUptimeMs + PAIR_MS;
@@ -4513,6 +4517,13 @@ static void bt_switch(void)
 		note("PAIR YOUR PHONE NOW", COLOR_INFO);
 	else if (!bt_app(s_app))
 		BT_Init(0);
+}
+
+/* The value changed. Starting and stopping the controller stops this loop, and a key tapped meanwhile is not seen, so
+ * bg_tick applies it once the keys have been let go for BT_APPLY_MS: UP or DOWN held on the row does it once too */
+static void bt_switch(void)
+{
+	s_bt_due = BT_APPLY_MS;
 }
 
 /* Not in BT SERIAL and BT CHIRP: they have a pairing mode and a line for it, and are for anybody */
@@ -4561,12 +4572,20 @@ static void bg_tick(void)
 
 	if (BT_IsConnected() || taken)
 		alone = gAppsUptimeMs;
+	if (s_bt_due) {
+		if (s_key_held != KEY_INVALID)
+			s_bt_due = BT_APPLY_MS;
+		else if (s_bt_due > APP_TICK_MS)
+			s_bt_due = (uint16_t)(s_bt_due - APP_TICK_MS);
+		else
+			bt_apply();
+	}
 	if (gMonBt && (!taken || s_app == &APP_UPDATE)) {
 		if (gMonBt == 2 && gAppsUptimeMs - alone > 300000u)   /* on by itself, and off by itself */
 			gMonBt = 0;
 		BT_Init(gMonBt ? MON_BtReceive : 0);
 	}
-	if (gMonBt < 2 && gMonBt != s_bt_on && !CRASH_Safe())   /* BT SERIAL's 9 */
+	if (gMonBt < 2 && gMonBt != s_bt_on && !s_bt_due && !CRASH_Safe())   /* BT SERIAL's 9 */
 		s_bt_on = gMonBt;
 	bt_pair_tick();
 #endif
@@ -5072,22 +5091,28 @@ static bool key_holds(KEY_Code_t k)
 static KEY_Code_t key_event(void)
 {
 	static KEY_Code_t last = KEY_INVALID, queued = KEY_INVALID, cand = KEY_INVALID;
-	static uint16_t held, rep, cand_ms;  /* ms */
+	static uint16_t held, rep, cand_ms, at;   /* ms; at: when the keys were last read */
 	static bool pend, fired;             /* last waits for its let-go; its held job was done (or not wanted) */
 	KEY_Code_t raw = KEYBOARD_Poll(), k, out = KEY_INVALID;
+	uint16_t now = (uint16_t)SYSTEM_Ms(), dt = (uint16_t)(now - at);
 
+	at = now;
+	if (dt > 250u)
+		dt = 250u;
 #if MON_ENABLE
 	raw = mon_key(raw);
 #endif
 
-	/* a new reading counts once it has stayed KEY_DEBOUNCE_MS (the loop polls every few ms now). When the last tick
-	 * was long (a scan's sweep, a full redraw) it counts at once: the readings are then further apart than a key's
-	 * bounce, and waiting for a second one lost short taps (personal build, 2026-12-18) */
+	/* a new reading counts once it has stayed KEY_DEBOUNCE_MS (the loop polls every few ms now). When the last
+	 * reading was long ago (a scan's sweep, a full redraw) it counts at once: the readings are then further apart
+	 * than a key's bounce, and waiting for a second one lost short taps (personal build, 2026-12-18). The time is
+	 * that between the two readings, not the last tick's length: the keys are read late in the tick, so a long tick
+	 * could be followed by a reading 2 ms after the last one, and that counted at once with no second look */
 	if (raw != cand) {
 		cand = raw;
-		cand_ms = APP_TICK_MS >= KEY_DEBOUNCE_MS / 2u ? KEY_DEBOUNCE_MS : 0;
+		cand_ms = dt >= KEY_DEBOUNCE_MS / 2u ? KEY_DEBOUNCE_MS : 0;
 	} else if (cand_ms < KEY_DEBOUNCE_MS)
-		cand_ms = (uint16_t)(cand_ms + APP_TICK_MS);
+		cand_ms = (uint16_t)(cand_ms + dt);
 	k = cand_ms >= KEY_DEBOUNCE_MS ? cand : last;
 
 	s_key_held = k;
@@ -8199,6 +8224,10 @@ static const char *put_list(int id, int k)
 	if (id >= M_SET0 && id < M_SETEND) {
 		set_to(&SET_ITEMS[id - M_SET0], k);
 		set_changed(&SET_ITEMS[id - M_SET0]);
+#if MON_ENABLE
+		if (s_bt_due)
+			bt_apply();                  /* no key to miss here: at once, as before */
+#endif
 		return 0;
 	}
 	switch (id) {

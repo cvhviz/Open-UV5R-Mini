@@ -13,6 +13,13 @@
 /* Wait after switching a row before reading the columns. Stock waits SYSTEM_BusDelay(5) (sub_01E3E042) per step;
  * 1 us was too short on a radio (only the top row, wired to GND, worked). */
 #define KEY_SETTLE_US 20u
+/* In real time outside the core: SYSTEM_DelayUs's loop runs about 4x short at 160 MHz (BLUETOOTH ON, FM RADIO), which
+ * left about 7 us. The core has no SYSTEM_WaitUs and stays at the boot clock, so it keeps the loop. */
+#ifdef CORE_BUILD
+#define settle() SYSTEM_DelayUs(KEY_SETTLE_US)
+#else
+#define settle() SYSTEM_WaitUs(KEY_SETTLE_US)
+#endif
 
 static const uint16_t ROW_SET[5]   = { 0x3C0, 0x380, 0x340, 0x2C0, 0x1C0 };
 static const uint16_t ROW_CLEAR[5] = { 0x000, 0x040, 0x080, 0x100, 0x200 };
@@ -55,14 +62,14 @@ KEY_Code_t KEYBOARD_Poll(void)
 	KEY_Code_t key = KEY_INVALID;
 
 	GPIOA->OUT &= ~ROW_MASK; /* all rows low: is anything pressed at all? */
-	SYSTEM_DelayUs(KEY_SETTLE_US);
+	settle();
 	if ((GPIOC->IN & COL_MASK) == COL_MASK)
 		goto done;
 
 	for (unsigned step = 0; step < 5; step++) {
 		GPIOA->OUT |= ROW_SET[step];
 		GPIOA->OUT &= ~ROW_CLEAR[step];
-		SYSTEM_DelayUs(KEY_SETTLE_US);
+		settle();
 		int col = column_low(GPIOC->IN);
 		if (col >= 0) {
 			key = (KEY_Code_t)KEY_TABLE[step][col];
@@ -81,7 +88,7 @@ uint8_t KEYBOARD_RawColumns(unsigned step)
 
 	GPIOA->OUT |= ROW_SET[step % 5];
 	GPIOA->OUT &= ~ROW_CLEAR[step % 5];
-	SYSTEM_DelayUs(KEY_SETTLE_US);
+	settle();
 	c = (uint8_t)((GPIOC->IN & COL_MASK) >> 2);
 	GPIOA->OUT |= ROW_MASK;
 	return c;
