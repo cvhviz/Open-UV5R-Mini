@@ -61,7 +61,7 @@ for (let i = 0; i < 4 && !(await r.state()).includes('screen MAIN'); i++) await 
 for (const c of '146520') await r.key(c);
 await r.wait(1700);
 check(await r.freq() === 146.52, 'A on 146.520: ' + await r.freq());
-check(await r.set('WATCH MODE', 1) === 'SCOPE VIEW', 'WATCH MODE: SCOPE VIEW');
+check(await r.set('WATCH MODE', 0) === 'SCOPE VIEW', 'WATCH MODE: SCOPE VIEW');
 check(await r.set('SCOPE SHOWS', 0) === 'WAVE', 'SCOPE SHOWS: WAVE (the spectrum while nothing is heard)');
 await r.key('EXIT'); await r.key('EXIT');
 
@@ -71,7 +71,7 @@ let s = await r.shot('spec');
 const hs = Array.from({ length: 42 }, (_, i) => column(s, i));
 const others = hs.filter((_, i) => Math.abs(i - 25) > 1 && i !== 21);   // 21: the frequency's own, a line to the top
 check(hs[25] >= 8 && Math.max(...others) <= 3, 'the signal stands up in column 25: ' + hs.join(','));
-check(px(s, 2 + 3 * 25, 107) === WARN, 'and is marked in yellow');
+check(px(s, 2 + 3 * 25, 109 - hs[25]) === TEXT, 'and is marked with a white cap (personal build: columns in their level\'s color)');
 check(px(s, 65, FLOOR) === ACCENT && px(s, 66, FLOOR) === ACCENT && px(s, 64, FLOOR) === 0 && px(s, 65, 110) === TEXT && px(s, 64, 111) === TEXT
       && px(s, 65, 109) === 0, 'the frequency\'s own: blue, 2 px wide as the others, a white arrow under it at y 110-111, y 109 clear');
 check(count(s, WARN, 89, 97) > 40, 'its frequency in yellow in the STEP row\'s place (PK 146.57000)');
@@ -114,7 +114,7 @@ check(mark === 41 && px(s, 124, FLOOR) === 0 && px(s, 125, 110) === TEXT && px(s
 check(await r.freq() !== 146.52, 'and it is scanning: ' + await r.freq());
 await r.key('EXIT');
 await r.wait(600);
-check(await r.set('WATCH MODE', 0) === 'SINGLE VFO', 'SINGLE VFO');
+check(await r.set('WATCH MODE', 1) === 'SINGLE VFO', 'SINGLE VFO');
 await r.key('EXIT'); await r.key('EXIT');
 await r.wait(600);
 s = await r.shot('single');

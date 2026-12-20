@@ -40,7 +40,7 @@ await r.wait(3000);
 for (let i = 0; i < 4 && !(await r.state()).includes('screen MAIN'); i++) await r.key('EXIT');
 const tune = async f => { for (const c of f) await r.key(c); await r.wait(1700); };
 
-check(await r.watch(1) === 'SCOPE VIEW', 'SCOPE VIEW while the sides are set (A/B exchanges them)');
+check(await r.watch(0) === 'SCOPE VIEW', 'SCOPE VIEW while the sides are set (A/B exchanges them)');
 await r.key('AB');
 await tune('446000');
 check(await r.freq() === 446, 'B on 446.000: ' + await r.freq());

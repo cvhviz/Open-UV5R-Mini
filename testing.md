@@ -1114,6 +1114,7 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] WATCH MODE SINGLE VFO: the name (or a VFO's frequency) large and a channel's frequency twice the font, in one
       display window, a VFO's step there in gray; the badges, the tags with the tone, the TX row and the bottom line
       as before; readable at arm's length
+- [ ] WATCH MODE in the order SCOPE VIEW, SINGLE VFO, DUAL WATCH (the key and the menu); the view a radio had is kept
 - [ ] Scanning: the SCAN tag blue (the theme's accent) with dark text, green while stopped on a signal
 - [ ] One side: the bottom line going from the other side's badge to "RX 0:42" leaves no line of the badge behind
 - [ ] NRFB receive lock: a channel that used to go deaf (the bar flat until tuned away and back) hears; "RX RELOCKED"

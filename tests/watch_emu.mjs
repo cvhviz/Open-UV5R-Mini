@@ -52,7 +52,7 @@ class Emu extends LineLink {
 
 const r = new Emu();
 await r.cmd('ping');
-check(await r.mode(1) === 'SCOPE VIEW', 'SCOPE VIEW');
+check(await r.mode(0) === 'SCOPE VIEW', 'SCOPE VIEW');
 // side B on another frequency: one side is shown, so A/B exchanges the sides' channels and A is tuned twice
 await r.key('AB');
 for (const c of '446000') await r.key(c);
@@ -63,7 +63,7 @@ check(await r.freq() === '145.520', 'A on 145.520');
 const scope = await r.shot('scope');
 // one side: always A, so that PTT-A sends on what is shown; A/B exchanges the two sides' channels
 const badge = hex => [...Array(9).keys()].map(y => hex.slice(((14 + y) * 128 + 2) * 4, ((14 + y) * 128 + 11) * 4)).join('');
-check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO');
+check(await r.mode(1) === 'SINGLE VFO', 'SINGLE VFO');
 const oneA = await r.shot('one_a');
 const badgeA = badge(r.last);
 check(oneA !== scope, 'SINGLE VFO is drawn differently from SCOPE VIEW');
@@ -76,7 +76,7 @@ check(await r.shot('one_a2') === oneA && await r.freq() === '145.520', 'A/B back
 // B selected on two sides, then SINGLE VFO: B's channel moves to A and is shown there
 check(await r.mode(2) === 'DUAL WATCH', 'DUAL WATCH, B selected');
 await r.key('AB');
-check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO again');
+check(await r.mode(1) === 'SINGLE VFO', 'SINGLE VFO again');
 await r.shot('one_from_b');
 check(await r.freq() === '446.000' && badge(r.last) === badgeA, "B's channel (446.000) shown as A");
 await r.key('AB');
@@ -100,7 +100,7 @@ for (let y = 118; y < 126; y++) for (let x = 60; x < 96; x++) line ||= px(r.last
 check(line, 'the bottom line keeps the signal past the first second, with the time');
 r.p.stdin.write('RX 0\n');
 await r.wait(1500);
-check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO again');
+check(await r.mode(1) === 'SINGLE VFO', 'SINGLE VFO again');
 await r.save(FILE);
 r.end();
 
