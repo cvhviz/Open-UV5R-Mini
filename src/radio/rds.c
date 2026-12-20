@@ -1,5 +1,13 @@
 /* Open-UV5R-Mini: RDS receive. See radio/rds.h. Our own code, from the public RDS standard (IEC 62106). */
 #include "radio/rds.h"
+#include <stddef.h>
+
+/* The modules read RdsInfo_t (RDS_Info): a field that moves, or a new size, is a new major in modules.def */
+_Static_assert(sizeof(RdsInfo_t) == 160u && offsetof(RdsInfo_t, ct_state) == 127u
+               && offsetof(RdsInfo_t, group_seen) == 128u && offsetof(RdsInfo_t, ptyn_state) == 130u
+               && offsetof(RdsInfo_t, groups) == 132u && offsetof(RdsInfo_t, sync_lost) == 144u
+               && offsetof(RdsInfo_t, good_s) == 146u && offsetof(RdsInfo_t, dropped) == 148u
+               && offsetof(RdsInfo_t, win_drop) == 156u, "RdsInfo_t's layout is part of the modules' interface");
 
 #if defined(__PI32V2__)
 #define RDS_RAMFUNC __attribute__((section(".ramfunc.rds")))
@@ -149,7 +157,12 @@ RDS_RAMFUNC void RDS_FeBlock(const volatile int32_t *x, uint32_t n)
 	if (corr > 0 && nph > ph)
 		cyc--;
 	else if (corr < 0 && nph < ph)
-		cyc++;
+		/* Forward over the boundary: stop just short of it, and the next pair crosses it in the loop above, where a
+		 * value is handed on. Until 2026-12-20 the cycle was counted here, and when it was an even one its value was
+		 * never handed on: the bit timing moved an eighth of a bit each time, and after eight of them (about 100 s
+		 * on the made-up station of tests/rds_fields_host, with no noise) a bit was read twice and block sync was
+		 * lost for a second or two. */
+		nph = 0xFFFFFFFFu;
 	ph = nph;
 	if (s_inc - s_inc0 + (s_inc0 >> 7) > (s_inc0 >> 6))   /* more than 0.8% off: start again */
 		s_inc = s_inc0;
@@ -197,6 +210,17 @@ static uint8_t  s_flag_cand, s_flag_runs[3];   /* TP, TA, MS as heard (a bit eac
 static uint8_t  s_ps_twice;             /* the name's pairs heard the same twice running, a bit each (personal build) */
 static uint8_t  s_rt_ab;                /* bit 0: the radio text's A/B flag; bit 1: the other value seen once;
                                          * bits 4-7: the station name's pairs heard in this round (personal build) */
+/* Personal build, 2026-12-20: what a station may leave out (rds.h) */
+enum { OPT_AF = 1, OPT_4A = 2, OPT_10A = 4, OPT_LFMF = 8 };
+static uint8_t  s_opt;                  /* OPT_AF: an AF list's count code came; OPT_4A, OPT_10A: such a group came
+                                         * (clean A with our PI, clean B); OPT_LFMF: the next AF code is an LF/MF one */
+static uint8_t  s_af_left;              /* codes still due in the AF list that is open (0: none is) */
+static uint8_t  s_af_once[26];          /* AF codes 1-204 that came once in a list, a bit each */
+static uint32_t s_ptyn_cand[2];         /* each PTYN segment's 4 characters as last heard */
+static uint8_t  s_ptyn_st;              /* bits 0-1: the A/B flag each was heard with; 2: the flag of what is shown;
+                                         * 4-5: the segment is shown; 6-7: it was heard at all */
+static uint32_t s_ct_mjd, s_ct_bit;     /* the clock's day, and the bit count (s_bits) at its last minute */
+static uint16_t s_sure_n;               /* groups with a sure B, for good_s: 57 are 5 s */
 static bool     s_changed;
 
 static uint16_t syndrome(uint32_t w)
@@ -265,31 +289,88 @@ static void af_add(uint8_t c)
 	}
 }
 
-/* 4A: Modified Julian Day (17 bits), UTC hour and minute, local offset in half hours (IEC 62106 annex G) */
-static void ct(uint16_t b, uint16_t c, uint16_t d)
+/* One AF code of a 0A group's block C (IEC 62106 3.2.1.6): 224 + n opens a list of n codes (method A: n frequencies;
+ * method B: the list's own frequency, then pairs of it and another), 1-204 is 87.6 MHz + 0.1 MHz a step, 205 a
+ * filler, 250 says the next code is an LF/MF frequency. Until 2026-12-20 every code from 1 to 204 was listed at
+ * once: no count code needed, an LF/MF code shown as an FM frequency, and one wrong block put a frequency on the
+ * page for good. Now a frequency is listed when it came twice, each time inside a list. */
+static void af_code(uint8_t c)
 {
-	int32_t mjd = (int32_t)((uint32_t)(b & 3u) << 15 | c >> 1);
-	int32_t y, m, day, k;
-	uint8_t hour = (uint8_t)((c & 1u) << 4 | d >> 12), min = (uint8_t)((d >> 6) & 63u);
-	int8_t off = (int8_t)(d & 31u);
-
-	if (mjd < 15079 || hour > 23u || min > 59u)
+	if (c >= 224u && c <= 249u) {
+		s_af_left = (uint8_t)(c - 224u);
+		s_opt &= (uint8_t)~OPT_LFMF;
+		if (s_af_left)
+			s_opt |= OPT_AF;
 		return;
-	if (d & 32u)
-		off = (int8_t)-off;
+	}
+	if (c == 250u && s_af_left) {
+		s_opt |= OPT_LFMF;
+		return;
+	}
+	if (!s_af_left || c < 1u || c > 204u)   /* no list open (a group was lost, or none is sent), filler, not assigned */
+		return;
+	s_af_left--;
+	if (s_opt & OPT_LFMF) {
+		s_opt &= (uint8_t)~OPT_LFMF;
+		return;
+	}
+	if (s_af_once[c >> 3] & (1u << (c & 7u)))
+		af_add(c);
+	else
+		s_af_once[c >> 3] |= (uint8_t)(1u << (c & 7u));
+}
+
+/* the clock's day (Modified Julian Day) as year, month, day (IEC 62106 annex G) */
+static void ct_date(void)
+{
+	int32_t mjd = (int32_t)s_ct_mjd, y, m, day, k;
+
 	y = (mjd * 100 - 1507820) / 36525;                   /* Y' = int((MJD - 15078.2) / 365.25) */
 	m = (mjd * 10000 - 149561000 - (y * 36525 / 100) * 10000) / 306001;   /* M' */
 	day = mjd - 14956 - y * 36525 / 100 - m * 306001 / 10000;
 	k = (m == 14 || m == 15) ? 1 : 0;
 	y += k;
 	m = m - 1 - k * 12;
-	s_info.ct = true;
 	s_info.ct_year = (uint16_t)(1900 + y);
 	s_info.ct_month = (uint8_t)m;
 	s_info.ct_day = (uint8_t)day;
+}
+
+/* 4A: Modified Julian Day (17 bits), UTC hour (its top bit in block C, the rest in D) and minute, local offset in
+ * half hours with a sign. Only what can be a date and time: 2020 to 2099, 0-23, 0-59, at most 14 hours off. */
+static void ct(uint16_t b, uint16_t c, uint16_t d)
+{
+	uint32_t mjd = (uint32_t)(b & 3u) << 15 | c >> 1;
+	uint8_t hour = (uint8_t)((c & 1u) << 4 | d >> 12), min = (uint8_t)((d >> 6) & 63u);
+	int8_t off = (int8_t)(d & 31u);
+
+	if (mjd < 58849u || mjd > 88068u || hour > 23u || min > 59u || off > 28)
+		return;
+	if (d & 32u)
+		off = (int8_t)-off;
+	s_ct_mjd = mjd;
+	s_ct_bit = s_bits;                   /* the group ends on the minute */
+	ct_date();
+	s_info.ct = true;
 	s_info.ct_hour = hour;
 	s_info.ct_min = min;
 	s_info.ct_offset = off;
+	s_changed = true;
+}
+
+/* A minute of bits (1187.5 a second) since the clock's last one: the time shown goes on between two 4A groups, and
+ * when the next ones are not received */
+static void ct_minute(void)
+{
+	s_ct_bit += 71250u;
+	if (++s_info.ct_min == 60u) {
+		s_info.ct_min = 0;
+		if (++s_info.ct_hour == 24u) {
+			s_info.ct_hour = 0;
+			s_ct_mjd++;
+			ct_date();
+		}
+	}
 	s_changed = true;
 }
 
@@ -314,13 +395,12 @@ static void flag_seen(unsigned i, bool v, bool *shown)
 	}
 }
 
-static void group_done(void)
+static void group(void)
 {
 	uint16_t b = s_g[1];
 	unsigned type = b >> 12, ver = (b >> 11) & 1u;
+	bool own;
 
-	if (!(s_mask & 2u))
-		return;
 	s_info.groups++;
 	s_info.group_seen |= (uint16_t)(1u << type);
 	if (sure() & 2u) {                   /* PTY: from a sure B, the same three times running (a weak signal's wrong
@@ -344,6 +424,8 @@ static void group_done(void)
 		}
 		s_pi_cand = s_g[0];
 	}
+	/* this station's group for certain: A and B without a bit corrected, A our PI */
+	own = (s_clean & 3u) == 3u && s_info.pi && s_g[0] == s_info.pi;
 	if (type == 0u) {                    /* 0A/0B: flags, two characters of the station name, two AFs (0A) */
 		unsigned seg = b & 3u;
 		if (sure() & 2u) {               /* the flags only from a sure B */
@@ -378,25 +460,44 @@ static void group_done(void)
 				s_ps_twice = 0;
 			}
 		}
-		if (ver == 0u && (s_clean & 4u))
-			for (unsigned k = 0; k < 2u; k++) {
-				uint8_t c = (uint8_t)(k ? s_g[2] : s_g[2] >> 8);
-				if (c >= 1u && c <= 204u)
-					af_add(c);
-			}
+		if (ver == 0u && (s_clean & 4u) && (sure() & 2u)) {   /* AF: a clean C, and a sure B says it is a 0A's */
+			af_code((uint8_t)(s_g[2] >> 8));
+			af_code((uint8_t)s_g[2]);
+		}
 	} else if (type == 1u && ver == 0u && (s_mask & 4u)) {   /* 1A: variant 0 carries the country code */
 		if (((s_g[2] >> 12) & 7u) == 0u && s_info.ecc != (uint8_t)s_g[2]) {
 			s_info.ecc = (uint8_t)s_g[2];
 			s_changed = true;
 		}
-	} else if (type == 4u && ver == 0u && (s_clean & 14u) == 14u) {   /* 4A: clock time, only from clean blocks */
-		ct(s_g[1], s_g[2], s_g[3]);
-	} else if (type == 10u && ver == 0u && (sure() & 14u) == 14u) {  /* 10A: programme type name, from sure blocks */
-		unsigned seg = b & 1u;
-		set_char(s_info.ptyn, 4u * seg, (uint8_t)(s_g[2] >> 8));
-		set_char(s_info.ptyn, 4u * seg + 1u, (uint8_t)s_g[2]);
-		set_char(s_info.ptyn, 4u * seg + 2u, (uint8_t)(s_g[3] >> 8));
-		set_char(s_info.ptyn, 4u * seg + 3u, (uint8_t)s_g[3]);
+	} else if (type == 4u && ver == 0u) {   /* 4A: clock time, only from a group whose four blocks all came clean
+		                                     * (until 2026-12-20 A was not asked for) */
+		if (own)
+			s_opt |= OPT_4A;
+		if (own && s_clean == 15u)
+			ct(s_g[1], s_g[2], s_g[3]);
+	} else if (type == 10u && ver == 0u) {  /* 10A: programme type name, 4 characters a segment */
+		unsigned seg = b & 1u, ab = (b >> 4) & 1u;
+		uint32_t v = (uint32_t)s_g[2] << 16 | s_g[3];
+
+		if (own)
+			s_opt |= OPT_10A;
+		if ((sure() & 14u) != 14u)       /* from sure blocks */
+			return;
+		/* A segment is shown when it came the same twice running, with the same A/B flag (until 2026-12-20 each
+		 * was shown as it came, and the flag was not read). A segment under the other flag is a new name: the
+		 * half still shown from the old one goes. */
+		if ((s_ptyn_st & (0x40u << seg)) && s_ptyn_cand[seg] == v && ((s_ptyn_st >> seg) & 1u) == ab) {
+			if (((s_ptyn_st >> 2) & 1u) != ab) {
+				s_ptyn_st = (uint8_t)((s_ptyn_st & ~(4u | 0x30u)) | ab << 2);
+				for (unsigned i = 0; i < 4u; i++)
+					set_char(s_info.ptyn, 4u * (seg ^ 1u) + i, ' ');
+			}
+			s_ptyn_st |= (uint8_t)(0x10u << seg);
+			for (unsigned i = 0; i < 4u; i++)
+				set_char(s_info.ptyn, 4u * seg + i, (uint8_t)(v >> (24u - 8u * i)));
+		}
+		s_ptyn_cand[seg] = v;
+		s_ptyn_st = (uint8_t)((s_ptyn_st & ~(1u << seg)) | ab << seg | 0x40u << seg);
 	} else if (type == 2u) {             /* 2A: four characters of radio text, 2B: two */
 		unsigned seg = b & 15u, ab = (b >> 4) & 1u;
 		if (!(sure() & 2u))              /* B not sure: where the text goes and its A/B are not known */
@@ -422,6 +523,28 @@ static void group_done(void)
 			set_char(s_info.rt, 2u * seg + 1u, (uint8_t)s_g[3]);
 		}
 	}
+}
+
+static void opt_state(uint8_t *st, bool heard, bool coming, unsigned none_s)
+{
+	uint8_t v = heard ? RDS_OPT_HEARD : coming ? RDS_OPT_COMING : s_info.good_s >= none_s ? RDS_OPT_NONE : RDS_OPT_WAIT;
+
+	if (*st != v) {
+		*st = v;
+		s_changed = true;
+	}
+}
+
+static void group_done(void)
+{
+	if (!(s_mask & 2u))
+		return;
+	group();
+	if ((sure() & 2u) && s_sure_n < 65535u)
+		s_info.good_s = (uint16_t)(++s_sure_n * 5u / 57u);   /* 11.4 groups a second */
+	opt_state(&s_info.ct_state, s_info.ct, s_opt & OPT_4A, RDS_NONE_CT_S);
+	opt_state(&s_info.ptyn_state, (s_ptyn_st & 0x30u) == 0x30u, s_opt & OPT_10A, RDS_NONE_PTYN_S);
+	opt_state(&s_info.af_state, s_info.naf != 0u, s_opt & OPT_AF, RDS_NONE_AF_S);
 }
 
 /* a block for slot s (0 A .. 3 D) */
@@ -490,6 +613,7 @@ static void bit_in(uint8_t b)
 		s_blk_n = s_blk_bad = 0;
 		s_nb = 0;
 		s_mask = 0;                      /* the block before is not kept: the first whole group starts at the next A */
+		s_af_left = 0;                   /* nor the AF list that was open: its count code comes round again */
 		block(s_w, SLOT[t]);
 		s_exp = (uint8_t)((SLOT[t] + 1u) & 3u);
 		return;
@@ -583,6 +707,13 @@ void RDS_Reset(uint32_t fs_mpx)
 	for (int i = 0; i < 3; i++)
 		s_flag_runs[i] = 0;
 	s_rt_ab = 2;
+	s_opt = s_af_left = 0;
+	for (unsigned i = 0; i < sizeof s_af_once; i++)
+		s_af_once[i] = 0;
+	s_ptyn_cand[0] = s_ptyn_cand[1] = 0;
+	s_ptyn_st = 0;
+	s_ct_mjd = s_ct_bit = 0;
+	s_sure_n = 0;
 	s_info = (RdsInfo_t){ 0 };
 	for (int i = 0; i < 8; i++)
 		s_info.ps[i] = ' ';
@@ -678,6 +809,8 @@ bool RDS_Poll(void)
 		s_win_lost = s_info.sync_lost;
 		s_changed = true;
 	}
+	while (s_info.ct && s_bits - s_ct_bit >= 71250u)
+		ct_minute();
 	if (s_info.pilot != s_lock) {
 		s_info.pilot = s_lock;
 		s_changed = true;

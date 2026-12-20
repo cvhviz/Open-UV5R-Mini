@@ -1532,6 +1532,38 @@ int main(int argc, char **argv)
 		UI_RdsDraw(&rp, true);
 		snprintf(path, sizeof path, "%s/app_rds.ppm", dir);
 		dump(path);
+		{                                /* a station that sends no type name and no AF, its clock not heard yet:
+			                              * the rows as the app fills them from RdsInfo_t's states (FM RADIO 2.9) */
+			static UiRds_t rn;
+			rn = rp;
+			strcpy(rn.line[6], "PTYN|NOT SENT");
+			strcpy(rn.line[7], "TIME|RECEIVING");
+			strcpy(rn.line[8], "AF|NOT SENT");
+			UI_RdsDraw(&rn, false);      /* as a change from the page before, then whole: the same picture */
+			snprintf(path, sizeof path, "%s/app_rds_notsent.ppm", dir);
+			dump(path);
+			{
+				static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+				memcpy(keep, fb, sizeof fb);
+				UI_RdsDraw(&rn, true);
+				if (memcmp(keep, fb, sizeof fb)) {
+					printf("FAIL: the RDS page's NOT SENT rows drawn as a change\n");
+					return 1;
+				}
+			}
+			UI_RdsDraw(&rp, false);
+			UI_RdsDraw(&rn, false);
+			UI_RdsDraw(&rp, false);      /* and back: nothing of the longer words stays */
+			{
+				static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+				memcpy(keep, fb, sizeof fb);
+				UI_RdsDraw(&rp, true);
+				if (memcmp(keep, fb, sizeof fb)) {
+					printf("FAIL: the RDS page after the NOT SENT rows\n");
+					return 1;
+				}
+			}
+		}
 		fm.dial = 1041;                  /* from the RDS page to the dial (the app draws whole; a change must do) */
 		strcpy(fm.bottom, "=SEEK|A/B RDS");
 		UI_FmDraw(&fm, false);
