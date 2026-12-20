@@ -1201,7 +1201,7 @@ static void main_view(UiMain_t *v)
 	v->dual_watch = s_dw_runs;           /* gone while it is paused (Sean, 2026-11-28) */
 	copy_text(v->name, gRadioName, sizeof v->name);   /* in the top bar */
 	v->single = !gStock.raw[SET_DUAL_WATCH];   /* SINGLE VFO and SCOPE VIEW */
-	v->simple = v->single && s_one;     /* personal build: SINGLE VFO is the large view (ui/screen_main.h) */
+	v->simple = v->single && s_one;     /* personal build: SINGLE VFO with the name and frequency larger (ui/screen_main.h) */
 	v->scope = UI_SCOPE_NONE;
 	if (v->single && !s_one) {
 		bool bars = s_scope_kind == SCOPE_BARS;
@@ -1285,7 +1285,7 @@ static void main_view(UiMain_t *v)
 		*p++ = 'S';
 		*p = 0;
 		v->bottom_color = COLOR_TX;
-	} else if ((RADIO_State() == RADIO_TX || RADIO_State() == RADIO_RX_OPEN) && !cw_shown() && !v->simple
+	} else if ((RADIO_State() == RADIO_TX || RADIO_State() == RADIO_RX_OPEN) && !cw_shown()
 	           && (s_trx_ms >= 1000u || (RADIO_State() == RADIO_RX_OPEN && v->side[tuned].dbm))) {
 		/* how long this transmission or reception has gone on: "TX 0:42". Receiving: the time and the signal, from
 		 * the start; the side on two ("A 0:42 S9+10 -79"), "RX" on one ("RX 0:42 S9+10 -79"). The bars have no
@@ -1350,7 +1350,7 @@ static void main_view(UiMain_t *v)
 		/* VOX keys the radio on any sound (a key beep, a breath): always in sight while on (Sean, 2026-11-27) */
 		copy_text(v->bottom, "VOX ON", sizeof v->bottom);
 		v->bottom_color = COLOR_WARN;
-	} else if (v->single && !v->simple) {   /* the large SINGLE VFO leaves the other side out */
+	} else if (v->single) {
 		/* one side shown: the other one in gray, so A/B is not a jump in the dark: its badge and number tag, as its
 		 * panel has them, then the channel's name or the frequency ("(B) [012] RPT 70CM", "(B) [VFO] 446.00625";
 		 * before 2026-12-18 "B CH-012 RPT 70CM") */

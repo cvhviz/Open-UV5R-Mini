@@ -1111,9 +1111,10 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       7/10, red from 9/10
 - [ ] One side with SCOPE VIEW: the bottom line's B badge and channel number stay still while the noise floor at the
       right changes; two sides: the badge stays still while the receive time counts
-- [ ] WATCH MODE SINGLE VFO, the large view: CH and number (or VFO) and RX/TX/SCAN twice the font; the name or the
-      frequency three times where it fits; a channel's frequency under it; a tall signal bar; the S reading while
-      receiving and HIGH or LOW while sending; short notices twice the font at the bottom; readable at arm's length
+- [ ] WATCH MODE SINGLE VFO: the name (or a VFO's frequency) large and a channel's frequency twice the font, in one
+      display window, a VFO's step there in gray; the badges, the tags with the tone, the TX row and the bottom line
+      as before; readable at arm's length
+- [ ] One side: the bottom line going from the other side's badge to "RX 0:42" leaves no line of the badge behind
 - [ ] NRFB receive lock: a channel that used to go deaf (the bar flat until tuned away and back) hears; "RX RELOCKED"
       on the bottom line when a new calibration fixed it, "RX NO LOCK: RETUNE" when six did not; neither shows on
       ordinary tuning
