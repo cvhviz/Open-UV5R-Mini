@@ -99,6 +99,21 @@ static int fm_whole(const UiFm_t *f, const char *what)
 			}
 	return 0;
 }
+/* the RDS page the same way: as the changes drew it against drawn whole */
+static int rds_whole(const UiRds_t *r, const char *what)
+{
+	static uint16_t inc[LCD_HEIGHT][LCD_WIDTH];
+
+	memcpy(inc, fb, sizeof fb);
+	UI_RdsDraw(r, true);
+	for (int yy = UI_BAR_H; yy < LCD_HEIGHT; yy++)
+		for (int xx = 0; xx < LCD_WIDTH; xx++)
+			if (inc[yy][xx] != fb[yy][xx]) {
+				printf("FAIL: RDS page %s: drawn whole differs first at x %d y %d\n", what, xx, yy);
+				return 1;
+			}
+	return 0;
+}
 int      gAppsChannel;
 static uint32_t listening;
 void     RADIO_ProbeBegin(void) {}
@@ -1581,6 +1596,178 @@ int main(int argc, char **argv)
 			}
 		}
 		fm.dial = 0;
+
+		/* FM RADIO in the main screen's look (2026-12-20): the frequency and the name in a display window. Each view
+		 * at the band's ends and inside it, with RDS and without, every step drawn as a change and compared with
+		 * the screen drawn whole. WAVE is SCOPE SHOWS WAVE, which FM RADIO does not follow now: its picture is the
+		 * bars'. */
+		{
+			static const struct { uint16_t t; const char *f; } F[] = {
+				{ 640, "64.0" }, { 881, "88.1" }, { 1015, "101.5" }, { 1079, "107.9" }, { 1080, "108.0" } };
+			static const char *const VIEW[] = { "bars", "wave", "dial" };
+
+			for (unsigned v = 0; v < 3u; v++)
+				for (unsigned i = 0; i < 2u * (sizeof F / sizeof *F); i++) {
+					unsigned k = i / 2u;
+					bool rds = i & 1u;
+					char what[48];
+
+					s_pv_bars = v != 1u;
+					fm.dial = v == 2u ? F[k].t : 0;
+					strcpy(fm.bottom, v == 0 ? "=SEEK|A/B DIAL" : "=SEEK|A/B RDS");
+					strcpy(fm.freq, F[k].f);
+					fm.stereo = rds;
+					fm.level = (uint8_t)(rds ? 84 : 30 + 10 * k);
+					fm.level_pk = (uint8_t)(fm.level + 9);
+					strcpy(fm.ps, rds ? "WOPN FM " : "");
+					strcpy(fm.rt, rds ? "NOW PLAYING: SOME SON" : "");
+					strcpy(fm.call, rds ? "WOPN" : "");
+					strcpy(fm.pty, rds ? (k & 1u ? "SOFT RCK" : "COUNTRY") : "");
+					strcpy(fm.clock, rds ? "14:05" : "");
+					gAppsUptimeMs += 60u;
+					UI_FmDraw(&fm, false);
+					snprintf(path, sizeof path, "%s/fm_%s_%u%s.ppm", dir, VIEW[v], F[k].t, rds ? "_rds" : "");
+					dump(path);
+					snprintf(what, sizeof what, "%s at %s%s", VIEW[v], F[k].f, rds ? " with RDS" : "");
+					if (fm_whole(&fm, what))
+						return 1;
+				}
+			s_pv_bars = true;
+			fm.dial = 0;
+			strcpy(fm.freq, "101.5");
+			strcpy(fm.bottom, "=SEEK|A/B DIAL");
+			UI_FmDraw(&fm, false);
+			/* the bottom line: typed digits and a message over the keys, and the keys again */
+			strcpy(fm.bottom, "TUNE 10_");
+			fm.bottom_warn = true;
+			UI_FmDraw(&fm, false);
+			snprintf(path, sizeof path, "%s/fm_typed.ppm", dir);
+			dump(path);
+			if (fm_whole(&fm, "typed digits over the keys"))
+				return 1;
+			strcpy(fm.bottom, "64-108 MHZ ONLY");
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "a message"))
+				return 1;
+			strcpy(fm.bottom, "=SEEK|A/B DIAL");
+			fm.bottom_warn = false;
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "the keys after a message"))
+				return 1;
+			/* radio text before any name, the name, the text large in its place, and the name again */
+			fm.ps[0] = fm.rt[0] = fm.call[0] = fm.pty[0] = 0;
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "NO RDS"))
+				return 1;
+			strcpy(fm.rt, "TEXT WITH NO NAME YET");
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "radio text with no name"))
+				return 1;
+			strcpy(fm.ps, "LONGNAME");
+			strcpy(fm.call, "7B33");
+			UI_FmDraw(&fm, false);
+			snprintf(path, sizeof path, "%s/fm_longname.ppm", dir);
+			dump(path);
+			if (fm_whole(&fm, "a name of 8"))
+				return 1;
+			strcpy(fm.title, "NOW PLAYIN");
+			strcpy(fm.rt, "LONGNAME");
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "the text large"))
+				return 1;
+			fm.title[0] = 0;
+			strcpy(fm.rt, "NOW PLAYING: SOME SON");
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "the name after the text"))
+				return 1;
+			/* the start's diagnostics in the panel's and the tags' place, on the bars and on the dial, and gone */
+			for (unsigned v = 0; v < 2u; v++) {
+				fm.dial = v ? 1015 : 0;
+				UI_FmDraw(&fm, false);
+				strcpy(fm.diag[0], "S9 CK 0001 0002");
+				strcpy(fm.diag[1], "H 12000 A 0");
+				strcpy(fm.diag[2], "IRQ 1302 OUT 48000 XY");
+				fm.ps[0] = fm.rt[0] = 0;
+				UI_FmDraw(&fm, false);
+				snprintf(path, sizeof path, "%s/fm_diag.ppm", dir);
+				dump(path);
+				if (fm_whole(&fm, "diagnostics"))
+					return 1;
+				strcpy(fm.diag[1], "H 11000 A 1");
+				UI_FmDraw(&fm, false);
+				if (fm_whole(&fm, "diagnostics changed"))
+					return 1;
+				memset(fm.diag, 0, sizeof fm.diag);
+				strcpy(fm.ps, "WOPN");
+				UI_FmDraw(&fm, false);
+				if (fm_whole(&fm, "after the diagnostics"))
+					return 1;
+			}
+			strcpy(fm.freq, "TX");       /* not a frequency: centered as it is, and a frequency after it */
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "a frequency that is none"))
+				return 1;
+			strcpy(fm.freq, "98.7");
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "a frequency again"))
+				return 1;
+			fm.dial = 0;
+		}
+
+		/* The RDS page of FM RADIO 2.10, each drawn as a change from the one before and compared with the page drawn
+		 * whole: all there, nothing yet, what the station does not send, a long radio text, many AF, an
+		 * announcement on a speech station, and the lines of a module before 2.10. */
+		{
+			static const struct { const char *shot, *right; const char *l[UI_RDS_LINES]; } P[] = {
+				{ "rds_full", "101.1", { "WOPN    ", "WOPN|COUNTRY|TP|M", "NOW PLAYING: SOME ", "SONG BY SOMEONE ON ",
+				  "WOPN 101.1", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|21:45 11-26 -5H", "AF|101.1 103.3",
+				  "G108D S3 D420", "11", "BAD 3%" } },
+				{ "rds_empty", "88.1", { "", "NO PI", "", "", "", "PI|", "PTYN|", "TIME|", "AF|", "G0 S0 D0", "00", "" } },
+				{ "rds_pilot", "88.1", { "", "NO PI", "", "", "", "PI|", "PTYN|", "TIME|", "AF|", "G12 S0 D0", "01",
+				  "BAD 100%" } },
+				{ "rds_coming", "88.1", { "", "54A8|S", "", "", "", "PI|54A8", "PTYN|RECEIVING", "TIME|",
+				  "AF|RECEIVING", "G12 S0 D0", "11", "BAD 12%" } },
+				{ "rds_notsent", "88.1", { "KQAV FM ", "KQAV|SOFT RCK|M", "KQAV 88.1 THE VALLEY", "", "",
+				  "PI|54A8", "PTYN|NOT SENT", "TIME|NOT SENT", "AF|NOT SENT", "G9 S0 D0", "11", "BAD 0%" } },
+				{ "rds_long", "107.9", { "CLASSIC ", "WXYZ|CLS ROCK|TP|M", "ABCDEFGHIJKLMNOPQRSTU", "VWXYZ0123456789ABCDEF",
+				  "GHIJKLMNOPQRSTUVWXYZ0", "PI|9F21 ECC A0", "PTYN|CLASSICS", "TIME|00:05 01-01 +5.5",
+				  "AF|NO OTHER", "G999D S99 D9999", "11", "B100%" } },
+				{ "rds_af", "64.0", { "RADIO 1 ", "C201|NEWS|TP|TA|S", "TRAFFIC: THE A1 IS ", "CLOSED NORTH OF THE ",
+				  "RIVER UNTIL 18:00", "PI|C201 ECC E1", "PTYN|TRAFFIC", "TIME|17:42 12-20 +1H",
+				  "AF|88.1 90.3 +22", "G40T S1 D12", "11", "BAD 7%" } },
+				{ "rds_old", "101.1", { "WOPN    ", "WOPN|COUNTRY|TP|MUSIC", "NOW PLAYING: SOME SON", "G BY SOMEONE ON WOPN ",
+				  "101.1                ", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|02:45 11-27 -5H", "AF|101.1 103.3",
+				  "G108D S3 D420", "11", "" } },
+				{ "rds_call", "108.0", { "WOPN    ", "WOPN", "", "", "", "PI|7B33 ECC A0", "PTYN|", "TIME|RECEIVING",
+				  "AF|", "G0 S0 D0", "10", "BAD 1%" } },
+			};
+			static UiRds_t q;
+
+			for (unsigned i = 0; i < sizeof P / sizeof *P; i++) {
+				memset(&q, 0, sizeof q);
+				strcpy(q.right, P[i].right);
+				for (int l = 0; l < UI_RDS_LINES; l++)
+					if (strlen(P[i].l[l]) > 21u) {
+						printf("FAIL: %s line %d is too long\n", P[i].shot, l);
+						return 1;
+					} else
+						strcpy(q.line[l], P[i].l[l]);
+				UI_RdsDraw(&q, false);
+				snprintf(path, sizeof path, "%s/%s.ppm", dir, P[i].shot);
+				dump(path);
+				if (rds_whole(&q, P[i].shot))
+					return 1;
+			}
+			for (unsigned i = sizeof P / sizeof *P; i-- > 0;) {   /* and back down the list */
+				memset(&q, 0, sizeof q);
+				strcpy(q.right, P[i].right);
+				for (int l = 0; l < UI_RDS_LINES; l++)
+					strcpy(q.line[l], P[i].l[l]);
+				UI_RdsDraw(&q, false);
+				if (rds_whole(&q, P[i].shot))
+					return 1;
+			}
+		}
 
 		/* the key help (ui/screen_help.c): the main screen's, its first page and further down, and an app's */
 		static const char MAIN_HELP[] =
