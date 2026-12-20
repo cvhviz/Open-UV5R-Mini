@@ -1125,13 +1125,24 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       smoothly, and a white peak segment stays a second before it falls
 - [ ] FM RADIO 2.8: the signal bar under the frequency is 4 rows high (was 2), nothing touches it, and the bars panel
       under it is whole
-- [ ] FM RADIO 2.8, A/B: the bars, then DIAL (the bars' panel is a scale 88 to 108 with a red needle at the station;
+- [ ] FM RADIO 2.8, A/B: the bars, then DIAL (the bars' panel is a tuning scale with a red needle in the middle;
       the rest of the screen stays, without a flash), then the RDS page, then the bars. The bottom line says A/B DIAL
       on the bars and A/B RDS on the dial
-- [ ] DIAL: the needle (a red pointer 5 wide at the top, its shaft ending over the numbers) moves with UP/DOWN, a
-      typed frequency and = SEEK, leaves no trace on the ticks, never covers a digit of the numbers, and RDS fills in
-      as on the bars view
-- [ ] DIAL below 87.0 MHz (type 760): the scale is 64 to 88; back above (type 1015) it is 88 to 108 again
+- [ ] DIAL as a slide-rule dial: the needle (a red pointer 5 wide at the top, its shaft ending over the numbers, a
+      short mark under them) stands still in the middle and the scale moves under it, 1 pixel for each 100 kHz of
+      UP/DOWN, a typed frequency and = SEEK. It never covers a digit, and RDS fills in as on the bars view
+- [ ] DIAL, the scale: a tick each MHz, long and bright at the even ones with a number under it, shorter and dimmer
+      at the odd ones, a short dim one each half MHz. The numbers near the needle are the brightest, and scale and
+      numbers get darker toward both ends of the panel
+- [ ] DIAL, UP/DOWN held and = SEEK: the scale moves without flicker or tearing, and the keys and the sound stay as
+      quick as on the bars view (the panel is sent whole each step, about 3 ms)
+- [ ] DIAL at the band's ends (type 640, then 1080): the scale stops at 64 and at 108 and the panel beyond it is
+      dark; UP from 108.0 goes to 64.0 with the dark part on the other side
+- [ ] DIAL, the tuning eye: on a strong stereo station a green glow stands behind the needle; on a mono station it is
+      yellow, weaker with a weaker signal, and off between stations. It changes without the rest of the panel
+      flashing, and RDS still decodes on a station whose level moves around
+- [ ] DIAL with another THEME (colors) and with a SYSTEM FONT set: the glass, the ticks and the eye follow the
+      theme's colors, the numbers are in the system font and stay under their ticks
 - [ ] EXIT on DIAL or the RDS page goes to the bars, a second EXIT leaves; EXIT with digits typed on DIAL drops the
       digits first
 - [ ] DIAL, a call comes in (APP CALLS ALL): after the call FM RADIO is on DIAL again; the same after sleep. Left on
