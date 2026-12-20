@@ -5,8 +5,8 @@ This branch is [@cvhviz](https://github.com/cvhviz)'s personal build of Open UV-
 [MegaTheLEGEND/Open-UV5R-Mini](https://github.com/MegaTheLEGEND/Open-UV5R-Mini), and its README follows the note at
 the top of this branch's [README](../README.md). The branch is the official code with about 145 commits on top, and the
 official `main` is merged in from time to time. There is no warranty and no build of it is known to be safe to flash.
-Most of it has been tested on the PC and in the emulator only. One NRFB radio runs it in daily use
-([what has been tried on a radio](#what-has-been-tried-on-a-radio)).
+Most of it has been tested on the PC and in the emulator only. Earlier builds of it have run on one NRFB radio, the
+latest being `ceb7b19` ([what has been tried on a radio](#what-has-been-tried-on-a-radio)).
 
 ## Pictures
 
@@ -19,7 +19,7 @@ larger.
 | SCOPE VIEW, quiet | SCOPE VIEW, receiving (WAVE) | SCOPE VIEW, receiving (BARS) | SCOPE VIEW, scanning |
 | --- | --- | --- | --- |
 | <img src="personal/scope-view-idle.png" width="192" alt="SCOPE VIEW, quiet"> | <img src="personal/scope-view-rx-wave.png" width="192" alt="SCOPE VIEW receiving, WAVE"> | <img src="personal/scope-view-rx-bars.png" width="192" alt="SCOPE VIEW receiving, BARS"> | <img src="personal/scope-view-scan.png" width="192" alt="SCOPE VIEW scanning"> |
-| The spectrum around the frequency, with peak hold and the strongest signal on the PK row | The voice's level going by, in its level's color | The same sound as bars, moving out from the middle | The SCAN tag and the scan map: the level each look read |
+| The spectrum around the frequency, with peak hold and the strongest signal on the PK row | The voice's level going by, in its level's color | The same sound as bars, taller toward the middle | The SCAN tag and the scan map: the level each look read |
 
 | SINGLE VFO, quiet | SINGLE VFO, receiving | SINGLE VFO, scanning |
 | --- | --- | --- |
@@ -36,19 +36,19 @@ larger.
 | A menu section | The key help |
 | --- | --- |
 | <img src="personal/menu-channel.png" width="192" alt="The CHANNEL section of the menu"> | <img src="personal/key-help.png" width="192" alt="The key help"> |
-| Item numbers as badges, the value in a display window | Keys in badges, headings in a band, how to press in yellow |
+| Item numbers as badges, each setting's value at the right of its row, the selected one's value in a display window | Keys in badges, headings in a band, how to press in yellow |
 
 ### FM RADIO
 
-| BARS | WAVE | DIAL |
-| --- | --- | --- |
-| <img src="personal/fm-radio-bars.png" width="192" alt="FM RADIO, BARS"> | <img src="personal/fm-radio-wave.png" width="192" alt="FM RADIO, WAVE"> | <img src="personal/fm-radio-dial.png" width="192" alt="FM RADIO, DIAL"> |
-| The frequency and the station's name in a window, the signal bar, the sound as bars, RDS tags and radio text | The same with the sound as a wave | A slide-rule dial: the needle stands still and the scale moves under it; the glow behind the needle is the tuning eye |
+| BARS | DIAL |
+| --- | --- |
+| <img src="personal/fm-radio-bars.png" width="192" alt="FM RADIO, BARS"> | <img src="personal/fm-radio-dial.png" width="192" alt="FM RADIO, DIAL"> |
+| The frequency and the station's name in a window, the signal bar, the sound as bars (always bars here, whatever SCOPE SHOWS says), RDS tags and radio text | A slide-rule dial: the needle stands still and the scale moves under it; the glow behind the needle is the tuning eye |
 
 | The RDS page | The RDS page, NOT SENT |
 | --- | --- |
 | <img src="personal/fm-radio-rds.png" width="192" alt="The RDS page with every field"> | <img src="personal/fm-radio-rds-not-sent.png" width="192" alt="The RDS page with NOT SENT rows"> |
-| Name, call sign, programme type, PI, radio text, type name, clock, other frequencies, and the decoder's counters | A row the station does not send says NOT SENT, not an empty line |
+| Name, call sign, program type, PI, radio text, type name, clock, other frequencies, and the decoder's counters | A row the station does not send says NOT SENT, not an empty line |
 
 The theme (the THEME app's colors) reaches these screens too. The preview has no scene in a second theme, so there is
 no picture of one here.
@@ -63,9 +63,9 @@ no picture of one here.
 | WATCH MODE | SCOPE VIEW, SINGLE VFO, DUAL WATCH, in that order. SCOPE VIEW takes SINGLE WATCH's place | SINGLE VFO, SINGLE WATCH, DUAL WATCH |
 | SCOPE VIEW | One side, with a panel under its tags: the spectrum around the frequency while quiet (peak hold, auto scale, a steady floor, the strongest signal's frequency), the voice as WAVE or BARS while a signal is heard (SCOPE SHOWS in the menu), and a scan map while scanning | None |
 | SINGLE VFO | A large view: the name and the frequency in one large window, with the badges kept | One side shown at the normal size |
-| DUAL WATCH while scanning | The other side is still looked at while one side scans, and the scan goes on 0.5 s after the other side's signal ends | Not in it |
+| DUAL WATCH while scanning | The other side is still looked at while one side scans, and the scan goes on 0.5 s after the other side's signal ends | The other side is not checked while a side scans |
 | Signal bar | Falls smoothly, holds a white peak segment, shows broadcast FM's level in color, and is painted only where it changes | No smooth fall or peak hold |
-| Spectrum colors | SCOPE VIEW's columns, the wave and the bars are in their level's color (green, yellow, red), scaled to how the sound has been | Not applicable |
+| Spectrum colors | SCOPE VIEW's columns, the wave and the bars are in their level's color (green, yellow, red), scaled between the sound's recent low and high levels | Not applicable |
 | Theme | The built-in apps (WEATHER, HEARD, TASKS), the SCAN tag, the call bars, the key help and the app update screen follow THEME's colors. The core's cable update screen keeps its fixed colors | THEME sets the system's screens; apps built as modules use the default colors |
 | Key badges and panels | Keys as badges on the bottom line of every screen, item numbers as badges in menu rows, rows on tinted panels, the big name and the menu's value in display windows, ABOUT as tiles | Plain text rows |
 | Key help | Keys in badges, headings in a band, the way to press (HOLD, X2, F) marked as a note | A plain list |
@@ -78,21 +78,21 @@ no picture of one here.
 | ROGER | OFF, STOCK, CHIRP 1, CHIRP 2 | OFF, ON |
 | Zones | Written on the radio: CH ZONES in the CHANNEL menu puts a channel in a zone or takes it out, and the ZONES+ app adds, renames and deletes zones | The radio reads the zone table and does not write it |
 | FREQ COPY and TONE SCAN | Built into the system as stock has them, with TONE SCAN as FREQ COPY's 0 key, and on BUTTON MAP | FREQ COPY is an app |
-| BUTTON MAP | FREQ COPY as an action; other defaults (V/M HOLD starts as NONE, or ZONES+ when it is in the radio) | Its own defaults |
+| BUTTON MAP | FREQ COPY as an action. A radio whose keys were never saved starts with `=` SCAN, `=` twice FREQ COPY, A/B HOLD WATCH MODE and MENU HOLD the HEARD app, besides `=` HOLD MONITOR and LAMP | Only `=` HOLD (MONITOR) and LAMP are set |
 | Airband and broadcast FM | An 8.33 kHz airband step shown by channel names. Memory channels in 87.5 to 108 MHz open in WFM, and a channel keeps the width chosen on it. AM FIX is out of the menu and off, with airband received as stock does | AM FIX in the menu |
 | APP CALLS | Whether a call on a channel pauses an open app: ALL, NOT FM, OFF | A call pauses the app |
-| FM RADIO views | The main screen's look. A/B goes from the BARS or WAVE panel to DIAL to the RDS page. The signal bar is 4 rows high. Call sign, programme type and stereo as tags, the station's clock in the title bar | A level bar, with a separate RDS page |
+| FM RADIO views | The main screen's look. A/B goes from the BARS panel to DIAL to the RDS page. The signal bar is 4 rows high. Call sign, program type and stereo as tags, the station's clock in the title bar | A level bar, with a separate RDS page |
 | FM RADIO, DIAL | A slide-rule dial behind glass, 64 to 108 MHz, 1 pixel for each 100 kHz, with a tuning eye. Not tried on a radio | None |
 | FM RADIO, RDS page | PTYN, the clock and AF by the standard. A row says NOT SENT or RECEIVING, so an empty row is explained. Bad blocks, lost syncs and dropped samples are counted on the page | Text lines, with no word on what a station does not send |
-| FM RADIO, MENU | MENU opens the radio's menu over FM RADIO and the station plays on | Not in it |
-| RDS decoder | A bit-timing slip that lost sync about every 100 s is fixed. Programme type, TP, TA and music/speech only from a sure block, the same three times running. A 1024-sample ring. Sync is lost only when more than 35 of 50 blocks are bad | The decoder before these fixes |
+| FM RADIO, MENU | MENU opens the radio's menu over FM RADIO and the station plays on | MENU does not open the radio's menu from FM RADIO |
+| RDS decoder | A bit-timing slip that lost sync about every 100 s is fixed. Program type, TP, TA and music/speech only from a sure block, the same three times running. A 1024-sample ring. Sync is lost only when more than 35 of 50 blocks are bad | The decoder before these fixes |
 | NRFB receive | The synthesizer's lock is checked after each receive calibration and calibrated again when it failed (RX RELOCKED, RX NO LOCK: RETUNE on the bottom line) | No check |
 | Audit fixes of 2026-12-20: keys | The keypad settles in real time at any clock, the debounce counts the time between readings, and BLUETOOTH ON or OFF is applied only after the keys and PTT are let go | Key presses could be missed around switching BLUETOOTH |
 | Audit fixes: saves | A save gets past a dirty slot (it could fail at every key press after a power loss mid-write). The VFOs and POWER OFF are always kept. The remote link's error answer and picture read are bounded | As before the audit |
 | Audit fixes: radio | 1 ms after the chip's wake before the rest is written, stock's REG_73 for voice on NRFB, airband listening in the spectrum as the main receiver has it, VOX ends only its own transmissions and waits for quiet | As before the audit |
 | Audit fixes: speed | The squelch bit is read once a 10 ms step, and bars and typed digits are painted only when they change | Read on every call |
 | RAM | The main RAM region went from 97 % to 79 % used: the remote's picture is in the low RAM, and the channel sector buffer borrows the RDS ring | The region is nearly full |
-| Size | NRFB system image 264,184 bytes of 311,296 | Not measured for this page |
+| Size | NRFB system image 264,264 bytes of 311,296 | Not measured for this page |
 
 Not in this branch yet: the three newest commits of the official `main` (the longer BACKLIGHT times).
 
@@ -102,10 +102,12 @@ All on one NRFB radio. These are the ticked lines of [testing.md](../testing.md)
 
 - UP and DOWN while scanning, in VFO and in channels (2026-12-16).
 - The level that SCOPE VIEW's wave reads (REG_6F) follows the received voice (2026-12-17).
+- The main screen's signal bar shows broadcast FM's level, and it matched the reading at the bottom right (2026-12-15).
+- FM RADIO 2.1's level meter fills on a station (2026-12-15).
 - A first report on build `ceb7b19` (2026-12-20, section "First report from a radio"): MENU and EXIT register every
-  time, also right after switching BLUETOOTH; a channel still hears after a transmission, or a lock note appeared; a
-  saved channel is there after a power cycle; the radio's screen shows correctly on the web page; receive and transmit
-  audio sound as before.
+  time, also right after switching BLUETOOTH; after a transmission the channel still received or the radio showed a lock
+  note (the report did not say which); a saved channel is there after a power cycle; the radio's screen shows correctly
+  on the web page; receive and transmit audio sound as before.
 
 These are short checks. The detailed lines for each feature in testing.md are not ticked. Everything else in the table,
 and everything after `ceb7b19` (FM RADIO 2.8 to 2.12 and the DIAL view), is tested on the PC and in the emulator only.
@@ -124,20 +126,25 @@ Check which kind your radio is first: [README, "Which radio"](../README.md#which
    ```
 
 3. Put the stock file for your kind and its to-stock patch in `firmware/`, then run `python tools/setup.py`
-   (BUILDING.md, step 2, and its NRFB sections for the NRFB file names).
+   (BUILDING.md, step 2, and its NRFB sections for the NRFB file names). A Hardware V1.0 radio with stock V0.26 needs
+   `firmware/stock-nrf-v0.26-hw1.0.ufw` and the V0.27 to-stock patch (README, "Which radio").
 4. For FM RADIO and Bluetooth, copy JieLi's libraries into `build/sdk/` (the `ENABLE_APP_FM` row of BUILDING.md, step 5).
    Without them the build leaves both out with a warning.
 5. Build with the target for your kind:
 
-   | Radio (hold 8 at power-on) | Stock firmware | Command | Result |
+   | Radio (suffix: hold 8 at power-on; hardware: MENU, Radio Info) | Stock firmware | Command | Result |
    | --- | --- | --- | --- |
    | `5RMINI NRF`, Hardware V1.7 | V0.27 | `make ufw TOOLCHAIN=<path>/pi32v2-llvm/bin` | `build/open-uv5r-mini.ufw` |
    | `5RMINI NRFB` | V0.04 | `make ufw-nrfb TOOLCHAIN=...` | `build/open-uv5r-mini-nrfb.ufw` |
    | `5RMINI NRFB` | V0.05 | `make ufw-nrfb05 TOOLCHAIN=...` | `build/open-uv5r-mini-nrfb-v0.05.ufw` |
    | `5RMINI NRF`, Hardware V1.0 | V0.26 | `make ufw-nrfhw10 ENABLE_SWAP_PTT=1 TOOLCHAIN=...` | `build/open-uv5r-mini-nrf-hw1.0.ufw` |
 
-   The build should end with `ALL OK`.
+   The build should end with `ALL OK`. Nobody has run the Hardware V1.0 / V0.26 build on a radio, in the official code
+   or in this branch, and its update mode is PTT-B + `=`.
 6. Put it on the radio with the cable and `python tools/uv5r_flasher.py`, choosing **From file** (BUILDING.md, step 6).
+   The flasher takes the kind from the stock file, and its default is the NRF V0.27 one. For another kind give it your
+   own stock file (the Stock .ufw field, or `--stock firmware/stock-nrfb-v0.04-hw1.7.ufw`,
+   `stock-nrfb-v0.05-hw1.7.ufw` or `stock-nrf-v0.26-hw1.0.ufw`), and choose the file from your row of the table.
 
 ## Cautions
 
@@ -150,7 +157,8 @@ Check which kind your radio is first: [README, "Which radio"](../README.md#which
 - **Apps from the official Apps page are built against the official firmware.** The personal apps (ZONES+, the SDR app
   and the others marked with a +) are in
   [cvhviz/UV-5R-Mini-Apps, branch my-apps](https://github.com/cvhviz/UV-5R-Mini-Apps/tree/my-apps).
-- This build has run on one NRFB radio. testing.md has no report of it on an NRF radio.
+- Builds of this branch up to `ceb7b19` have run on one NRFB radio. The newer commits have not been on any radio, and
+  testing.md has no report of this branch on an NRF radio.
 - Transmit limits are the official firmware's. This branch changes no transmit lock.
 
 ## Every change
@@ -158,5 +166,6 @@ Check which kind your radio is first: [README, "Which radio"](../README.md#which
 - The commits: [commits on personal/cvh](https://github.com/cvhviz/Open-UV5R-Mini/commits/personal/cvh).
 - The whole difference from the official `main`:
   [compare](https://github.com/MegaTheLEGEND/Open-UV5R-Mini/compare/main...cvhviz:Open-UV5R-Mini:personal/cvh).
-- Locally: `git log --oneline origin/main..HEAD`, with `origin` as the official repository.
+- Locally, after the clone above: `git remote add upstream https://github.com/MegaTheLEGEND/Open-UV5R-Mini.git`,
+  `git fetch upstream`, then `git log --oneline upstream/main..HEAD`.
 - What a person should try on a radio, feature by feature: [testing.md](../testing.md).
