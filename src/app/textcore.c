@@ -171,7 +171,7 @@ static const char *transmit(TextCore_t *t, const uint8_t *p, unsigned n)
 		why = RADIO_TxRefusal();
 		return why ? why : "TX REFUSED";
 	}
-	BK4819_WriteRegister(BK4819_REG_7D, (uint16_t)(BK4819_ReadRegister(BK4819_REG_7D) & ~0x1Fu));   /* the microphone off */
+	BK4819_SetMicGain(0);                /* the microphone down, the whole field: 6 bits on NRFB (a 5-bit mask left gain 32) */
 	r40 = BK4819_ReadRegister(REG_40);
 	r2b = BK4819_ReadRegister(REG_2B);
 	if (m->flat) {
@@ -331,7 +331,7 @@ static void call(TextCore_t *t)
 	APP_OwnSide();
 	if (!RADIO_StartTx())                /* refused: transmit says why */
 		return;
-	BK4819_WriteRegister(BK4819_REG_7D, (uint16_t)(BK4819_ReadRegister(BK4819_REG_7D) & ~0x1Fu));   /* no microphone */
+	BK4819_SetMicGain(0);                /* no microphone, as transmit() */
 	for (unsigned i = 0; i < 20u; i++) { /* half a second first, for their squelch */
 		SYSTEM_WatchdogClear();
 		if (i >= 10u && (i & 1u))

@@ -735,8 +735,15 @@ static void adv_tick(void)
 	uint8_t want = (uint8_t)((s_ser && !s_conn ? 1u : 0) | (s_raw == 2 && gBtRaw.adv ? 2u : 0));
 	static bool named;
 
-	if (s_adv)                               /* a beacon has it */
+	if (s_adv) {                             /* a beacon has it: 1 on the air, 2 held off while transmitting, as below */
+		uint8_t q = s_quiet;
+
+		if ((s_adv == 2) != (q != 0)) {
+			ll_hci_adv_enable(q ? 0 : 1);     /* its parameters and data stay set */
+			s_adv = q ? 2 : 1;
+		}
 		return;
+	}
 	if (s_quiet && !s_conn)
 		want = 0;                            /* the advertising bursts are heard in the transmitted audio (Sean, 2026-12-09) */
 	if (want == 3)

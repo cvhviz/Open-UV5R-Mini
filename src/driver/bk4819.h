@@ -6,7 +6,8 @@
 #include <stdint.h>
 #include "driver/bk4819-regs.h"
 
-/* REG_00 reads the chip ID: the 0x4829 version (FD6818B) wants REG_73 = 0x4682 for FSK (BK4819_Init). */
+/* REG_00 reads the chip ID: the 0x4829 version (FD6818B) wants REG_73 = 0x4682 for FSK, and gets it while the FSK modem
+ * is on (BK4819_WriteRegister on REG_58); at other times REG_73 is the start-up's. */
 #define BK4819_CHIP_4829 0x4829u
 
 /* Modes of REG_30 as switched by the stock firmware (sub_01E3FC64). */

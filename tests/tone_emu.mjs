@@ -94,6 +94,21 @@ check(await until(() => txAt() >= 0) && await until(() => events.slice(txAt()).s
 const c71 = events.filter(e => e[0] === '#tone' && e[2] === '71').map(e => e[3]);
 const bursts = c71.filter((w, i) => w === hex(word(1760)) && c71[i - 1] !== w).length;
 check(bursts === 3 && c71.includes('0000'), `CHIRP 1: 1760 Hz three times with silences (${c71.join(' ')})`);
+
+// VOX ON with a quiet mic: the roger after PTT is still whole. Before, VOX ended any transmission it found with the
+// mic quiet, PTT's too, in the tick after PTT was let go: no roger, no tail, no down code.
+await r.wait(500);
+await r.set('VOX', 'ON');
+events.length = 0;
+r.line('PTT a 400');
+check(await until(() => txAt() >= 0) && await until(() => events.slice(txAt()).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1'), 1500),
+      'VOX ON: PTT transmits, then receives again');
+const v71 = events.filter(e => e[0] === '#tone' && e[2] === '71').map(e => e[3]);
+const vbursts = v71.filter((w, i) => w === hex(word(1760)) && v71[i - 1] !== w).length;
+check(vbursts === 3 && v71.includes('0000'), `VOX ON: the whole roger after PTT (${v71.join(' ')})`);
+await r.wait(1500);
+check(!events.slice(events.findLastIndex(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1')).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'C1FE'),
+      'VOX ON, quiet mic: nothing keyed after it');
 events.splice(0, events.length, ...tx1);
 r.end();
 if (process.env.TONE_DEBUG) console.log(events.map(e => e.join(' ')).join('\n'));

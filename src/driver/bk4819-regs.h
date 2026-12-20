@@ -61,7 +61,7 @@ enum BK4819_REGISTER_t {
 	BK4819_REG_70 = 0x70, /* tone 1/2 enables */
 	BK4819_REG_71 = 0x71, /* tone 1 frequency */
 	BK4819_REG_72 = 0x72, /* tone 2 frequency */
-	BK4819_REG_73 = 0x73, /* AFC: bit 4 off the AFC (AM and USB); the 0x4829 chip's start-up value, bk4819.c */
+	BK4819_REG_73 = 0x73, /* AFC: bit 4 off the AFC (USB); on the 0x4829 chip another value while FSK is on, bk4819.c */
 	BK4819_REG_75 = 0x75,
 	BK4819_REG_77 = 0x77,
 	BK4819_REG_78 = 0x78, /* squelch: open/close RSSI thresholds */

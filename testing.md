@@ -1147,6 +1147,26 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       or FAILED large with the reason under it and EXIT BACK; nothing of one view stays on the next
 - [ ] Main screen spectrum: each column in its level's color (green, yellow, red for a strong one), the strongest with
       a white cap, the own frequency's column blue; the scan map colored the same way
+- [ ] BAT SAVE on (personal build, 1 ms for the chip's supplies at each wake): a weak station still opens the squelch
+      from sleep as soon as before, and PTT pressed while the radio saves transmits at once, on frequency
+- [ ] RF chip `0x4829` (Black or Clear): `REG_73` reads `0x6681` on the main screen (debug build, `bk 73`), as stock,
+      and `0x4682` while TEXT, AES TEXT, BITCHAT or APRS receive is open, `0x6681` again after EXIT; FM and airband
+      voice sound as before or better on a weak or slightly off-frequency station; TEXT and APRS packets from a
+      `0x4819` radio still arrive. On Green (`0x4819`) nothing changes
+- [ ] NRFB: an airband station heard from the spectrum's listen (and FREQ COPY's) sounds the same as on the main
+      screen; the spectrum's levels after the listen are as before it; on NRF nothing changes
+- [ ] TEXT and a TEXT call on an NRFB with MIC GAIN high: nothing of the room is heard under the data on a second
+      radio; voice transmit after it has the microphone as before
+- [ ] APRS beacon, and a DTMF key sent while FM RADIO plays (the BK4819's own sidetone): heard locally, and on a second
+      radio the carrier does not break when the tone starts or ends
+- [ ] BT BEACON or FIND HUB running: no ticking in the transmitted audio; the beacon is seen again by a phone within a
+      few seconds of letting PTT go
+- [ ] VOX ON, a quiet room, PTT: the roger, the squelch tail and the PTT ID end code are all sent after PTT is let go
+      (they were cut off)
+- [ ] VOX ON and TX TIMEOUT 15 S with a steady sound at the mic: the transmission ends at 15 s and does not start
+      again until the sound has stopped for the VOX DELAY; then VOX works as before
+- [ ] VOX ON: a loud station in the speaker, the monitor's noise and a key beep do not key the radio, during them or
+      just after; speaking after the station has ended keys it as before; squelch 0 with no signal still lets VOX key
 
 ## Display windows (personal build)
 
