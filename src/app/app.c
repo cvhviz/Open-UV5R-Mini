@@ -4559,7 +4559,9 @@ static void bt_apply(void)
 }
 
 /* The value changed. Starting and stopping the controller stops this loop, and a key tapped meanwhile is not seen, so
- * bg_tick applies it once the keys have been let go for BT_APPLY_MS: UP or DOWN held on the row does it once too */
+ * bg_tick applies it once the keys have been let go for BT_APPLY_MS: UP or DOWN held on the row does it once too.
+ * PTT counts as a key there, and so does any transmission: the start would stop the loop in the middle of one, with
+ * the time-out timer, the key tones and PTT's release not looked at meanwhile. */
 static void bt_switch(void)
 {
 	s_bt_due = BT_APPLY_MS;
@@ -4612,7 +4614,7 @@ static void bg_tick(void)
 	if (BT_IsConnected() || taken)
 		alone = gAppsUptimeMs;
 	if (s_bt_due) {
-		if (s_key_held != KEY_INVALID)
+		if (s_key_held != KEY_INVALID || s_ptt_down || RADIO_State() == RADIO_TX)
 			s_bt_due = BT_APPLY_MS;
 		else if (s_bt_due > APP_TICK_MS)
 			s_bt_due = (uint16_t)(s_bt_due - APP_TICK_MS);
@@ -6158,7 +6160,9 @@ static void key_action(uint8_t a)
 		if (gVfo.rx_only) {              /* TX POWER OFF: no level to switch, and the hidden one stays as it is */
 			note("TX OFF", COLOR_WARN);
 			RADIO_Beep(400, 120);
-			break;
+			light_wake();
+			changed();
+			return;                      /* not the tail below: its beep would replace this one, and nothing is to save */
 		}
 		menu_change(M_POWER, 0);
 		RADIO_Apply();
@@ -7619,13 +7623,16 @@ void APP_Tick(void)
 #endif
 		if (!vox_tx && sound) {
 			/* the speaker is a few centimeters from the mic: a station heard or a beep is not a voice. Squelch 0
-			 * with no signal is left as it was, or VOX could never start there. */
-			VOX_Reset();
+			 * with no signal is left as it was, or VOX could never start there.
+			 * The hold is cleared only when the wait starts here: the beep of a time-out must not throw away the
+			 * hold the voice loaded, or the first quiet reading after the beep would end the wait. */
+			if (s_vox != 2u)
+				VOX_Reset();
 			s_vox = 2;
 		} else if (s_vox == 2u) {
-			/* after the speaker's sound or a time-out: VOX_Tick's own hold (the VOX DELAY, from the last loud
-			 * reading) has to run out first. At once if the mic never passed the threshold. */
-			if (VOX_Tick(mic, gStock.raw[0x02], gStock.raw[0x20], true, APP_TICK_MS) == VOX_STOP)
+			/* after the speaker's sound or a time-out: the hold (the VOX DELAY, from the last loud reading) has to
+			 * run out first, against the level that starts VOX (VOX_Quiet). At once if the mic never passed it. */
+			if (VOX_Quiet(mic, gStock.raw[0x02], gStock.raw[0x20], APP_TICK_MS))
 				s_vox = 0;
 		} else {
 			VoxAction_t v = VOX_Tick(mic, gStock.raw[0x02], gStock.raw[0x20], vox_tx, APP_TICK_MS);

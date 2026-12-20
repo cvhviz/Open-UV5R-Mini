@@ -225,6 +225,19 @@ static int blind(bool seen_later)
 		      n + 1, cal_n, RADIO_RxUnlocked());
 		ticks(100);
 		CHECK(cal_n == 6 && RADIO_RxUnlocked(), "blind: no more tries on that tuning (%d)", cal_n);
+		/* a key beep's end and RADIO_Apply on the same frequency start the tries again but are not new tunings:
+		 * counted as such, two key presses on the deaf start channel switched the watch off, saying nothing */
+		for (int k = 0; n == 0 && k < 6; k++) {
+			cal_n = 0;
+			if (k & 1)
+				RADIO_Apply();
+			else
+				RADIO_Beep(1000, 40);
+			ticks(100);
+			/* 7: the calibration of the beep's end or of the retune, and the six tries */
+			CHECK(cal_n == 7 && RADIO_RxUnlocked(), "blind: the same frequency again (%s %d): tried and still said (%d, %d)",
+			      k & 1 ? "apply" : "beep", k / 2 + 1, cal_n, RADIO_RxUnlocked());
+		}
 #else
 		CHECK(cal_n == 0 && !RADIO_RxUnlocked(), "blind: not looked at on NRF (%d)", cal_n);
 #endif
@@ -836,6 +849,23 @@ int main(int argc, char **argv)
 			stops += VOX_Tick(0, 2, 6, true, 10) == VOX_STOP;
 		CHECK(!stops, "held 1.09 s after the last sound (delay 6: 1.1 s)");
 		CHECK(VOX_Tick(0, 2, 6, true, 10) == VOX_STOP, "stops at 1.1 s");
+		/* VOX_Quiet, the wait before VOX may start again: against the start level, for the whole delay */
+		VOX_Reset();
+		CHECK(VOX_Quiet(41, 2, 6, 10), "quiet: nothing held, 41 at level 2 is quiet at once");
+		CHECK(!VOX_Quiet(42, 2, 6, 10), "quiet: 42 is not");
+		{
+			int early = 0;
+			for (int i = 0; i < 109; i++)
+				early += VOX_Quiet(40, 2, 6, 10);   /* 34..41 held VOX_Tick's transmit hold for good */
+			CHECK(!early && VOX_Quiet(40, 2, 6, 10), "quiet: 40 for 1.1 s ends the wait, not before (%d)", early);
+		}
+		/* a time-out of a VOX transmission: the hold the voice loaded is still there after the beep, so one low
+		 * reading between two words does not end the wait */
+		VOX_Reset();
+		(void)VOX_Tick(90, 2, 6, false, 10);
+		(void)VOX_Tick(90, 2, 6, true, 10);
+		CHECK(!VOX_Quiet(0, 2, 6, 10) && !VOX_Quiet(90, 2, 6, 10) && !VOX_Quiet(0, 2, 6, 10),
+		      "quiet: after a loud transmission one low reading is not quiet");
 		VOX_Reset();
 		CHECK(VOX_Tick(111, 9, 0, false, 10) == VOX_NONE && VOX_Tick(112, 9, 0, false, 10) == VOX_START,
 		      "level 9: threshold 111");

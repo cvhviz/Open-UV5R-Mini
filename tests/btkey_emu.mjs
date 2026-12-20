@@ -60,6 +60,20 @@ check(r.bt.length === n, 'DOWN held: nothing starts or stops meanwhile: ' + r.bt
 await r.wait(1200);
 const v = await r.value();
 check(r.bt.length <= n + 1 && r.bt.at(-1) === (v === 'ON' ? 1 : 0), `let go: the controller is as the row says (${v}): ${r.bt}`);
+
+// PTT is a key too: pressed before the wait is over, nothing starts or stops until it has been let go (the start
+// stops the loop, and with it the time-out timer and PTT's release, in the middle of the transmission)
+const m = r.bt.length;
+t = await r.up();
+await r.cmd('key UP 70');
+await r.wait(60);
+const at = await r.up() - t;
+r.p.stdin.write('PTT a 1500\n');
+await r.wait(1200);
+check(at < 400 && r.bt.length === m, `PTT ${at} ms after UP, held: nothing starts or stops meanwhile: ${r.bt}`);
+await r.wait(1500);
+const w = await r.value();
+check(r.bt.length === m + 1 && r.bt.at(-1) === (w === 'ON' ? 1 : 0), `PTT let go: the controller is as the row says (${w}): ${r.bt}`);
 await r.key('EXIT');
 r.end();
 console.log(bad ? `btkey_emu: ${bad} FAILED` : 'btkey_emu: all passed');
