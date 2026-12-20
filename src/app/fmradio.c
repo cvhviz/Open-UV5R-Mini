@@ -258,17 +258,69 @@ static char *put_2(char *p, unsigned v)
 
 /* A row of the RDS page with nothing to show yet: "NOT SENT" once the decoder says the station does not send it
  * (RdsInfo_t's ct_state, ptyn_state, af_state), "RECEIVING" while its groups come and nothing is confirmed, else
- * empty. A system before 2026-12-20 leaves the states 0: empty, as it was. */
+ * empty, which the page draws as a waiting mark. A system before 2026-12-20 leaves the states 0: the mark. */
 static void put_state(char *p, uint8_t st)
 {
 	put_str(p, st == RDS_OPT_NONE ? "NOT SENT" : st == RDS_OPT_COMING ? "RECEIVING" : "");
 }
 
-/* the RDS page: everything the decoder has, in the tiles UI_RdsDraw draws (ui/screen_apps.h) */
+/* The station's local date from RDS's UTC date and the offset: the day before or after when the local time is on
+ * the other side of midnight (21:45 at -5 h is 02:45 UTC of the next day). The years are 2020-2099 (radio/rds.c). */
+static void local_date(const RdsInfo_t *r, unsigned *mo, unsigned *d)
+{
+	static const uint8_t DAYS[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	int32_t m = (int32_t)r->ct_hour * 60 + r->ct_min + r->ct_offset * 30;
+	unsigned leap = r->ct_year % 4u == 0;
+
+	*mo = r->ct_month;
+	*d = r->ct_day;
+	if (*mo < 1u || *mo > 12u)
+		return;
+	if (m < 0) {
+		if (--*d == 0) {
+			*mo = *mo == 1u ? 12u : *mo - 1u;
+			*d = DAYS[*mo - 1u] + (*mo == 2u && leap);
+		}
+	} else if (m >= 1440 && ++*d > DAYS[*mo - 1u] + (*mo == 2u && leap)) {
+		*d = 1;
+		*mo = *mo == 12u ? 1u : *mo + 1u;
+	}
+}
+
+/* The radio text on the page's 3 lines of 21: a line ends at a space when one is in its second half, and the next
+ * starts at a letter. A word longer than that is cut, and so is what does not fit the third line. */
+static void rt_wrap(const char *rt)
+{
+	unsigned n = 64, at = 0;
+
+	while (n && rt[n - 1u] == ' ')
+		n--;
+	for (unsigned l = 0; l < 3u; l++) {
+		unsigned k = 21;
+
+		while (at < n && rt[at] == ' ')
+			at++;
+		if (n - at <= 21u)
+			k = n - at;
+		else if (rt[at + 21u] != ' ') {
+			while (k > 10u && rt[at + k - 1u] != ' ')
+				k--;
+			if (k == 10u)
+				k = 21;
+		}
+		for (unsigned i = 0; i < k; i++)
+			s_r.line[2u + l][i] = rt[at + i];
+		s_r.line[2u + l][k] = 0;
+		at += k;
+	}
+}
+
+/* the RDS page: everything the decoder has, in the lines UI_RdsDraw draws (ui/screen_apps.h) */
 static void rds_page(bool full)
 {
 	const RdsInfo_t *r = RDS_Info();
 	char *p, cs[5];
+	unsigned own = s_khz / 100u, left = 0;
 
 	for (unsigned i = 0; i < UI_RDS_LINES; i++)
 		s_r.line[i][0] = 0;
@@ -276,7 +328,7 @@ static void rds_page(bool full)
 	if (r->pi)
 		put_str(s_r.line[0], r->ps);
 	cs[0] = 0;
-	if (r->pi)                                       /* tags: "WOPN|ROCK|TP|MUSIC" */
+	if (r->pi)                                       /* tags: "WOPN|ROCK|TP|M" */
 		RDS_CallSign(r->pi, cs);
 	p = s_r.line[1];
 	if (cs[0])
@@ -293,12 +345,11 @@ static void rds_page(bool full)
 		p = put_str(p, "|TP");
 	if (r->ta)
 		p = put_str(p, "|TA");
-	put_str(p, r->ms ? "|MUSIC" : "|SPEECH");
-	for (unsigned l = 0; l < 3u; l++) {             /* the radio text, 3 lines */
-		for (unsigned i = 0; i < 21u; i++)
-			s_r.line[2 + l][i] = r->rt[21u * l + i];
-		s_r.line[2 + l][21] = 0;
-	}
+	if (r->pi)                                       /* music or speech, a letter: with every tag the line is its 21
+		                                              * characters ("WOPN|SOFT RCK|TP|TA|M"; the words ran over
+		                                              * it). No station yet: neither */
+		put_str(p, r->ms ? "|M" : "|S");
+	rt_wrap(r->rt);
 	p = put_str(s_r.line[5], "PI|");                 /* "PI|7B33 ECC A0" */
 	if (r->pi) {
 		p = put_hex(p, r->pi, 4);
@@ -312,31 +363,48 @@ static void rds_page(bool full)
 		put_str(p, r->ptyn);
 	else
 		put_state(p, r->ptyn_state);
-	p = put_str(s_r.line[7], "TIME|");               /* "TIME|02:45 11-27 -5H", the local time */
+	p = put_str(s_r.line[7], "TIME|");               /* "TIME|21:45 11-26 -5H": the local time and its date */
 	if (r->ct) {
-		unsigned h = (unsigned)(r->ct_offset < 0 ? -r->ct_offset : r->ct_offset);
+		unsigned h = (unsigned)(r->ct_offset < 0 ? -r->ct_offset : r->ct_offset), mo, d;
+		local_date(r, &mo, &d);
 		put_local(p, r);
 		p += 5;
 		*p++ = ' ';
-		p = put_2(p, r->ct_month);
+		p = put_2(p, mo);
 		*p++ = '-';
-		p = put_2(p, r->ct_day);
+		p = put_2(p, d);
 		*p++ = ' ';
 		*p++ = r->ct_offset < 0 ? '-' : '+';
 		p = APPS_PutInt(p, (int)(h / 2u));
-		put_str(p, h & 1u ? ".5H" : "H");
+		put_str(p, !(h & 1u) ? "H" : h < 20u ? ".5" : "");   /* 16 characters at most: "+5.5", "+12" for 12.5 */
 	} else
 		put_state(p, r->ct_state);
-	p = put_str(s_r.line[8], "AF|");                 /* as many as fit; not the station's own (method B lists it) */
-	for (unsigned i = 0; i < r->naf && p - s_r.line[8] <= 14; i++) {
-		if (875u + r->af[i] == s_khz / 100u)
+	/* "AF|98.9 101.1 +3": as many as fit the row's 16 characters, then how many more; not the station's own
+	 * (method B lists it) */
+	for (unsigned i = 0; i < r->naf; i++)
+		left += 875u + r->af[i] != own;
+	p = put_str(s_r.line[8], "AF|");
+	for (unsigned i = 0; i < r->naf; i++) {
+		unsigned v = 875u + r->af[i], used = (unsigned)(p - s_r.line[8]) - 3u;
+		if (v == own)
 			continue;
-		if (p[-1] != '|')
+		if (used + (used ? 1u : 0u) + (v >= 1000u ? 5u : 4u) + (left > 10u ? 4u : left > 1u ? 3u : 0u) > 16u)
+			break;
+		if (used)
 			*p++ = ' ';
-		p = put_mhz(p, 875u + r->af[i]);
+		p = put_mhz(p, v);
+		left--;
 	}
-	if (p[-1] == '|')
-		put_state(p, r->af_state == RDS_OPT_HEARD ? RDS_OPT_WAIT : r->af_state);
+	if (p[-1] == '|') {                              /* a list with the station's own frequency alone: NO OTHER */
+		if (r->af_state == RDS_OPT_HEARD && r->naf)
+			put_str(p, "NO OTHER");
+		else
+			put_state(p, r->af_state);
+	}
+	else if (left) {
+		p = put_str(p, " +");
+		APPS_PutInt(p, (int)left);
+	}
 	/* personal build: "G108D S3 D420", the last 5 s: the longest wait for a read in ms (the main loop late; 108 is the
 	 * ring full) and where the FM app was when it fell 50 ms behind (gRdsAt, radio/rds.h), times sync was lost,
 	 * samples dropped */
@@ -345,13 +413,21 @@ static void rds_page(bool full)
 	if (r->late_at)
 		*p++ = (char)r->late_at;
 	p = put_str(p, " S");
-	p = APPS_PutInt(p, r->win_lost);
+	p = APPS_PutInt(p, r->win_lost > 99u ? 99 : r->win_lost);
 	p = put_str(p, " D");
 	p = APPS_PutInt(p, r->win_drop > 9999u ? 9999 : (int)r->win_drop);
 	*p = 0;
 	s_r.line[10][0] = r->sync ? '1' : '0';
 	s_r.line[10][1] = r->pilot ? '1' : '0';
 	s_r.line[10][2] = 0;
+	if (r->blocks_ok + r->blocks_bad) {              /* "BAD 3%": the blocks since tuning that could not be read; "B3%"
+		                                              * when the numbers after it are long, so that none is cut */
+		uint32_t all = r->blocks_ok + r->blocks_bad;
+		unsigned pc = all >= 0x1000000u ? r->blocks_bad / (all / 100u) : r->blocks_bad * 100u / all;
+		p = put_str(s_r.line[11], (unsigned)(p - s_r.line[9]) + (pc > 99u ? 9u : pc > 9u ? 8u : 7u) > 21u ? "B" : "BAD ");
+		p = APPS_PutInt(p, (int)pc);
+		put_str(p, "%");
+	}
 	UI_RdsDraw(&s_r, full);
 }
 

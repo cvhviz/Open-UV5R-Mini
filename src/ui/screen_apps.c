@@ -233,13 +233,39 @@ static uint8_t fm_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint1
 static uint8_t fm_tag(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg);
 static void fm_row_end(uint8_t x, uint8_t y);
 
-#define RDS_PS_Y   13u                   /* the station's name */
-#define RDS_TAGS_Y 37u
-#define RDS_RT_Y   48u                   /* the radio text, 3 lines */
-#define RDS_ROWS_Y 80u                   /* PI, PTYN, TIME, AF */
+/* The RDS page (FM RADIO 2.10, personal build), in the FM screen's look:
+ *   y 12-33   a display window: the station's name, large
+ *   y 36-44   the call sign and the program type as tags, the PI code at the right
+ *   y 47-75   a panel: the radio text, 3 lines
+ *   y 78-106  a panel: PTYN, TIME, AF, the label dim and its value after it
+ *   y 109-117 tags: SYNC and PILOT at the left (the reception), TP or TA and MUSIC or SPEECH at the right
+ *   y 120-127 the decoder's numbers, dim */
+#define RDS_WIN_Y  12u
+#define RDS_WIN_H  22u
+#define RDS_ID_Y   36u
+#define RDS_RT_Y   47u
+#define RDS_ROWS_Y 78u
+#define RDS_BOX_H  29u                   /* both panels: 3 lines 9 apart */
+#define RDS_FLAG_Y 109u
+#define RDS_STAT_Y 120u
 
-/* Personal build: the station's name in the channel name's font (THEME's NAME), centred in a panel's 124 x 18 from y,
- * as the main screen's names; the built-in font twice as large when there is none or the name does not fit. */
+/* The display window of the main screen's big line (ui/screen_main.c display_frame, display_fill), across the screen
+ * from y: the fill a sixteenth of the way to the accent, the rim a third, its corners left to the background. */
+static uint16_t fm_win_fill(void) { return fm_mix(COLOR_BG, COLOR_ACCENT, 1, 16); }
+
+static void fm_window(uint8_t y, uint8_t h)
+{
+	uint16_t rim = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 3);
+
+	ST7735S_FillRect(1, (uint8_t)(y + 1u), 126, (uint8_t)(h - 2u), fm_win_fill());
+	ST7735S_FillRect(1, y, 126, 1, rim);
+	ST7735S_FillRect(1, (uint8_t)(y + h - 1u), 126, 1, rim);
+	ST7735S_FillRect(0, (uint8_t)(y + 1u), 1, (uint8_t)(h - 2u), rim);
+	ST7735S_FillRect(127, (uint8_t)(y + 1u), 1, (uint8_t)(h - 2u), rim);
+}
+
+/* Personal build: the station's name in the channel name's font (THEME's NAME), centred in a window's 124 x 18 from
+ * y, as the main screen's names; the built-in font twice as large when there is none or the name does not fit. */
 static void fm_name(const char *s, unsigned n, uint8_t y, uint16_t fg, uint16_t bg)
 {
 	if (UFONT_Ready() && n * UFONT_Width() <= 124u && UFONT_Height() <= 18u)
@@ -270,6 +296,84 @@ void UI_RdsDraw(const UiRds_t *r, bool full)   /* personal build: noted as drawi
 	gRdsAt = at;
 }
 
+/* the call sign and the type as tags from the left, "PI 7B33 ECC A0" at the right (as far as its first space when
+ * the tags leave less room); under the panels SYNC and PILOT at the left, the station's flags at the right. The
+ * flags are TP, TA and M or S (music, speech) among line 1's tags. All of it is drawn over what was there. */
+static void rds_tags(const UiRds_t *r)
+{
+	const char *p = r->line[1], *v = r->line[5];
+	const char *ms = 0;
+	bool tp = false, ta = false;
+	uint8_t x = 2, rx;
+	unsigned i = 0, n;
+
+	while (*p) {
+		char t[10];
+
+		n = 0;
+		while (*p && *p != '|' && n < sizeof t - 1u)
+			t[n++] = *p++;
+		t[n] = 0;
+		while (*p && *p != '|')
+			p++;
+		if (*p == '|')
+			p++;
+		if (i && !differ(t, "TP"))
+			tp = true;
+		else if (i && !differ(t, "TA"))
+			ta = true;
+		else if (i && (!differ(t, "M") || !differ(t, "MUSIC")))   /* the words: a module before 2.10 */
+			ms = "MUSIC";
+		else if (i && (!differ(t, "S") || !differ(t, "SPEECH")))
+			ms = "SPEECH";
+		else if (n && i < 2u && x + 6u * n + 6u <= LCD_WIDTH)
+			x = fm_tag(x, RDS_ID_Y, t, i ? COLOR_INFO : differ(t, "NO PI") ? COLOR_ACCENT : COLOR_FAINT,
+			           i || differ(t, "NO PI") ? COLOR_BG : COLOR_DIM);   /* no station yet: not a value */
+		i++;
+	}
+	while (*v && *v != '|')
+		v++;
+	if (*v)
+		v++;
+	/* the PI at the right, ending at x 124: "PI 7B33 ECC A0", "PI 7B33" or "7B33", the longest the tags leave room for */
+	unsigned lab = 3;
+	n = text_len(v);
+	if (x + 6u * (n + lab) + 2u > LCD_WIDTH)
+		for (n = 0; v[n] && v[n] != ' '; n++)
+			;
+	if (x + 6u * (n + lab) + 2u > LCD_WIDTH)
+		lab = 0;
+	if (!n || n > 15u || x + 6u * n + 2u > LCD_WIDTH)
+		fm_row_end(x, RDS_ID_Y);
+	else {
+		char t[16];
+
+		for (i = 0; i < n; i++)
+			t[i] = v[i];
+		t[i] = 0;
+		rx = (uint8_t)(LCD_WIDTH - 2u - 6u * (n + lab));
+		if (rx > x)
+			ST7735S_FillRect(x, RDS_ID_Y, (uint8_t)(rx - x), 9, COLOR_BG);
+		ST7735S_FillRect(rx, RDS_ID_Y, (uint8_t)(LCD_WIDTH - rx), 1, COLOR_BG);
+		if (lab)
+			UI_PrintString("PI ", rx, (uint8_t)(RDS_ID_Y + 1u), COLOR_DIM, COLOR_BG, 1);
+		UI_PrintString(t, (uint8_t)(rx + 6u * lab), (uint8_t)(RDS_ID_Y + 1u), COLOR_TEXT, COLOR_BG, 1);
+		ST7735S_FillRect(LCD_WIDTH - 2u, (uint8_t)(RDS_ID_Y + 1u), 2, 8, COLOR_BG);
+	}
+
+	bool sync = r->line[10][0] == '1', pilot = r->line[10][0] && r->line[10][1] == '1';
+	x = fm_tag(2, RDS_FLAG_Y, "SYNC", sync ? COLOR_RX : COLOR_FAINT, sync ? COLOR_BG : COLOR_DIM);
+	x = fm_tag(x, RDS_FLAG_Y, "PILOT", pilot ? COLOR_RX : COLOR_FAINT, pilot ? COLOR_BG : COLOR_DIM);
+	tp = tp || ta;                       /* the last tag ends at x 124, as the FM screen's signal bar */
+	rx = (uint8_t)(LCD_WIDTH - (tp ? 18u : 0u) - (ms ? 6u * text_len(ms) + 6u : 0u));
+	if (rx > x)
+		ST7735S_FillRect(x, RDS_FLAG_Y, (uint8_t)(rx - x), 9, COLOR_BG);
+	if (tp)                              /* an announcement now: TA, in the warning color */
+		rx = fm_tag(rx, RDS_FLAG_Y, ta ? "TA" : "TP", ta ? COLOR_WARN : COLOR_FAINT, ta ? COLOR_BG : COLOR_TEXT);
+	if (ms)
+		(void)fm_tag(rx, RDS_FLAG_Y, ms, COLOR_FAINT, COLOR_TEXT);
+}
+
 static void rds_draw(const UiRds_t *r, bool full)
 {
 	const UiRds_t *o = &s_rds_shown;
@@ -281,9 +385,9 @@ static void rds_draw(const UiRds_t *r, bool full)
 	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
-		fm_box(0, RDS_PS_Y, LCD_WIDTH, 22, tint);
-		fm_box(0, RDS_RT_Y, LCD_WIDTH, 30, tint);
-		fm_box(0, RDS_ROWS_Y, LCD_WIDTH, 38, tint);
+		fm_window(RDS_WIN_Y, RDS_WIN_H);
+		fm_box(0, RDS_RT_Y, LCD_WIDTH, RDS_BOX_H, tint);
+		fm_box(0, RDS_ROWS_Y, LCD_WIDTH, RDS_BOX_H, tint);
 	}
 	if (full || differ(r->right, o->right))
 		title_bar("RDS", r->right);
@@ -291,69 +395,57 @@ static void rds_draw(const UiRds_t *r, bool full)
 		unsigned n = text_len(r->line[0]);
 		while (n && r->line[0][n - 1u] == ' ')
 			n--;
-		ST7735S_FillRect(2, (uint8_t)(RDS_PS_Y + 2u), 124, 18, tint);
+		ST7735S_FillRect(2, (uint8_t)(RDS_WIN_Y + 2u), 124, 18, fm_win_fill());
 		if (n)
-			fm_name(r->line[0], n, (uint8_t)(RDS_PS_Y + 2u), COLOR_TEXT, tint);
+			fm_name(r->line[0], n, (uint8_t)(RDS_WIN_Y + 2u), COLOR_TEXT, fm_win_fill());
 		else
-			UI_PrintString("NO NAME YET", 31, (uint8_t)(RDS_PS_Y + 7u), COLOR_DIM, tint, 1);
+			UI_PrintString("NO NAME", 22, (uint8_t)(RDS_WIN_Y + 3u), COLOR_DIM, fm_win_fill(), 2);
 	}
-	if (full || differ(r->line[1], o->line[1])) {   /* tags: the call sign, the type, TP, TA, MUSIC */
-		const char *p = r->line[1];
-		uint8_t x = 1;
-		unsigned i = 0;
-		if (full)
-			ST7735S_FillRect(0, RDS_TAGS_Y, 1, 9, COLOR_BG);
-		while (*p) {
-			char t[10];
-			unsigned n = 0;
-			while (*p && *p != '|' && n < sizeof t - 1u)
-				t[n++] = *p++;
-			t[n] = 0;
-			if (*p == '|')
-				p++;
-			if (!n || x + 6u * n + 3u > LCD_WIDTH)
-				break;
-			x = fm_tag(x, RDS_TAGS_Y, t, i == 0 ? COLOR_ACCENT : i == 1 ? COLOR_INFO : COLOR_FAINT,
-			           i < 2 ? COLOR_BG : COLOR_TEXT);
-			i++;
-		}
-		fm_row_end(x, RDS_TAGS_Y);
-	}
+	if (full || differ(r->line[1], o->line[1]) || differ(r->line[5], o->line[5]) || differ(r->line[10], o->line[10]))
+		rds_tags(r);
 	for (int i = 0; i < 3; i++)                      /* the radio text */
 		if (full || differ(r->line[2 + i], o->line[2 + i]))
-			fm_text(r->line[2 + i], 1, (uint8_t)(RDS_RT_Y + 2u + 9u * (unsigned)i), COLOR_INFO, tint);
-	for (int i = 0; i < 4; i++)                      /* rows: the label dim, its value after it */
-		if (full || differ(r->line[5 + i], o->line[5 + i])) {
-			const char *v = r->line[5 + i];
-			char l[6];
+			fm_text(i || r->line[2][0] ? r->line[2 + i] : "...", 2, (uint8_t)(RDS_RT_Y + 1u + 9u * (unsigned)i),
+			        i || r->line[2][0] ? COLOR_INFO : COLOR_DIM, tint);   /* none yet: the waiting mark */
+	for (int i = 0; i < 3; i++)                      /* PTYN, TIME, AF: the label dim, its value after it */
+		if (full || differ(r->line[6 + i], o->line[6 + i])) {
+			const char *v = r->line[6 + i];
+			char l[5];
 			unsigned n = 0;
-			uint8_t y = (uint8_t)(RDS_ROWS_Y + 2u + 9u * (unsigned)i);
+			uint8_t y = (uint8_t)(RDS_ROWS_Y + 1u + 9u * (unsigned)i);
 			while (*v && *v != '|' && n < sizeof l - 1u)
 				l[n++] = *v++;
 			l[n] = 0;
+			while (*v && *v != '|')
+				v++;
 			if (*v == '|')
 				v++;
+			/* nothing yet: a waiting mark; that and the words for "the station does not send it" dim, so that
+			 * an empty row never reads as a value or a fault */
+			bool dim = !*v || !differ(v, "NOT SENT") || !differ(v, "RECEIVING") || !differ(v, "NO OTHER");
 			UI_PrintPadded(l, 2, y, COLOR_DIM, tint, 5);
-			UI_PrintPadded(*v ? v : "-", 32, y, COLOR_TEXT, tint, 15);
+			UI_PrintPadded(*v ? v : "...", 32, y, dim ? COLOR_DIM : COLOR_TEXT, tint, 16);
 		}
-	if (full || differ(r->line[10], o->line[10])) {   /* the decoder's tags, when they change */
-		uint8_t x = 1;
-		if (full)
-			ST7735S_FillRect(0, 119, LCD_WIDTH, 9, COLOR_BG);
-		x = fm_tag(x, 119, "SYNC", r->line[10][0] == '1' ? COLOR_RX : COLOR_FAINT,
-		           r->line[10][0] == '1' ? COLOR_BG : COLOR_DIM);
-		(void)fm_tag(x, 119, "PILOT", r->line[10][1] == '1' ? COLOR_RX : COLOR_FAINT,
-		             r->line[10][1] == '1' ? COLOR_BG : COLOR_DIM);
+	if (full || differ(r->line[9], o->line[9]) || differ(r->line[11], o->line[11])) {   /* "BAD 3% G108D S3 D420" */
+		char t[22];
+		unsigned n = 0;
+
+		for (const char *q = r->line[11]; *q && n < 21u; q++)
+			t[n++] = *q;
+		if (n && r->line[9][0] && n < 21u)
+			t[n++] = ' ';
+		for (const char *q = r->line[9]; *q && n < 21u; q++)
+			t[n++] = *q;
+		t[n] = 0;
+		UI_PrintPadded(t, 2, RDS_STAT_Y, COLOR_DIM, COLOR_BG, 21);
 	}
-	if (full || differ(r->line[9], o->line[9]))       /* its count, written over itself */
-		UI_PrintPadded(r->line[9], 67, 120, COLOR_DIM, COLOR_BG, 10);   /* after SYNC and PILOT */
 	s_rds_shown = *r;
 }
 
-/* FM RADIO in the main screen's look (personal build, 2026-12-19): the frequency on a panel in the accent's faint
- * tint with the level under it in segments, tags for stereo, volume and RDS, and the station on a second panel (its
- * name large, the radio text under it), or the start's diagnostics there while they last. Corners rounded off as the
- * tags. Only what changed is drawn again. */
+/* FM RADIO in the main screen's look (personal build, 2026-12-20): the frequency and the station's name in a display
+ * window as the one-side view's, the level under it in segments, the sound or the dial on a panel in the accent's
+ * faint tint, tags for stereo, the call sign and the type, and the radio text on a strip; the start's diagnostics in
+ * the panel's and the tags' place while they last. Only what changed is drawn again. */
 static uint16_t fm_mix(uint16_t b, uint16_t a, int num, int den)
 {
 	static const uint16_t MASK[3] = { 0xF800, 0x07E0, 0x001F };
@@ -407,14 +499,20 @@ static uint8_t  s_fm_next;               /* the column to look at next */
 static const bool s_fm_bars = true;     /* personal build (2026-12-19): FM RADIO shows BARS always, whatever SCOPE SHOWS
                                           * says for the main screen */
 
-#define FM_TOP_Y   13u                   /* the frequency's panel */
-#define FM_TOP_H   33u                   /* 2 more for the signal bar, 4 rows high (FM RADIO 2.8) */
-#define FM_LVL_H   4u                    /* the signal bar's segments: 3 wide, this high */
-#define FM_VIS_Y   48u                   /* the bars or the wave, or the dial */
+#define FM_WIN_Y   12u                   /* the display window: the frequency and the station's name, rim y 12 and 61 */
+#define FM_WIN_H   50u
+#define FM_FREQ_Y  16u                   /* the frequency, 24 rows */
+#define FM_NAME_Y  42u                   /* the name, 18 rows */
+#define FM_LVL_Y   64u                   /* the signal bar: 31 segments 3 wide from x 2 */
+#define FM_LVL_H   4u
+#define FM_LVL_N   31u
+#define FM_VIS_Y   70u                   /* the bars or the wave, or the dial */
 #define FM_VIS_H   20u
-#define FM_TAGS_Y  70u
-#define FM_RDS_Y   82u                   /* the station's panel */
-#define FM_RDS_H   32u
+#define FM_DIAG_H  31u                   /* the diagnostics, in the panel's and the tags' place: y 70-100 */
+#define FM_TAGS_Y  92u
+#define FM_RT_Y    103u                  /* the radio text's strip */
+#define FM_RT_H    10u
+#define FM_KEYS_Y  116u
 #define FM_HALF    9u                    /* the wave's half height on the panel */
 
 static uint16_t fm_step_color(unsigned h, unsigned top)
@@ -446,7 +544,7 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 		uint16_t c = h * 6u >= UI_WAVE_MAX * 5u ? COLOR_TX : h * 3u >= UI_WAVE_MAX * 2u ? COLOR_WARN : COLOR_RX;
 		uint8_t x = (uint8_t)(1u + 3u * i);
 		if (s_fm_drawn[i] == 0xFF || px < s_fm_drawn[i])   /* lower than before: the rest of it cleared, all the
-		                                                     * 2 * FM_HALF + 1 rows a column can take (mid +-9: 49-67) */
+		                                                     * 2 * FM_HALF + 1 rows a column can take (mid +-9: 71-89) */
 			ST7735S_FillRect(x, (uint8_t)(mid - FM_HALF), 2, 2u * FM_HALF + 1u, tint);
 		ST7735S_FillRect(x, (uint8_t)(mid - px), 2, (uint8_t)(2u * px + 1u), px ? c : off);
 		s_fm_drawn[i] = (uint8_t)px;
@@ -458,8 +556,8 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
  * the 4 MHz with a number, medium at the other even ones, short at the odd), the numbers under the ticks, and a
  * needle in the transmit color: a pointer 5 pixels wide at the top and a shaft that ends over the numbers, so that
  * it never covers a digit. t is the frequency in 100 kHz. */
-#define FM_DIAL_NEEDLE 9u                /* the needle's rows from FM_VIS_Y + 1: y 49-57, as far as the long ticks; the
-                                          * numbers are y 59-65 */
+#define FM_DIAL_NEEDLE 9u                /* the needle's rows from FM_VIS_Y + 1: y 71-79, as far as the long ticks; the
+                                          * numbers are y 81-87 */
 #define FM_DIAL_X0 8u
 #define FM_DIAL_W  110u
 
@@ -522,8 +620,9 @@ static void fm_dial(unsigned t, unsigned was, bool fresh, uint16_t tint)
 	ST7735S_FillRect((uint8_t)(x - 1u), (uint8_t)(FM_VIS_Y + 2u), 3, 1, COLOR_TX);
 }
 
-/* the bottom line: keys in tags with their words ("= SEEK|A/B RDS|* VOL"), the last at the right edge, or a line of text */
-static void fm_bottom(const UiFm_t *f)
+/* the bottom line: keys in tags with their words ("= SEEK|A/B RDS|* VOL"), the last at the right edge, or a line of
+ * text. wipe: keys stood there, whose tags are a row higher than a line of text */
+static void fm_bottom(const UiFm_t *f, bool wipe)
 {
 	const char *p = f->bottom;
 	bool keys = false;
@@ -531,10 +630,12 @@ static void fm_bottom(const UiFm_t *f)
 	for (const char *q = p; *q; q++)
 		keys = keys || *q == '|';
 	if (!keys) {
-		UI_PrintPadded(p, 1, 117, f->bottom_warn ? COLOR_WARN : COLOR_DIM, COLOR_BG, 21);
+		if (wipe)
+			ST7735S_FillRect(1, (uint8_t)(FM_KEYS_Y - 1u), 126, 11, COLOR_BG);
+		UI_PrintPadded(p, 2, (uint8_t)(FM_KEYS_Y + 1u), f->bottom_warn ? COLOR_WARN : COLOR_DIM, COLOR_BG, 21);
 		return;
 	}
-	UI_KeyLine(p, 116);
+	UI_KeyLineIn(p, FM_KEYS_Y, COLOR_BG, 2, LCD_WIDTH - 1u);   /* from x 2, as the rows above */
 }
 
 /* ui/keyline.h: FM RADIO's bottom line, for every screen of the system (personal build) */
@@ -596,10 +697,44 @@ void UI_FmDraw(const UiFm_t *f, bool full)     /* personal build: noted as drawi
 	gRdsAt = at;
 }
 
+/* The frequency as the main screen's ("101.50" three times the font, "000" small on its baseline, a space for the
+ * hundreds below 100 MHz: ui/screen_main.c draw_band), from the app's "101.5". Every pixel of its 24 rows is drawn,
+ * so nothing is cleared first. Anything else the app may send is centered as it is. */
+static void fm_freq(const char *t, uint16_t bg)
+{
+	unsigned n = 0, len = text_len(t);
+
+	while (t[n] >= '0' && t[n] <= '9')
+		n++;
+	if (n >= 1u && n <= 3u && t[n] == '.' && len == n + 2u) {
+		char big[7] = { ' ', ' ', ' ', '.', t[n + 1u], '0', 0 };
+
+		for (unsigned i = 0; i < n; i++)
+			big[3u - n + i] = t[i];
+		UI_PrintString(big, 1, FM_FREQ_Y, COLOR_TEXT, bg, 3);
+		ST7735S_FillRect(109, FM_FREQ_Y, 18, 14, bg);
+		UI_PrintString("000", 109, (uint8_t)(FM_FREQ_Y + 14u), COLOR_TEXT, bg, 1);
+		ST7735S_FillRect(109, (uint8_t)(FM_FREQ_Y + 22u), 18, 2, bg);
+		return;
+	}
+	ST7735S_FillRect(1, FM_FREQ_Y, 126, 24, bg);
+	if (len > 7u)
+		len = 7u;
+	UI_PrintString(t, (uint8_t)((LCD_WIDTH - len * 18u) / 2u), FM_FREQ_Y, COLOR_TEXT, bg, 3);
+}
+
+static bool fm_keys(const char *p)
+{
+	for (; *p; p++)
+		if (*p == '|')
+			return true;
+	return false;
+}
+
 static void fm_draw(const UiFm_t *f, bool full)
 {
 	const UiFm_t *o = &s_fm_shown;
-	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+	uint16_t tint = fm_mix(COLOR_BG, COLOR_ACCENT, 1, 6), win = fm_win_fill();
 
 	if (s_shown_rds) {                   /* the copy was the RDS page's */
 		s_shown_rds = false;
@@ -608,90 +743,81 @@ static void fm_draw(const UiFm_t *f, bool full)
 	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
 	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
 	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
-	bool panel = full;                   /* the panel under the frequency from nothing: BARS to DIAL or back */
+	bool lower = full || diag != was_diag;   /* y 70-100 from nothing: the panel and the tags, or the diagnostics */
+	bool panel = lower;                  /* the panel under the signal bar from nothing: also BARS to DIAL or back */
 	/* an FM RADIO module from before 2.8 (2.7, or one the Apps page built) has no dial: these 2 bytes are then
 	 * whatever lies after its UiFm_t. Outside the band it is the bars; nothing else may reach dial_x */
 	unsigned dial = f->dial >= 640u && f->dial <= 1080u ? f->dial : 0u;
-	if (!full && (dial != 0) != (o->dial != 0)) {
-		fm_box(0, FM_VIS_Y, LCD_WIDTH, FM_VIS_H, tint);
-		panel = true;
-	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		title_bar("FM RADIO", f->clock[0] ? f->clock : 0);
-		fm_box(0, FM_TOP_Y, LCD_WIDTH, FM_TOP_H, tint);
-		fm_box(0, FM_VIS_Y, LCD_WIDTH, FM_VIS_H, tint);
+		fm_window(FM_WIN_Y, FM_WIN_H);
+		fm_box(0, FM_RT_Y, LCD_WIDTH, FM_RT_H, tint);
+	} else if (lower)
+		ST7735S_FillRect(0, FM_VIS_Y, LCD_WIDTH, FM_DIAG_H, COLOR_BG);
+	if (lower || (!diag && (dial != 0) != (o->dial != 0))) {
+		fm_box(0, FM_VIS_Y, LCD_WIDTH, diag ? FM_DIAG_H : FM_VIS_H, tint);
+		panel = true;
 	}
-	if (full || differ(f->freq, o->freq)) {
-		unsigned n = text_len(f->freq);
-		ST7735S_FillRect(2, (uint8_t)(FM_TOP_Y + 2u), 124, 25, tint);
-		UI_PrintString(f->freq, (uint8_t)(n * 18u < 104u ? (104u - n * 18u) / 2u : 0u), (uint8_t)(FM_TOP_Y + 3u),
-		               COLOR_TEXT, tint, 3);
-		UI_PrintString("MHZ", 104, (uint8_t)(FM_TOP_Y + 17u), COLOR_DIM, tint, 1);
+	if (full || differ(f->freq, o->freq))
+		fm_freq(f->freq, win);
+	/* the window's second line: the station's name, large, as the main screen's big view has the name or STEP there */
+	if (f->title[0]) {                   /* personal build: the radio text scrolls large in the name's place */
+		if (full || !o->title[0])
+			ST7735S_FillRect(2, FM_NAME_Y, 124, 18, win);
+		if (full || differ(f->title, o->title)) {
+			if (UFONT_Ready() && 10u * UFONT_Width() <= 124u && UFONT_Height() <= 18u)
+				(void)UFONT_Print(f->title, (uint8_t)(2u + (124u - 10u * UFONT_Width()) / 2u),
+				                  (uint8_t)(FM_NAME_Y + (18u - UFONT_Height()) / 2u), COLOR_TEXT, win, 10);
+			else
+				UI_PrintString(f->title, 4, (uint8_t)(FM_NAME_Y + 1u), COLOR_TEXT, win, 2);
+		}
+	} else if (full || o->title[0] || differ(f->ps, o->ps) || diag != was_diag || !f->rt[0] != !o->rt[0]) {
+		unsigned n = text_len(f->ps);
+		while (n && f->ps[n - 1u] == ' ')   /* centred on the name, not its padding */
+			n--;
+		ST7735S_FillRect(2, FM_NAME_Y, 124, 18, win);
+		if (n)
+			fm_name(f->ps, n, FM_NAME_Y, COLOR_TEXT, win);
+		else if (!f->rt[0] && !diag)     /* not while radio text comes in, nor at the start or on air */
+			UI_PrintString("NO RDS", 28, (uint8_t)(FM_NAME_Y + 1u), COLOR_DIM, win, 2);
 	}
-	if (full || f->level != o->level || f->level_pk != o->level_pk) {   /* the signal, thin, under the frequency */
-		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
-		unsigned pk = f->level_pk >= 100u ? 30u : f->level_pk * 30u / 100u;   /* personal build: the peak hold, white */
-		for (unsigned i = 0; i < 30u; i++)
-			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(FM_TOP_Y + FM_TOP_H - 1u - FM_LVL_H), 3, FM_LVL_H,
-			                 i < lit ? fm_step_color(i, 30u) : pk > lit && i + 1u == pk ? COLOR_TEXT
-			                 : fm_mix(tint, COLOR_DIM, 1, 4));
+	if (full || f->level != o->level || f->level_pk != o->level_pk) {   /* the signal, between the window and the panel */
+		unsigned lit = f->level >= 100u ? FM_LVL_N : f->level * FM_LVL_N / 100u;
+		unsigned pk = f->level_pk >= 100u ? FM_LVL_N : f->level_pk * FM_LVL_N / 100u;   /* the peak hold, white */
+		for (unsigned i = 0; i < FM_LVL_N; i++)
+			ST7735S_FillRect((uint8_t)(2u + 4u * i), FM_LVL_Y, 3, FM_LVL_H,
+			                 i < lit ? fm_step_color(i, FM_LVL_N) : pk > lit && i + 1u == pk ? COLOR_TEXT : COLOR_FAINT);
 	}
-	if (dial)
-		fm_dial(dial, o->dial, panel, tint);
-	else
-		fm_vis(f, panel, tint);
 	if (!full && differ(f->clock, o->clock))
 		UI_TitleRight(f->clock, COLOR_DIM);   /* the station's time, when RDS sends it */
-	if (full || f->stereo != o->stereo || rds != was_rds || differ(f->call, o->call) || differ(f->pty, o->pty)) {
-		/* STEREO or MONO, the call sign (RDS for a name with none yet), the programme type; the volume is the knob's */
-		uint8_t x = 2;
-		if (full)
-			ST7735S_FillRect(0, FM_TAGS_Y, 2, 9, COLOR_BG);
-		x = fm_tag(x, FM_TAGS_Y, f->stereo ? "STEREO" : "MONO", f->stereo ? COLOR_RX : COLOR_FAINT,
-		           f->stereo ? COLOR_BG : COLOR_TEXT);
-		if (f->call[0])
-			x = fm_tag(x, FM_TAGS_Y, f->call, COLOR_ACCENT, COLOR_BG);
-		else if (rds)
-			x = fm_tag(x, FM_TAGS_Y, "RDS", COLOR_ACCENT, COLOR_BG);
-		if (f->pty[0] && x + 6u * text_len(f->pty) + 3u <= LCD_WIDTH)
-			x = fm_tag(x, FM_TAGS_Y, f->pty, COLOR_INFO, COLOR_BG);
-		fm_row_end(x, FM_TAGS_Y);
-	}
-	if (full || diag != was_diag) {
-		fm_box(0, FM_RDS_Y, LCD_WIDTH, FM_RDS_H, tint);
-		full = true;                     /* everything on the panel again */
-	}
 	if (diag) {
 		for (int i = 0; i < 3; i++)
-			if (full || differ(f->diag[i], o->diag[i]))
-				UI_PrintPadded(f->diag[i], 1, (uint8_t)(FM_RDS_Y + 2u + 10u * (unsigned)i), COLOR_DIM, tint, 21);
+			if (lower || differ(f->diag[i], o->diag[i]))
+				UI_PrintPadded(f->diag[i], 2, (uint8_t)(FM_VIS_Y + 2u + 10u * (unsigned)i), COLOR_DIM, tint, 21);
 	} else {
-		if (f->title[0]) {               /* personal build: the radio text scrolls large in the name's place */
-			if (full || !o->title[0])
-				ST7735S_FillRect(2, (uint8_t)(FM_RDS_Y + 2u), 124, 18, tint);
-			if (full || differ(f->title, o->title)) {
-				if (UFONT_Ready() && 10u * UFONT_Width() <= 124u && UFONT_Height() <= 18u)
-					(void)UFONT_Print(f->title, (uint8_t)(2u + (124u - 10u * UFONT_Width()) / 2u),
-					                  (uint8_t)(FM_RDS_Y + 2u + (18u - UFONT_Height()) / 2u), COLOR_TEXT, tint, 10);
-				else
-					UI_PrintString(f->title, 4, (uint8_t)(FM_RDS_Y + 3u), COLOR_TEXT, tint, 2);
-			}
-		} else if (full || o->title[0] || differ(f->ps, o->ps)) {
-			unsigned n = text_len(f->ps);
-			while (n && f->ps[n - 1u] == ' ')   /* centred on the name, not its padding */
-				n--;
-			ST7735S_FillRect(2, (uint8_t)(FM_RDS_Y + 2u), 124, 18, tint);
-			if (n)
-				fm_name(f->ps, n, (uint8_t)(FM_RDS_Y + 2u), COLOR_TEXT, tint);
-			else if (!f->rt[0])          /* personal build: not while radio text comes in */
-				UI_PrintString("NO RDS YET", 34, (uint8_t)(FM_RDS_Y + 7u), COLOR_DIM, tint, 1);
+		if (dial)
+			fm_dial(dial, o->dial, panel, tint);
+		else
+			fm_vis(f, panel, tint);
+		if (lower || f->stereo != o->stereo || rds != was_rds || differ(f->call, o->call) || differ(f->pty, o->pty)) {
+			/* STEREO or MONO, the call sign (RDS for a name with none yet), the program type, on one baseline */
+			uint8_t x = 2;
+			x = fm_tag(x, FM_TAGS_Y, f->stereo ? "STEREO" : "MONO", f->stereo ? COLOR_RX : COLOR_FAINT,
+			           f->stereo ? COLOR_BG : COLOR_TEXT);
+			if (f->call[0])
+				x = fm_tag(x, FM_TAGS_Y, f->call, COLOR_ACCENT, COLOR_BG);
+			else if (rds)
+				x = fm_tag(x, FM_TAGS_Y, "RDS", COLOR_ACCENT, COLOR_BG);
+			if (f->pty[0] && x + 6u * text_len(f->pty) + 6u <= LCD_WIDTH)
+				x = fm_tag(x, FM_TAGS_Y, f->pty, COLOR_INFO, COLOR_BG);
+			fm_row_end(x, FM_TAGS_Y);
 		}
-		if (full || differ(f->rt, o->rt))
-			fm_text(f->rt, 1, (uint8_t)(FM_RDS_Y + 22u), COLOR_INFO, tint);
 	}
+	if (full || differ(f->rt, o->rt))
+		fm_text(f->rt, 2, (uint8_t)(FM_RT_Y + 1u), COLOR_INFO, tint);
 	if (full || differ(f->bottom, o->bottom) || f->bottom_warn != o->bottom_warn)
-		fm_bottom(f);
+		fm_bottom(f, !full && fm_keys(o->bottom));
 	s_fm_shown = *f;
 	s_fm_shown.dial = (uint16_t)dial;
 }

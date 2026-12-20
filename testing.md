@@ -1149,6 +1149,26 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       before, losing sync for a second or two). PC: `python tests/rds_fields_host.py`
 - [ ] FM RADIO 2.9 from this build on a system before it (or 2.8 on this system): the RDS page works as before, the
       three rows empty until heard
+- [ ] FM RADIO 2.10, the look of the one-side view: the frequency in a display window as "101.50" large with a small
+      "000" after it (" 88.10" below 100 MHz, no MHZ), the station's name large under it in the same window, NO RDS
+      in gray without one; then the signal bar, the bars or the dial, the tags, the radio text on a strip, the keys.
+      Nothing touches a frame, and the rows keep 2 pixels from the left edge
+- [ ] FM RADIO 2.10, UP/DOWN, a typed frequency, = SEEK and A/B between bars and dial: only what changes is drawn,
+      nothing flashes, no trace of the old digits; a message or typed digits on the bottom line leave nothing of the
+      key badges, and the badges come back whole
+- [ ] FM RADIO 2.10 in a debug build or at the start: the three diagnostic lines stand where the bars and the tags
+      are, and the bars and the tags come back when they go
+- [ ] RDS page 2.10: the name in a display window; under it the call sign and the type as tags with the PI at the
+      right; the radio text on 3 lines, broken at spaces; PTYN, TIME and AF; SYNC and PILOT (green when there) with
+      TP (yellow TA during an announcement) and MUSIC or SPEECH at the right; the last line BAD n% and G, S, D
+- [ ] RDS page 2.10, just tuned: the rows and the radio text show "..." in gray until something comes, NO NAME in
+      the window, a gray NO PI tag; then RECEIVING, a value, or NOT SENT. A station with only its own frequency in
+      its AF list: NO OTHER
+- [ ] RDS page 2.10, TIME in the evening (after 19:00 at -5 h): the date is today's, not tomorrow's (it was the UTC
+      date before)
+- [ ] RDS page 2.10, AF on a network station with many: as many as fit and "+n" for the rest, nothing cut
+- [ ] FM RADIO 2.9 or 2.8 on this system (installed from the Apps page): the FM screen has the new look, and its RDS
+      page the new layout with MUSIC or SPEECH at the right, no BAD figure
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10

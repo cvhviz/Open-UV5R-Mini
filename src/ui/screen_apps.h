@@ -68,16 +68,19 @@ void UI_GameFrame(const char *title);
 void UI_GameCell(uint8_t x, uint8_t y, uint16_t color);
 void UI_GameScore(const char *text);
 
-/* FM broadcast radio:
- *   y 0-10    title bar: "FM RADIO" and STEREO / MONO
- *   y 13-45   a panel: the frequency, large ("101.5"), "MHZ" beside it, and under it (y 41-44) the signal bar
- *   y 48-67   a panel: the sound as bars, or the dial (dial below)
- *   y 70-78   tags: STEREO or MONO, the call sign, the programme type
- *   y 82-113  a panel: three lines of diagnostics (dim): how far the receiver got, interrupts, DAC; when they are
- *             empty, RDS: the station name (large) and the radio text
- *   y 116     typed digits, a message, or the keys */
+/* FM broadcast radio (the look of 2026-12-20, as the main screen's one-side view):
+ *   y 0-10    title bar: "FM RADIO" and the station's time
+ *   y 12-61   a display window: the frequency as the main screen's ("101.50" large at y 16, "000" small on its
+ *             baseline), and under it (y 42-59) the station's name, large; NO RDS (dim) without one
+ *   y 64-67   the signal bar, 31 segments from x 2, the peak hold white
+ *   y 70-89   a panel: the sound as bars, or the dial (dial below)
+ *   y 92-100  tags: STEREO or MONO, the call sign, the program type
+ *   y 103-112 a strip: the radio text
+ *   y 116-124 typed digits, a message, or the keys
+ * With diagnostics (how far the receiver got, interrupts, DAC: a debug build, the start, on air) their three lines
+ * (dim) take the panel's and the tags' place, y 70-100. */
 typedef struct {
-	char    freq[8];                     /* "101.5" */
+	char    freq[8];                     /* "101.5": drawn as "101.50" and a small "000" */
 	bool    stereo;
 	uint8_t level;                       /* 0..100 */
 	uint8_t vol;                         /* 0..15 */
@@ -104,12 +107,15 @@ void UI_FmDraw(const UiFm_t *f, bool full);
  * "|" in it is keys: "=SEEK|A/B VIEW" draws each key in a tag and its words after it
  * (a key of one sign may stand against its word: "=SEEK"). */
 
-/* FM radio, all of RDS (A/B on the FM screen): title bar "RDS" and the frequency, then 12 lines of 21 characters,
- * 9 pixels apart from y 13 */
+/* FM radio, all of RDS (A/B on the FM screen): title bar "RDS" and the frequency, then what the app hands over in
+ * 12 lines of up to 21 characters. Where each is drawn is at rds_draw (ui/screen_apps.c). */
 #define UI_RDS_LINES 12
-/* The RDS page (personal build, tiles): line 0 the station name; 1 tags, "|" between them, the first the call sign or
- * PI; 2-4 the radio text; 5-8 rows "LABEL|value"; 9 the decoder's count and groups; 10 "SP" flags, '1' when the
- * RDS sync, the stereo pilot are there. */
+/* The lines: 0 the station name; 1 tags, "|" between them: the call sign or PI, the program type, then the flags TP,
+ * TA, M or S (music or speech; MUSIC or SPEECH from a module before 2.10); 2-4 the radio text; 5 "PI|7B33 ECC A0"; 6-8 the rows "PTYN|value", "TIME|value", "AF|value"
+ * (an empty value is drawn as a waiting mark, and the words NOT SENT, RECEIVING and NO OTHER dim); 9 the decoder's
+ * count ("G108D S3 D420"); 10 "SP" flags, '1' when the RDS sync, the stereo pilot are there; 11 the share of bad
+ * blocks ("BAD 3%", FM RADIO 2.10; "" from an older module), drawn before line 9. The lines' meaning has not changed
+ * since 2.2, so any module draws on any system. */
 typedef struct {
 	char right[8];
 	char line[UI_RDS_LINES][22];
