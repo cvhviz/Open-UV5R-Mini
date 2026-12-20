@@ -1,7 +1,8 @@
 /* Open-UV5R-Mini: the picture on the LCD, for the remote control ("!pic", app/monitor.h; Sean, 2026-11-28). The panel
  * can't be read back, so while someone watches, everything drawn (driver/st7735s.c) is also kept here: 8x8 tiles of
  * four colours each out of 16, 4.6 KB. A fifth colour in one tile becomes the nearest of its four. A tile drawn again
- * just as it was is not sent again (1 KB of checksums). Pure C (tests/monpic_host.py). */
+ * just as it was is not sent again (1 KB of checksums). On the radio the tiles, their colors and the checksums
+ * (5.6 KB) are in the low RAM at 0x12800 (firmware.ld .lowram), not in .bss. Pure C (tests/monpic_host.py). */
 #ifndef APP_MONPIC_H
 #define APP_MONPIC_H
 

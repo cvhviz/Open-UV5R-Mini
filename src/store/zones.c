@@ -132,16 +132,20 @@ bool ZONES_Write(uint8_t *sec)
 
 bool ZONES_Member(unsigned z, unsigned n, bool in)
 {
-	uint8_t *sec = STORE_Sector(), *b;
+	uint8_t *sec, *b;
+	bool ok;
 
 	if (n >= CHANNEL_COUNT || z >= ZONES_Check())
 		return false;
 	if (ZONES_Has(z, n) == in)
 		return true;
+	sec = STORE_Sector();                /* no return from here to STORE_SectorDone() */
 	EXTFLASH_Read(ZONES_ADDR, sec, ZONES_SECTOR);
 	b = sec + (ZONES_BITS - ZONES_ADDR) + ZONES_BITS_LEN * z + (n >> 3);
 	*b = (uint8_t)(in ? *b | 1u << (n & 7u) : *b & ~(1u << (n & 7u)));
-	return ZONES_Write(sec) && ZONES_Has(z, n) == in;
+	ok = ZONES_Write(sec);
+	STORE_SectorDone();
+	return ok && ZONES_Has(z, n) == in;
 }
 #endif
 

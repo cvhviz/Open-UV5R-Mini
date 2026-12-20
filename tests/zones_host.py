@@ -212,6 +212,67 @@ def main():
         cut[0] = None
         check('cut after %d of 2 writes: no table, not a wrong one' % left, w.ZONES_Check(), 0)
 
+    # The sector buffer (STORE_Sector) is the RDS ring on the radio, closed to the FM interrupt until STORE_SectorDone:
+    # every way out of ZONES_Member and STORE_Put must give it back. gStoreSectorOut counts takes less returns.
+    out_n = ctypes.c_int.in_dll(w, 'gStoreSectorOut')
+    w.STORE_Put.argtypes = [ctypes.c_uint32, ctypes.c_char_p]
+    check('given back after all of the above', out_n.value, 0)
+    w.ZONES_Write(image([('A', [0]), ('B', [5])]))
+    check('ZONES_Member: written', [w.ZONES_Member(1, 9, True), out_n.value], [True, 0])
+    check('ZONES_Member: nothing to write', [w.ZONES_Member(1, 9, True), out_n.value], [True, 0])
+    check('ZONES_Member: refused', [w.ZONES_Member(7, 9, True), w.ZONES_Member(0, 999, True), out_n.value],
+          [False, False, 0])
+    for left in (0, 1):
+        w.ZONES_Write(image([('A', [0]), ('B', [5])]))
+        cut[0] = left
+        check('ZONES_Member: the program fails after %d of 2' % left, [w.ZONES_Member(1, 9, True), out_n.value],
+              [False, 0])
+        cut[0] = None
+    lo = [False]                                       # the test's erase and program take the channels' sectors too
+    spoil = [None]                                     # a byte of the buffer changed during the program
+
+    def erase2(a):
+        if lo[0] and a < 0x8000 and not a & 0xFFF:
+            FLASH[a:a + 0x1000] = b'\xFF' * 0x1000
+            return 0
+        return erase(a)
+
+    def prog2(a, buf, n):
+        if lo[0] and a + n <= 0x8000:
+            if cut[0] == 0:
+                return -1
+            data = ctypes.string_at(buf, n)
+            FLASH[a:a + n] = bytes(x & y for x, y in zip(FLASH[a:a + n], data))
+            if spoil[0] is not None and n == 4096:
+                buf[spoil[0]] ^= 0x10
+            return 0
+        return prog(a, buf, n)
+
+    cb_e2, cb_p2 = erase_t(erase2), prog_t(prog2)
+    w.zones_host_write(cb_e2, cb_p2)
+    channels([0, 5, 9, 500, 998])
+    rec = bytes(range(0x40, 0x60))
+    sector = bytes(FLASH[0:0x1000])
+    check('STORE_Put: the erase refused', [w.STORE_Put(5 * 32, rec), out_n.value, bytes(FLASH[0:0x1000]) == sector],
+          [-1, 0, True])
+    lo[0] = True
+    check('STORE_Put: a slot rewritten', [w.STORE_Put(5 * 32, rec), out_n.value, bytes(FLASH[160:192]) == rec,
+                                         bytes(FLASH[0:160]) == sector[:160], bytes(FLASH[192:0x1000]) == sector[192:]],
+          [0, 0, True, True, True])
+    check('STORE_Put: an empty slot filled in place', [w.STORE_Put(6 * 32, rec), out_n.value], [0, 0])
+    cut[0] = 0
+    check('STORE_Put: the program fails', [w.STORE_Put(5 * 32, bytes(32)[:31] + b'\xAA'), out_n.value], [-1, 0])
+    cut[0] = None
+    check('STORE_Put: outside its part', [w.STORE_Put(0x8000, rec), w.STORE_Put(5 * 32 + 1, rec), out_n.value],
+          [-1, -1, 0])
+    check('STORE_Put: the slot written again', [w.STORE_Put(5 * 32, rec), out_n.value], [0, 0])
+    spoil[0] = 3000                                    # not in the record, so the record's read-back cannot see it
+    check('STORE_Put: the buffer changed by something else while programming is a failure',
+          [w.STORE_Put(5 * 32, bytes(range(0x60, 0x80))), out_n.value], [-1, 0])
+    spoil[0] = None
+    check('STORE_Put: and good again after', [w.STORE_Put(5 * 32, rec), out_n.value, bytes(FLASH[160:192]) == rec],
+          [0, 0, True])
+
     print('ALL OK' if not bad else '%d FAILED' % bad)
     sys.exit(1 if bad else 0)
 

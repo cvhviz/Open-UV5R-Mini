@@ -46,6 +46,10 @@ static uint32_t s_iq_lo[RING] __attribute__((section(".ram2.rds")));
 static uint32_t s_iq_lo[RING];
 #endif
 static uint8_t s_iq_hi[RING];
+_Static_assert(sizeof s_iq_lo >= 4096u, "the ring's words are lent as the store's 4 KB sector buffer (RDS_RingLend)");
+/* The ring's words lent for one sector rewrite: while set, the interrupt stores nothing. Its one store below is the
+ * only writer of s_iq_lo and s_iq_hi; any new writer must test this too. */
+static volatile bool s_lent;
 
 static uint32_t s_ph, s_inc, s_inc0;     /* pilot phase and step, 2^32 a cycle */
 static uint32_t s_cyc, s_dumped;         /* pilot cycles, and the count at the last value handed on */
@@ -105,7 +109,7 @@ RDS_RAMFUNC void RDS_FeBlock(const volatile int32_t *x, uint32_t n)
 		if (ph < inc2 && (++cyc & 1u) == 0u && cyc != dumped) {
 			uint32_t w = s_wr;
 			dumped = cyc;
-			if (w - s_rd < RING) {
+			if (!s_lent && w - s_rd < RING) {
 				uint32_t i_sum = (uint32_t)aI, q_sum = (uint32_t)aQ;
 				uint32_t slot = w % RING;
 
@@ -594,9 +598,24 @@ static int32_t sign_extend20(uint32_t v)
 	return (int32_t)(v ^ 0x80000u) - 0x80000;
 }
 
+uint8_t *RDS_RingLend(void)
+{
+	s_lent = true;                       /* first: every FM interrupt from here on keeps nothing */
+	return (uint8_t *)(void *)s_iq_lo;
+}
+
+void RDS_RingReturn(void)
+{
+	s_rd = s_wr;                         /* what is in the ring is not samples: none of it is decoded */
+	s_lent = false;
+}
+
 bool RDS_Poll(void)
 {
 	uint32_t w = s_wr;
+
+	if (s_lent)                          /* the ring holds a sector, not samples */
+		return false;
 
 	{                                     /* how late this read is: 9500 samples a second (8 a bit), and where */
 		uint32_t late = w - s_rd > RING ? RING : w - s_rd;

@@ -2,6 +2,9 @@
 #include "store/channels.h"
 #include "store/settings.h"
 #include "radio/tones.h"
+#if defined(__PI32V2__) && defined(APP_FM_ENABLE) && APP_FM_ENABLE
+#include "radio/rds.h"
+#endif
 #ifndef CHANNELS_HOST_TEST
 #include "driver/extflash.h"
 #else
@@ -143,12 +146,33 @@ void CHANNEL_Encode(uint8_t rec[CHANNEL_SIZE], const Channel_t *ch, const uint8_
 
 #if SETTINGS_ENABLE_SAVE
 /* One 4 KB sector holds 128 records. A record that only clears bits (an empty slot being filled) is programmed in
- * place; anything else reads the sector, erases it and writes it back, then reads the record back to check. */
-static uint8_t s_sec[4096];
+ * place; anything else reads the sector, erases it and writes it back, then reads the record back to check.
+ * The sector buffer is the RDS ring's 4 KB (radio/rds.h): the main RAM region has no room for one of its own, and
+ * the FM interrupt, the ring's only other writer, stores nothing from STORE_Sector() until STORE_SectorDone(). */
+#define STORE_SECTOR_LEN 4096u
+#if defined(__PI32V2__) && defined(APP_FM_ENABLE) && APP_FM_ENABLE
+uint8_t *STORE_Sector(void) { return RDS_RingLend(); }
+void STORE_SectorDone(void) { RDS_RingReturn(); }
+#else                                    /* the PC tests, and builds without the FM radio: its own */
+static uint8_t s_sec[STORE_SECTOR_LEN];
+#ifdef CHANNELS_HOST_TEST
+int gStoreSectorOut;                     /* the PC tests: 1 from STORE_Sector() until STORE_SectorDone() */
+uint8_t *STORE_Sector(void) { gStoreSectorOut++; return s_sec; }
+void STORE_SectorDone(void) { gStoreSectorOut--; }
+#else
+uint8_t *STORE_Sector(void) { return s_sec; }
+void STORE_SectorDone(void) { }
+#endif
+#endif
 
-uint8_t *STORE_Sector(void)
+/* The buffer as it was edited must be what was programmed: a difference means something else wrote it. */
+static uint32_t sector_sum(const uint8_t *p)
 {
-	return s_sec;
+	uint32_t s = 0;
+
+	for (unsigned i = 0; i < STORE_SECTOR_LEN; i++)
+		s = s * 31u + p[i];
+	return s;
 }
 
 int STORE_Put(uint32_t a, const uint8_t rec[CHANNEL_SIZE])
@@ -168,10 +192,17 @@ int STORE_Put(uint32_t a, const uint8_t rec[CHANNEL_SIZE])
 		if (EXTFLASH_Program(a, rec, CHANNEL_SIZE))
 			return -1;
 	} else {
-		EXTFLASH_Read(base, s_sec, sizeof s_sec);
+		uint8_t *sec = STORE_Sector();
+		uint32_t sum;
+		bool bad;
+
+		EXTFLASH_Read(base, sec, STORE_SECTOR_LEN);
 		for (i = 0; i < CHANNEL_SIZE; i++)
-			s_sec[a - base + i] = rec[i];
-		if (EXTFLASH_Erase4K(base) || EXTFLASH_Program(base, s_sec, sizeof s_sec))
+			sec[a - base + i] = rec[i];
+		sum = sector_sum(sec);
+		bad = EXTFLASH_Erase4K(base) || EXTFLASH_Program(base, sec, STORE_SECTOR_LEN) || sector_sum(sec) != sum;
+		STORE_SectorDone();
+		if (bad)
 			return -1;
 	}
 	EXTFLASH_Read(a, back, sizeof back);

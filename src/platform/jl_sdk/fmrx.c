@@ -64,7 +64,10 @@ static const uint32_t DAC_PD[3] = { 0, 0, 0x00068321u };
 #define FM_RATE      37500u           /* 32 frames every 847-853 us (counted on the radio, 2026-11-26) */
 #define STEP_Q16     ((uint32_t)((FM_RATE * 65536ull) / DAC_RATE))   /* 0.78125 */
 
-static uint32_t s_dac_hdl[256] __attribute__((aligned(8)));   /* JieLi's audio_dac_hdl: about 300 bytes */
+/* JieLi's audio_dac_hdl is 280 bytes in build/sdk/media.a (SDK commit fdc018d): audio_dac_init clears exactly that
+ * (memset(dac, 0, 280), the library's own sizeof). 512 leaves 232 spare. When build/sdk changes, disassemble
+ * audio_dac_init again and read the memset length. */
+static uint32_t s_dac_hdl[128] __attribute__((aligned(8)));
 static int16_t  s_dac_buf[DAC_POINTS] __attribute__((section(".ram2.dac"), aligned(8)));
 static struct audio_dac_trim s_trim;
 static bool     s_trimmed, s_open;

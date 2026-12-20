@@ -14,6 +14,11 @@
  *   the main stack grows down from 0xD910). JieLi's Bluetooth controller (ENABLE_BT_LE) keeps its variables there
  *   (.btram_data, .btram_bss) with the rest as the Bluetooth heap; platform/jl_sdk/bt_le.c sets it up at every
  *   Bluetooth start (not start.S), so it costs nothing while Bluetooth is off.
+ * LOWRAM: 0x12800..0x14000, below our .data (.lowram, not cleared at start): the remote's picture (app/monpic.c),
+ *   moved out of .bss on 2026-12-20. The stock app clears 0xD960..0x228E4 as its own .bss at every start (stock
+ *   NRFB V0.05, 0x01E00136), so this is plain app RAM there. Nothing in our core or system image refers to
+ *   0x10805..0x13FFF (checked in the linked images, 2026-12-20). The boot ROM's work area that the stock hand-over
+ *   clears ends at 0x11424, and the hand-over stacks are at 0x10C20 and 0x11020, all below. Not tried on a radio.
  * RAM2 stops at 0x2A900: the app modules' RAM is from there to 0x2BDC0 (src/module/module.ld). It ends at 0x2BDC0: the mask ROM keeps its own variables at 0x2BDC0..0x2BEEC (JieLi's public BR23 SDK,
  *   maskrom_stubs.ld _MASK_MEM_BEGIN / _MASK_MEM_SIZE).
  * JieLi's FM and DAC libraries (ENABLE_APP_FM) bring sections of their own names: their code goes with .text,
@@ -32,6 +37,7 @@ MEMORY {
   ram2 (rw)  : ORIGIN = 0x00022000, LENGTH = 0x88F0
   keep (rw)  : ORIGIN = 0x0002A8F0, LENGTH = 0x10
   btram (rw) : ORIGIN = 0x00003000, LENGTH = 0x9000
+  lowram (rw) : ORIGIN = 0x00012800, LENGTH = 0x1800
 }
 SECTIONS {
   /* the system's header (src/module/map.h SysHead_t) and, at +0x80, the modules' way in (src/module/api.S) */
@@ -65,5 +71,6 @@ SECTIONS {
   __image_end = __data_load + SIZEOF(.data);
   .bss (NOLOAD) : ALIGN(4) { __bss_start = .; *(.bss*) *(.*.bss*) *(.sbss*) *(.audio_dac_data*) *(COMMON) . = ALIGN(4); __bss_end = .; } > ram
   .ram2 (NOLOAD) : ALIGN(8) { *(.ram2*) *(.fm_mem*) __ram2_end = .; } > ram2   /* .fm_mem: JieLi's FM sample buffer (zeros) */
+  .lowram (NOLOAD) : ALIGN(4) { *(.lowram*) } > lowram   /* not cleared at start: the remote's picture (app/monpic.c) */
   .keep (NOLOAD) : { KEEP(*(.keepram)) } > keep   /* over a restart, also into another build: same place, same layout (battery.c) */
 }
