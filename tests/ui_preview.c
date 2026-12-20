@@ -1340,7 +1340,7 @@ int main(int argc, char **argv)
 		fm.stereo = true;
 		fm.level = 72;
 		fm.vol = 10;
-		strcpy(fm.bottom, "=SEEK|A/B RDS");
+		strcpy(fm.bottom, "=SEEK|MENU|A/B RDS");
 		gUiStatus.fkey = UI_F_KEY;
 		UI_FmDraw(&fm, true);
 		gUiStatus.fkey = UI_F_NONE;
@@ -1453,7 +1453,7 @@ int main(int argc, char **argv)
 		/* FM RADIO 2.8 (personal build): the signal bar 4 rows high, and A/B's DIAL view: the bars' panel as an old
 		 * radio's scale with a needle. Every step is drawn as a change and compared with the screen drawn whole. */
 		s_pv_bars = true;
-		strcpy(fm.bottom, "=SEEK|A/B DIAL");
+		strcpy(fm.bottom, "=SEEK|MENU|A/B DIAL");
 		fm.level = 100;                  /* the bar full, its peak at the end */
 		fm.level_pk = 100;
 		UI_FmDraw(&fm, false);
@@ -1489,7 +1489,7 @@ int main(int argc, char **argv)
 				{ 640, "64.0", "", 0 },              /* the band's end to its start, as UP does */
 				{ 1041, "104.1", "", 0 },
 			};
-			strcpy(fm.bottom, "=SEEK|A/B RDS");
+			strcpy(fm.bottom, "=SEEK|MENU|A/B RDS");
 			for (unsigned i = 0; i < sizeof D / sizeof *D; i++) {
 				bool rds = D[i].ps[0] != 0;
 				char what[40];
@@ -1512,7 +1512,7 @@ int main(int argc, char **argv)
 					return 1;
 			}
 			fm.dial = 0;                 /* EXIT: the bars again, only the panel and the bottom line */
-			strcpy(fm.bottom, "=SEEK|A/B DIAL");
+			strcpy(fm.bottom, "=SEEK|MENU|A/B DIAL");
 			UI_FmDraw(&fm, false);
 			if (fm_whole(&fm, "DIAL to BARS"))
 				return 1;
@@ -1580,7 +1580,7 @@ int main(int argc, char **argv)
 			}
 		}
 		fm.dial = 1041;                  /* from the RDS page to the dial (the app draws whole; a change must do) */
-		strcpy(fm.bottom, "=SEEK|A/B RDS");
+		strcpy(fm.bottom, "=SEEK|MENU|A/B RDS");
 		UI_FmDraw(&fm, false);
 		if (fm_whole(&fm, "RDS page to DIAL"))
 			return 1;
@@ -1614,7 +1614,7 @@ int main(int argc, char **argv)
 
 					s_pv_bars = v != 1u;
 					fm.dial = v == 2u ? F[k].t : 0;
-					strcpy(fm.bottom, v == 0 ? "=SEEK|A/B DIAL" : "=SEEK|A/B RDS");
+					strcpy(fm.bottom, v == 0 ? "=SEEK|MENU|A/B DIAL" : "=SEEK|MENU|A/B RDS");
 					strcpy(fm.freq, F[k].f);
 					fm.stereo = rds;
 					fm.level = (uint8_t)(rds ? 84 : 30 + 10 * k);
@@ -1635,7 +1635,7 @@ int main(int argc, char **argv)
 			s_pv_bars = true;
 			fm.dial = 0;
 			strcpy(fm.freq, "101.5");
-			strcpy(fm.bottom, "=SEEK|A/B DIAL");
+			strcpy(fm.bottom, "=SEEK|MENU|A/B DIAL");
 			UI_FmDraw(&fm, false);
 			/* the bottom line: typed digits and a message over the keys, and the keys again */
 			strcpy(fm.bottom, "TUNE 10_");
@@ -1649,7 +1649,7 @@ int main(int argc, char **argv)
 			UI_FmDraw(&fm, false);
 			if (fm_whole(&fm, "a message"))
 				return 1;
-			strcpy(fm.bottom, "=SEEK|A/B DIAL");
+			strcpy(fm.bottom, "=SEEK|MENU|A/B DIAL");
 			fm.bottom_warn = false;
 			UI_FmDraw(&fm, false);
 			if (fm_whole(&fm, "the keys after a message"))

@@ -113,6 +113,10 @@ typedef enum {
 	APPS_TUNE,                           /* back to the main screen, the VFO tuned to gAppsTune */
 	APPS_CHANNEL,                        /* back to the main screen on channel gAppsChannel (0-based) */
 	APPS_RELOAD,                         /* stay open; the channels and settings changed (BT CHIRP): load them again */
+	APPS_MENU,                           /* stay open, the system menu shown over the app: no keys, no ticks and no
+	                                      * drawing until the menu is left, then tick(true). What the app has
+	                                      * (FM RADIO: the FM receiver, playing) it keeps. A system before
+	                                      * 2026-12-20 takes it for APPS_EXIT to the main screen */
 } AppsResult_t;
 
 typedef struct {

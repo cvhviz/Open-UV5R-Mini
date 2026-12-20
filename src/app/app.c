@@ -107,6 +107,12 @@
 typedef enum { SCREEN_MAIN, SCREEN_MENU, SCREEN_ABOUT, SCREEN_APP, SCREEN_HELP, SCREEN_TSCAN } Screen_t;
 
 static Screen_t s_screen;
+/* The system menu is shown over the open app (an app's key returned APPS_MENU: FM RADIO's MENU, the station playing
+ * on). s_app stays the open app, which gets no keys and no ticks, so it draws nothing; s_screen is the menu's, or its
+ * ABOUT page, or the help page over either. Leaving the menu (EXIT on its first page, its time-out) shows the app
+ * again, drawn whole. Anything that needs the receiver or the run slot (another app, a scan, FREQ COPY, PTT) ends the
+ * app first, as leaving it does; a call takes the menu away and is shown over the app. */
+static bool     s_over;
 static bool     s_redraw = true;         /* whole screen */
 
 /* Something shown changed. The main screen draws only what differs from what it shows (UI_MainDraw), so it needs no
@@ -2678,7 +2684,7 @@ static void menu_show(void)
 /* ------------------------------------------------------------------------------------------- keys */
 static void go(Screen_t s)
 {
-	if (s == SCREEN_MAIN) {
+	if (s == SCREEN_MAIN || (s == SCREEN_APP && s_over)) {
 		if (naming())
 			s_menu_edit = 0;             /* a name being typed is dropped */
 		TEXT_End();
@@ -2688,8 +2694,26 @@ static void go(Screen_t s)
 	}
 	s_menu_del = s_menu_rst = false;
 	s_menu_say = 0;
+	if (s_over && s != SCREEN_MENU && s != SCREEN_ABOUT) {
+		s_over = false;                  /* the app is on the screen again, or gone */
+		RADIO_ProbeHold(false);
+	}
 	s_screen = s;
 	s_redraw = true;
+}
+
+/* out of the menu: the main screen, or the app it was opened over */
+static void menu_leave(void)
+{
+	go(s_over ? SCREEN_APP : SCREEN_MAIN);
+}
+
+/* A row is done and says so with a note: to the main screen, whose bottom line shows it. Over an app the menu stays,
+ * and the note is the row's answer (APP_Tick, where the menu gets its keys): an app's screen has no line for it. */
+static void menu_done(void)
+{
+	if (!s_over)
+		go(SCREEN_MAIN);
 }
 
 static void freq_step(int dir)
@@ -4289,6 +4313,10 @@ static void app_leave(const AppDef_t *a)
 		s_app_scan = false;
 		SCAN_Stop();
 	}
+	if (s_over) {                        /* the menu was over it: the menu alone from here */
+		s_over = false;
+		RADIO_ProbeHold(false);
+	}
 	if (a && !s_paused) {
 		s_leaving = a;
 		a->leave();
@@ -4313,6 +4341,18 @@ static void app_leave(const AppDef_t *a)
 		APPTX_End();
 	FMGLUE_AppBlocks(2, a && s_bg == a ? 3 : 0);   /* its memory: the background's now, or given back */
 	s_paused = false;
+}
+
+/* The menu is over an app, and what was chosen there needs the receiver, the FM block or the run slot: the app
+ * ends first, as leaving it does (FM RADIO: the FM receiver closed, the clock and the BK4819 back). The menu stays. */
+static void over_end(void)
+{
+	const AppDef_t *a = s_app;
+
+	if (!s_over)
+		return;
+	s_app = 0;
+	app_leave(a);
 }
 
 /* DTMF that says which app what comes next is for: D, three digits made of its name, D */
@@ -4677,6 +4717,11 @@ static void menu_open(int sec, int id);
 static void menu_enter(void)
 {
 	if (s_menu_sel >= M_APP0) {
+		if (s_over && menu_app(s_menu_sel) == s_app) {
+			menu_leave();                /* the app the menu is over: back to it, as it is */
+			return;
+		}
+		over_end();
 		app_open(menu_app(s_menu_sel));
 		return;
 	}
@@ -4691,8 +4736,10 @@ static void menu_enter(void)
 		go(SCREEN_ABOUT);
 		return;
 	case M_TASKS:
-		if (MODULES_Find(MOD_TASKS))
+		if (MODULES_Find(MOD_TASKS)) {
+			over_end();
 			app_open(MODULES_Find(MOD_TASKS));
+		}
 		return;
 	case M_BTNMAP:
 		menu_open(SEC_MAP, M_EQ_PRESS);
@@ -4722,7 +4769,7 @@ static void menu_enter(void)
 		return;
 	case M_SLEEPNOW:
 		s_sleep_now = true;              /* sleep_tick sleeps once MENU is let go */
-		go(SCREEN_MAIN);
+		menu_leave();
 		return;
 	case M_NAME: case M_CHNAME:
 #if SETTINGS_ENABLE_SAVE
@@ -4767,13 +4814,16 @@ static void menu_enter(void)
 		s_menu_edit = !s_menu_edit;
 		return;
 	case M_SCAN:
+		over_end();
 		scan_start(+1);
 		go(SCREEN_MAIN);
 		return;
 	case M_TSCAN:                        /* not in the menu now (FREQ COPY's 0); the id stays for the link */
+		over_end();
 		copy_start(false);
 		return;
 	case M_FCOPY:
+		over_end();
 		copy_start(true);
 		return;
 #if SETTINGS_ENABLE_SAVE
@@ -4795,7 +4845,7 @@ static void menu_enter(void)
 				channel_show(s_ch);
 		} else
 			note("CHANNEL SAVE FAILED", COLOR_TX);
-		go(SCREEN_MAIN);
+		menu_done();
 		return;
 	case M_CHDEL:
 		if (!s_mr || s_ch < 0) {
@@ -4821,7 +4871,7 @@ static void menu_enter(void)
 			}
 		} else
 			note("DELETE FAILED", COLOR_TX);
-		go(SCREEN_MAIN);
+		menu_done();
 		return;
 	case M_SCANADD: {
 		Channel_t c;
@@ -4878,6 +4928,8 @@ static void menu_delete(void)
 		s_menu_say = "PRESS IT ON THE RADIO";
 		return;
 	}
+	if (s_over && a == s_app)
+		over_end();                      /* the app the menu is over: closed before it is taken out */
 	s_menu_say = UPD_Delete(a);
 	if (s_menu_say) {
 		RADIO_Beep(400, 120);
@@ -4986,7 +5038,7 @@ static void key_menu(KEY_Code_t k)
 
 	if (s_menu_sec < 0) {                /* the first page */
 		if (k == KEY_ACT_EXIT)
-			go(SCREEN_MAIN);
+			menu_leave();
 		else if (k == KEY_ACT_MENU) {
 			if (s_menu_page_sel >= SEC_TOP)
 				go(SCREEN_ABOUT);
@@ -6732,7 +6784,7 @@ static void bc_tick(void)
 			s_bc_wait = 0;
 		s_bc_last[s_active] = f;
 	}
-	want = bc_mode(&gVfo) && !s_peek && s_screen != SCREEN_APP && !SCAN_Active() && !s_tscan
+	want = bc_mode(&gVfo) && !s_peek && s_screen != SCREEN_APP && !s_app && !SCAN_Active() && !s_tscan
 	       && RADIO_State() != RADIO_TX && gVfo.freq != s_bc_fail;
 	if (!want) {
 		if (BCAST_On())
@@ -6797,7 +6849,7 @@ static bool hears(void) { return s_app == &APP_UPDATE || IS_RF_APP || IS_METER |
 /* the receiver is free for the duty cycle: no app plays or records with it */
 static bool sleep_rx_free(void)
 {
-	if (BCAST_On())
+	if (BCAST_On() || s_over)            /* the menu over an app: the app still has what it had */
 		return false;
 	if (s_screen != SCREEN_APP || !s_app || s_paused)
 		return true;
@@ -7040,6 +7092,17 @@ static void app_result(AppsResult_t r)
 {
 	if (r == APPS_RELOAD) {              /* BT CHIRP wrote new channels and settings: as after a cable upload */
 		start_from_stock();
+		return;
+	}
+	if (r == APPS_MENU && s_app) {       /* the system menu over the app, which stays open (s_over) */
+		TEXT_End();
+		s_menu_edit = 0;
+		s_menu_sec = -1;
+		s_menu_num_len = 0;
+		s_menu_hidden = false;
+		go(SCREEN_MENU);
+		s_over = true;
+		RADIO_ProbeHold(true);           /* a setting changed there waits for the app's RADIO_ProbeEnd */
 		return;
 	}
 	if (r != APPS_STAY) {
@@ -7455,7 +7518,8 @@ void APP_Tick(void)
 		;
 	else if (ptt && s_screen == SCREEN_APP && s_app && s_app->ptt_stays)
 		s_ptt_here = true;               /* the signal meter: transmit on its side, the screen stays */
-	else if (ptt && s_screen == SCREEN_APP) { /* PTT leaves an app (the spectrum has the receiver) */
+	else if (ptt && (s_screen == SCREEN_APP || s_over)) { /* PTT leaves an app (the spectrum has the receiver),
+	                                      * under the menu too */
 		const AppDef_t *a = s_app;
 		bool tunes = a && a->ptt_tunes && !s_paused;
 		s_app = 0;
@@ -7817,7 +7881,7 @@ void APP_Tick(void)
 		s_menu_ms = 0;
 	else if ((s_menu_ms += APP_TICK_MS) >= (gStock.raw[0x21] < 10 ? 5000u * (gStock.raw[0x21] + 1u) : 60000u)) {
 		s_menu_ms = 0;
-		go(SCREEN_MAIN);
+		menu_leave();
 	}
 	if (k != KEY_INVALID) {
 		if (!key_keeps_call(k))
@@ -7921,6 +7985,7 @@ void APP_Tick(void)
 				reboot_to_rescue();
 			}
 			if (MODULES_Find(MOD_SYSINFO) && k == KEY_1) {   /* SYSTEM INFO lives here since 1.0.0 (Sean); EXIT comes back */
+				over_end();
 				app_open(MODULES_Find(MOD_SYSINFO));
 			} else if (DEBUGGING && k == KEY_ACT_MENU) {   /* the debug switch, kept with the settings */
 				gDebug = !gDebug;
@@ -7933,7 +7998,18 @@ void APP_Tick(void)
 		}
 		else {
 			s_fkey = false;
+			if (s_over)
+				s_note_ms = 0;           /* a note from here on is this key's */
 			key_menu(k == KEY_LONG(KEY_ACT_EXIT) ? k : KEY_BASE(k));
+			if (s_over && s_note_ms && s_screen == SCREEN_MENU) {
+				/* over an app no main screen comes to show a note (CHANNEL SAVED, SAVE FAILED): it is the row's
+				 * answer, until the next key */
+				s_note_ms = 0;
+				if (!s_menu_say) {
+					s_menu_say = s_note;
+					draw_menu();
+				}
+			}
 		}
 	}
 
@@ -7956,7 +8032,12 @@ void APP_Tick(void)
 	status_fill();
 	if (s_redraw)
 		UI_StatusHide();                   /* the screen draws its bar again, or has none */
-	if (s_screen == SCREEN_APP && s_app && RADIO_Probing() && incoming()) {   /* a call: the receiver goes to it */
+	if ((s_screen == SCREEN_APP || s_over) && s_app && RADIO_Probing() && incoming()) {   /* a call: the receiver goes to it */
+		if (s_over) {                    /* the menu was over the app: the call is shown over the app, as always */
+			if (s_screen == SCREEN_HELP)
+				s_screen = s_help_from;
+			menu_leave();
+		}
 		TEXT_End();
 		s_app->leave();
 #if INPUT_ENABLE
@@ -8500,7 +8581,7 @@ void APP_MonState(char *out, unsigned max)
 
 	for (q = "screen "; *q; ) *o++ = *q++;
 	for (q = SCR[s_screen]; *q; ) *o++ = *q++;
-	if (s_screen == SCREEN_APP && s_app) {
+	if ((s_screen == SCREEN_APP || s_over) && s_app) {   /* "screen MENU app FM_RADIO": the menu over it */
 		for (q = " app "; *q; ) *o++ = *q++;
 		for (q = s_app->name; *q; q++)
 			*o++ = *q == ' ' ? '_' : *q;
