@@ -1511,6 +1511,81 @@ int main(int argc, char **argv)
 				if (fm_whole(&fm, what))
 					return 1;
 			}
+			{
+				/* the dial as a slide rule (2026-12-20): the scale under a needle that stands still, at the band's
+				 * ends and inside it, each with no station (a low level, mono: the eye off) and with one (stereo,
+				 * the eye lit), steps of 100 kHz, a jump as SEEK ends with, and the eye alone through its strengths */
+				static const struct { uint16_t t; const char *f; } E[] = {
+					{ 640, "64.0" }, { 760, "76.0" }, { 875, "87.5" }, { 881, "88.1" }, { 909, "90.9" },
+					{ 981, "98.1" }, { 1015, "101.5" }, { 1043, "104.3" }, { 1079, "107.9" }, { 1080, "108.0" },
+					{ 1011, "101.1" }, { 1012, "101.2" }, { 1013, "101.3" }, { 947, "94.7" } };
+				static const struct { uint8_t level; bool stereo; const char *shot; } EYE[] = {
+					{ 0, false, 0 }, { 30, false, "dial2_eye_1" }, { 60, false, "dial2_eye_2" },
+					{ 90, false, "dial2_eye_3" }, { 10, true, "dial2_eye_st1" }, { 60, true, "dial2_eye_st2" },
+					{ 100, true, "dial2_eye_st3" }, { 24, false, 0 }, { 25, false, 0 }, { 74, true, 0 } };
+
+				for (unsigned i = 0; i < 2u * (sizeof E / sizeof *E); i++) {
+					unsigned k = i / 2u;
+					bool on = i & 1u;
+					char what[48];
+
+					fm.dial = E[k].t;
+					strcpy(fm.freq, E[k].f);
+					fm.stereo = on;
+					fm.level = on ? 84 : 12;
+					fm.level_pk = (uint8_t)(fm.level + 6);
+					strcpy(fm.ps, on ? "WOPN FM " : "");
+					strcpy(fm.rt, on ? "NOW PLAYING: SOME SON" : "");
+					strcpy(fm.call, on ? "WOPN" : "");
+					strcpy(fm.pty, on ? "COUNTRY" : "");
+					strcpy(fm.clock, on ? "14:05" : "");
+					gAppsUptimeMs += 60u;
+					UI_FmDraw(&fm, false);
+					snprintf(path, sizeof path, "%s/dial2_%u%s.ppm", dir, E[k].t, on ? "_on" : "");
+					dump(path);
+					snprintf(what, sizeof what, "the dial at %s%s", E[k].f, on ? " with a station" : "");
+					if (fm_whole(&fm, what))
+						return 1;
+				}
+				for (unsigned i = 0; i < sizeof EYE / sizeof *EYE; i++) {
+					fm.level = EYE[i].level;
+					fm.level_pk = EYE[i].level;
+					fm.stereo = EYE[i].stereo;
+					gAppsUptimeMs += 60u;
+					UI_FmDraw(&fm, false);
+					if (EYE[i].shot) {
+						snprintf(path, sizeof path, "%s/%s.ppm", dir, EYE[i].shot);
+						dump(path);
+					}
+					if (fm_whole(&fm, "the dial's eye"))
+						return 1;
+				}
+				{
+					/* the eye alone must not touch the glass outside its 21 columns (x 53-73) */
+					static uint16_t was[LCD_HEIGHT][LCD_WIDTH];
+
+					memcpy(was, fb, sizeof fb);
+					for (int yy = 71; yy <= 88; yy++)
+						for (int xx = 1; xx <= 126; xx++)
+							if (xx < 53 || xx > 73)
+								fb[yy][xx] = 0x1234;
+					fm.level = 100;
+					fm.stereo = false;
+					UI_FmDraw(&fm, false);
+					for (int yy = 71; yy <= 88; yy++)
+						for (int xx = 1; xx <= 126; xx++)
+							if ((xx < 53 || xx > 73) && fb[yy][xx] != 0x1234) {
+								printf("FAIL: the dial's eye drew x %d y %d\n", xx, yy);
+								return 1;
+							} else if (xx < 53 || xx > 73)
+								fb[yy][xx] = was[yy][xx];
+					if (fm_whole(&fm, "the dial's eye alone"))
+						return 1;
+				}
+				fm.stereo = true;
+				fm.level = 62;
+				fm.level_pk = 80;
+			}
 			fm.dial = 0;                 /* EXIT: the bars again, only the panel and the bottom line */
 			strcpy(fm.bottom, "=SEEK|MENU|A/B DIAL");
 			UI_FmDraw(&fm, false);

@@ -96,7 +96,9 @@ typedef struct {
 	                                      * left (the radio text scrolling there), "" for the name in ps */
 	uint8_t level_pk;                    /* personal build: the signal's peak hold, 0..100, as the SDR app's meter */
 	uint16_t dial;                       /* FM RADIO 2.8: 0 for the bars; else the frequency in 100 kHz (640..1080),
-	                                      * and the panel is a tuning dial with its needle there. Any other value is
+	                                      * and the panel is a tuning dial: its scale with that frequency under the
+	                                      * needle in the middle, and a glow behind the needle from level and stereo
+	                                      * (the tuning eye). Any other value is
 	                                      * the bars: an older module's UiFm_t ends before it */
 } UiFm_t;
 
