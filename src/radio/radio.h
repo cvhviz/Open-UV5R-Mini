@@ -67,7 +67,8 @@ void         RADIO_TscanEnd(void);
 RadioTscan_t RADIO_TscanState(void);
 uint16_t     RADIO_TscanTone(void);        /* the tone found (TONE_ value), 0 until RADIO_TSCAN_FOUND */
 bool         RADIO_Beeping(void);          /* a beep or a tone is playing (RADIO_Beep) */
-bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches */
+bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches;
+                                            * as RADIO_Tick last read it, so up to 10 ms old */
 char         RADIO_DtmfPoll(void);         /* a DTMF character heard, or 0 */
 bool         RADIO_CwKey(bool tone, uint16_t level, uint16_t *raw);   /* CW keyed on receive (radio/morse.h) */
 RadioState_t RADIO_State(void);

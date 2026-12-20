@@ -264,8 +264,33 @@ static uint8_t  s_zpick __attribute__((section(".ram2.zpick")));   /* CH ZONES: 
 
 static unsigned zone_of(unsigned side) { return s_zone[side] <= s_zones ? s_zone[side] : 0u; }
 
+/* The zone's name for a side's header (side_view), which is made on every tick: read from the external flash when
+ * the side's zone changes, after the table was written here, and once a second (a table written some other way), as
+ * the SKIP tag's channel is. It was 16 polled SPI bytes for each side on every tick. zone[]: 1 + the zone, 0 = none. */
+static struct {
+	uint16_t at;
+	uint8_t  zone[2];
+	char     name[2][ZONES_NAME_LEN + 1u];
+} s_zname;
+
+static const char *zone_name(unsigned side)
+{
+	unsigned z = zone_of(side);
+
+	if ((uint16_t)((uint16_t)gAppsUptimeMs - s_zname.at) >= 1000u) {
+		s_zname.at = (uint16_t)gAppsUptimeMs;
+		s_zname.zone[0] = s_zname.zone[1] = 0;
+	}
+	if (s_zname.zone[side] != z) {
+		ZONES_Name(z - 1u, s_zname.name[side]);
+		s_zname.zone[side] = (uint8_t)z;
+	}
+	return s_zname.name[side];
+}
+
 static void zones_reload(void)          /* after the table was written here (APP_ZoneWrite, the CHANNEL menu's ZONES) */
 {
+	s_zname.zone[0] = s_zname.zone[1] = 0;
 	s_zones = s_xf_ok ? (uint8_t)ZONES_Check() : 0u;
 	for (unsigned s = 0; s < 2u; s++)
 		if (s_zone[s] > s_zones)
@@ -864,13 +889,12 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 			copy_text(u->big, name, sizeof u->big);
 		}
 		if (zone_of(n)) {                /* in a zone: the number and the zone's name, "005 REPEATER" */
-			char z[ZONES_NAME_LEN + 1u];
+			const char *z = zone_name(n);
 			const char *d3 = UI_FormatDec(b, (uint32_t)ch + 1, 3);
 			char *q = u->label;
 			while (*d3)
 				*q++ = *d3++;
 			*q++ = ' ';
-			ZONES_Name(zone_of(n) - 1u, z);
 			copy_text(q, z, (unsigned)(sizeof u->label - (unsigned)(q - u->label)));
 			copy_text(u->sub, z, sizeof u->sub);
 		}
@@ -3430,18 +3454,30 @@ static bool scan_next(void)
  * gap, about 26 MHz a column; channels: the scan's channels in order, a column or more each). A column keeps the
  * strongest look since the scan came into it, until it comes round again. Levels in 1 dB (raw / 2). */
 
+static unsigned smap_bits(unsigned b)    /* how many of a byte's bits are set */
+{
+	b = b - (b >> 1 & 0x55u);
+	b = (b & 0x33u) + (b >> 2 & 0x33u);
+	return (b + (b >> 4)) & 0x0Fu;
+}
+
 static void smap_put(uint16_t raw)
 {
 	unsigned c0, c1, lv = raw / 2u > 255u ? 255u : raw / 2u;
 
 	if (s_mr) {
+		/* the scan's channels: how many, and how many of them are under this one. A byte of the maps at a time: bit
+		 * by bit it was 999 turns for each look, four looks a tick */
 		const uint8_t *want = s_scan_fallback ? s_scan_zone : s_scan_map;
-		unsigned k = 0, n = 0;
-		for (unsigned i = 0; i < CHANNEL_COUNT; i++)
-			if ((want[i >> 3] & ~s_skip.map[i >> 3]) >> (i & 7u) & 1u) {
-				k += i < (unsigned)s_ch;
-				n++;
-			}
+		unsigned k = 0, n = 0, ch = (unsigned)s_ch;
+		for (unsigned i = 0; i < CHANNEL_COUNT; i += 8u) {
+			unsigned b = want[i >> 3] & ~s_skip.map[i >> 3] & 0xFFu;
+			if (i + 8u > CHANNEL_COUNT)
+				b &= (1u << (CHANNEL_COUNT - i)) - 1u;
+			if (ch > i)
+				k += smap_bits(ch - i >= 8u ? b : b & ((1u << (ch - i)) - 1u));
+			n += smap_bits(b);
+		}
 		if (!n)
 			return;
 		c0 = k * UI_SCOPE_N / n;
@@ -5446,6 +5482,7 @@ static void start_from_stock(void)
 	s_active = 0;
 	side_save();                            /* without stock settings both sides start as the default VFO */
 	s_side[1] = s_side[0];
+	s_zname.zone[0] = s_zname.zone[1] = 0;
 	s_zones = s_xf_ok ? (uint8_t)ZONES_Check() : 0u;
 	if (!s_xf_ok || !SETTINGS_Load())
 		return;
@@ -7038,6 +7075,7 @@ static uint8_t voice_steps(uint16_t a)
 	return (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));
 }
 
+static uint8_t  s_mic_now;               /* the microphone's level as read this tick (the meter's read, APP_Tick), 0 = not read */
 static uint8_t  s_wave_raw, s_bars_raw;  /* the loudest of this column, of this BARS frame (1.5 dB steps) */
 static uint8_t  s_wave_src;              /* whose level it is (1 FM RADIO, 2 sending, 3 broadcast FM, 4 a signal) */
 static int32_t  s_wave_q_lo, s_wave_q_hi;   /* the levels a tenth of the columns stay under, go over (64ths of a step; 0 none) */
@@ -7078,7 +7116,7 @@ static void wave_tick(bool fmapp)
 		lv = voice_steps(FMRX_AudioPeak());
 #endif
 	} else if (tx)
-		lv = voice_steps(BK4819_GetVoiceLevel());
+		lv = s_mic_now;                  /* read once a tick, for the meter too; MIC METER OFF: no read, a flat line */
 	else if (fm)
 		lv = voice_steps(BCAST_AudioPeak());
 	else if (rx)
@@ -7565,19 +7603,11 @@ void APP_Tick(void)
 	 * firmware also reads for its transmit bar), on a log scale: 6 dB a segment from 8, a quarter segment a step, kept at
 	 * its peak and let fall by a step a tick. Not measured on a radio: the scale is a guess. */
 	if (s_mic_on && RADIO_State() == RADIO_TX && s_screen == SCREEN_MAIN) {
-		uint16_t a = BK4819_GetVoiceLevel();
-		uint8_t m = 0;
+		uint8_t m = s_mic_now = voice_steps(BK4819_GetVoiceLevel());   /* 8..15 = 4..7 */
 
-		if (a >= 8u) {
-			unsigned b = 4;                      /* the bit length of a, from 4 */
-
-			while (b < 15u && (a >> b))
-				b++;
-			m = (uint8_t)((b - 3u) * 4u + ((a >> (b - 3u)) & 3u));   /* 8..15 = 4..7 */
-		}
 		s_mic = m > s_mic ? m : (uint8_t)(s_mic ? s_mic - 1u : 0u);
 	} else
-		s_mic = 0;
+		s_mic = s_mic_now = 0;
 	bc_tick();
 	/* Squelch 0 on the active side is a signal that never ends, so dual watch stays on it, as stock does (issue 89).
 	 * A side at squelch 0 that isn't the active one is not jumped to either: it would be noise every time (Sean,

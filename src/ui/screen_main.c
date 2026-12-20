@@ -262,31 +262,43 @@ static uint16_t seg_color(int i, int n, int lit, uint16_t c)
 	return at >= -73 * n ? COLOR_TX : at >= -93 * n ? COLOR_WARN : COLOR_RX;
 }
 
-/* The microphone level in a signal bar while sending (mic = 1 + the level, UiSide_t): green, yellow from two thirds
- * of the bar, red from five sixths, as the bottom line's meter was before it moved here (2026-12-16) */
-static void draw_mic_bar(uint8_t x, uint8_t y, uint8_t h, int n, uint8_t mic)
-{
-	int lit = (mic - 1) * n / UI_MIC_FULL;
+/* A signal bar as it is to be shown, so that only the segments whose color changed are painted (a bar of 42 segments
+ * was 42 windows on the LCD for each change of level, 2026-12-20). The microphone level while sending (mic = 1 + the
+ * level, UiSide_t): green, yellow from two thirds of the bar, red from five sixths, as the bottom line's meter was
+ * before it moved here (2026-12-16). Else the level (personal build, 2026-12-19), as FM RADIO's and the SDR app's
+ * meter: dBm in the S zones (seg_color), broadcast FM in the bar's thirds as FM RADIO's (green, yellow from 7/10, red
+ * from 9/10), and the peak hold, a white segment (pk: 0..100 of the bar). */
+typedef struct {
+	int16_t  lit;
+	uint16_t c;
+	uint8_t  pk;
+	bool     none : 1;      /* no bar there (two sides, idle) */
+	bool     mic : 1;
+	bool     fm : 1;
+} Bar_t;
 
-	for (int i = 0; i < n; i++) {
-		uint16_t c = i >= lit ? COLOR_FAINT : i * 6 >= n * 5 ? COLOR_TX : i * 3 >= n * 2 ? COLOR_WARN : COLOR_RX;
-		ST7735S_FillRect((uint8_t)(x + 3 * i), y, 2, h, c);
-	}
+static uint16_t bar_seg(const Bar_t *b, int i, int n)
+{
+	int p = b->pk * n / 100;
+
+	if (b->mic)
+		return i >= b->lit ? COLOR_FAINT : i * 6 >= n * 5 ? COLOR_TX : i * 3 >= n * 2 ? COLOR_WARN : COLOR_RX;
+	if (p > b->lit && i + 1 == p)
+		return COLOR_TEXT;
+	if (!b->fm)
+		return seg_color(i, n, b->lit, b->c);
+	return i >= b->lit ? COLOR_FAINT : i * 10 >= n * 9 ? COLOR_TX : i * 10 >= n * 7 ? COLOR_WARN : COLOR_RX;
 }
 
-/* personal build (2026-12-19): the signal bar as FM RADIO's and the SDR app's meter: dBm in the S zones (seg_color),
- * broadcast FM in the bar's thirds as FM RADIO's (green, yellow from 7/10, red from 9/10), and the peak hold, a white
- * segment (pk: 0..100 of the bar) */
-static void draw_level_bar(uint8_t x, uint8_t y, uint8_t h, int n, int lit, uint16_t c, bool fm, uint8_t pk)
+/* was: the bar that is on the screen in that place, 0 = none, or not known (a full redraw): every segment */
+static void draw_bar(uint8_t x, uint8_t y, uint8_t h, int n, const Bar_t *b, const Bar_t *was)
 {
-	int p = pk * n / 100;
-
+	if (was && was->none)
+		was = 0;
 	for (int i = 0; i < n; i++) {
-		uint16_t col = !fm ? seg_color(i, n, lit, c) : i >= lit ? COLOR_FAINT
-		             : i * 10 >= n * 9 ? COLOR_TX : i * 10 >= n * 7 ? COLOR_WARN : COLOR_RX;
-		if (p > lit && i + 1 == p)
-			col = COLOR_TEXT;
-		ST7735S_FillRect((uint8_t)(x + 3 * i), y, 2, h, col);
+		uint16_t c = bar_seg(b, i, n);
+		if (!was || c != bar_seg(was, i, n))
+			ST7735S_FillRect((uint8_t)(x + 3 * i), y, 2, h, c);
 	}
 }
 
@@ -586,35 +598,70 @@ char *UI_FormatSignal(char *p, int dbm)
 	return p;
 }
 
-static void draw_signal_at(const UiSide_t *s, uint8_t y, uint8_t h);
-
-static void draw_signal(const UiSide_t *s) { draw_signal_at(s, SIGNAL_Y, 7); }
-
-static void draw_signal_at(const UiSide_t *s, uint8_t y, uint8_t h)
+/* The one-side signal bar, the whole row (2026-12-15): the value is on the bottom line (app.c), as on two sides.
+ * Receiving: the level as read now; sending: the microphone's level (all red with MIC METER off); nothing heard: the
+ * noise floor in gray */
+static void signal_bar(const UiSide_t *s, Bar_t *b)
 {
-	/* the whole row (2026-12-15): the value is on the bottom line (app.c), as on two sides. Receiving: the level as
-	 * read now; sending: the microphone's level (all red with MIC METER off); nothing heard: the noise floor in gray */
-	int lit = 0;
-	uint16_t c = COLOR_RX;
-	bool fm = false;
-
+	*b = (Bar_t){ .c = COLOR_RX };
 	if (s->state == UI_STATE_TX && s->mic) {
-		draw_mic_bar(2, y, h, SIGNAL_SEGS, s->mic);
+		b->mic = true;
+		b->lit = (int16_t)((s->mic - 1) * SIGNAL_SEGS / UI_MIC_FULL);
 		return;
 	}
 	if (s->state == UI_STATE_TX) {
-		lit = SIGNAL_SEGS;
-		c = COLOR_TX;
-	} else if (s->dbm)
-		lit = bar_lit(s->dbm_now ? s->dbm_now : s->dbm, SIGNAL_SEGS);
-	else if (s->fm_level) {                /* broadcast FM: its receiver's level, no S scale: the bar's thirds */
-		lit = s->fm_level * SIGNAL_SEGS / 60;
-		fm = true;
-	} else if (s->noise) {
-		lit = bar_lit(s->noise, SIGNAL_SEGS);
-		c = COLOR_DIM;
+		b->lit = SIGNAL_SEGS;
+		b->c = COLOR_TX;
+		return;
 	}
-	draw_level_bar(2, y, h, SIGNAL_SEGS, lit, c, fm, s->state == UI_STATE_TX ? 0u : s->pk);
+	b->pk = s->pk;
+	if (s->dbm)
+		b->lit = (int16_t)bar_lit(s->dbm_now ? s->dbm_now : s->dbm, SIGNAL_SEGS);
+	else if (s->fm_level) {                /* broadcast FM: its receiver's level, no S scale: the bar's thirds */
+		b->lit = (int16_t)(s->fm_level * SIGNAL_SEGS / 60);
+		b->fm = true;
+	} else if (s->noise) {
+		b->lit = (int16_t)bar_lit(s->noise, SIGNAL_SEGS);
+		b->c = COLOR_DIM;
+	}
+}
+
+/* o: the side as shown, its bar on the screen in the same place; 0 = draw every segment */
+static void draw_signal_at(const UiSide_t *s, const UiSide_t *o, uint8_t y, uint8_t h)
+{
+	Bar_t b, was;
+
+	signal_bar(s, &b);
+	if (o)
+		signal_bar(o, &was);
+	draw_bar(2, y, h, SIGNAL_SEGS, &b, o ? &was : 0);
+}
+
+static void draw_signal(const UiSide_t *s, const UiSide_t *o) { draw_signal_at(s, o, SIGNAL_Y, 7); }
+
+/* The two-side bar: the meter across the panel, only while the side receives or sends. Broadcast FM: its receiver's
+ * level, in the bar's thirds (no S scale) */
+static void dual_bar(const UiSide_t *s, Bar_t *b)
+{
+	*b = (Bar_t){ .c = COLOR_RX };
+	if (s->state == UI_STATE_IDLE && s->meter <= 0) {
+		b->none = true;
+		return;
+	}
+	if (s->state == UI_STATE_TX && s->mic) {   /* sending: the microphone's level */
+		b->mic = true;
+		b->lit = (int16_t)((s->mic - 1) * DUAL_SEGS / UI_MIC_FULL);
+		return;
+	}
+	if (s->state == UI_STATE_TX) {
+		b->lit = DUAL_SEGS;
+		b->c = COLOR_TX;
+		return;
+	}
+	b->pk = s->pk;
+	b->fm = !s->dbm && s->fm_level;
+	b->lit = (int16_t)(s->dbm_now ? bar_lit(s->dbm_now, DUAL_SEGS) : s->dbm ? bar_lit(s->dbm, DUAL_SEGS)
+	                   : s->fm_level ? s->fm_level * DUAL_SEGS / 60 : s->meter > 0 ? s->meter * DUAL_SEGS / UI_METER_BARS : 0);
 }
 
 /* SCOPE VIEW's panel: one column. A wave column is mirrored about the middle line (0: a dot on it), green, yellow from
@@ -758,7 +805,7 @@ static void draw_details(const UiSide_t *s, const UiSide_t *o, bool full)
 	if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
 	    || s->fm_level != o->fm_level || s->mic != o->mic || s->pk != o->pk
 	    || s->high_power != o->high_power)
-		draw_signal(s);
+		draw_signal(s, full ? 0 : o);
 }
 
 /* Personal build (2026-12-19): SINGLE VFO with the name and frequency larger (UiMain_t.simple, layout in
@@ -841,7 +888,7 @@ static void simple_rest(const UiSide_t *s, const UiSide_t *o, bool full)
 {
 	if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
 	    || s->fm_level != o->fm_level || s->mic != o->mic || s->pk != o->pk)
-		draw_signal_at(s, SIMPLE_BAR_Y, SIMPLE_BAR_H);
+		draw_signal_at(s, full ? 0 : o, SIMPLE_BAR_Y, SIMPLE_BAR_H);
 	if (full || s->tx_freq != o->tx_freq || s->air833 != o->air833 || differ(s->tx_tone, o->tx_tone) || s->rx_only != o->rx_only
 	    || s->wfm != o->wfm)
 		draw_freq_row(s, SIMPLE_TX_Y, "TX", s->tx_freq, s->rx_only || s->wfm, s->tx_tone);
@@ -852,6 +899,8 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	const UiSide_t *s = &v->side[n], *o = &s_shown.side[n];
 	bool active = v->active == n, was = s_shown.active == n;
 	bool typing = active && v->entry[0], typed = was && s_shown.entry[0];
+	/* the typed digits began, ended or changed: the big line again (not on every draw while they are there) */
+	bool entry = typing != typed || (typing && differ(v->entry, s_shown.entry));
 	uint8_t y = v->single ? SINGLE_Y : panel_y(n);
 	uint8_t big = 14u, tags = v->single ? (v->simple ? SIMPLE_TAGS : SINGLE_TAGS) : 35u;
 	char b[12];
@@ -972,24 +1021,20 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	 * (an idle panel stays clean). Broadcast FM: its receiver's level, in one color (no S scale) */
 	if (!v->single && (full || s->state != o->state || s->dbm_now != o->dbm_now || s->dbm != o->dbm || s->meter != o->meter
 	                   || s->fm_level != o->fm_level || s->mic != o->mic || s->pk != o->pk)) {
-		int lit = s->state == UI_STATE_TX ? DUAL_SEGS : s->dbm_now ? bar_lit(s->dbm_now, DUAL_SEGS)
-		        : s->dbm ? bar_lit(s->dbm, DUAL_SEGS) : s->fm_level ? s->fm_level * DUAL_SEGS / 60
-		        : s->meter > 0 ? s->meter * DUAL_SEGS / UI_METER_BARS : 0;
-		bool bar = !(s->state == UI_STATE_IDLE && s->meter <= 0);
-		if (!bar)
+		Bar_t b, shown;
+
+		dual_bar(s, &b);
+		dual_bar(o, &shown);
+		if (b.none)
 			ST7735S_FillRect(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3 * DUAL_SEGS - 1, 3, s_bg);
-		else if (s->state == UI_STATE_TX && s->mic)   /* sending: the microphone's level */
-			draw_mic_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, s->mic);
-		else if (bar)
-			draw_level_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, lit,
-			               s->state == UI_STATE_TX ? COLOR_TX : COLOR_RX, s->state != UI_STATE_TX && !s->dbm && s->fm_level,
-			               s->state == UI_STATE_TX ? 0u : s->pk);
+		else
+			draw_bar(DUAL_BAR_X, (uint8_t)(y + DUAL_BAR_Y), 3, DUAL_SEGS, &b, full ? 0 : &shown);
 	}
 	if (v->single && v->simple)
-		simple_window(v, s, o, full || typing || typed || active != was || s->freq != o->freq || s->air833 != o->air833
+		simple_window(v, s, o, full || entry || active != was || s->freq != o->freq || s->air833 != o->air833
 		                       || differ(s->big, o->big) || s->state != o->state, full, active);
 	else if (v->single) {
-		if (full || typing || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
+		if (full || entry || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
 		    || s->state != o->state) {
 			uint16_t panel = s_bg;       /* personal build: in its display window (display_frame) */
 
@@ -998,7 +1043,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			s_bg = panel;
 			display_frame(0, BAND_Y - 1u, LCD_WIDTH, BAND_H + 2u, panel, active);
 		}
-	} else if (typing || full || typed || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
+	} else if (full || entry || active != was || s->freq != o->freq || s->air833 != o->air833 || differ(s->big, o->big)
 	           || s->state != o->state) {
 		uint16_t panel = s_bg;               /* personal build: in its display window, rows 12-29 (display_frame) */
 
@@ -1093,7 +1138,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 		if (v->scope) {
 			if (full || s->dbm != o->dbm || s->dbm_now != o->dbm_now || s->noise != o->noise || s->state != o->state
 			    || s->fm_level != o->fm_level || s->mic != o->mic || s->pk != o->pk)
-				draw_signal(s);
+				draw_signal(s, full ? 0 : o);
 			draw_scope(v, full);
 		} else
 			draw_details(s, o, full);

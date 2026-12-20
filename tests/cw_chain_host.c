@@ -115,6 +115,17 @@ void BK4819_DtmfRxOn(void) { dtmf_on = 1; }
 void BK4819_DtmfRxOff(void) { dtmf_on = 0; }
 int BK4819_DtmfTake(void) { int c = dtmf_code; dtmf_code = -1; return c; }
 bool BK4819_CssHeard(BK4819_Tone_t k) { return (css_heard_mask >> k) & 1u; }
+/* REG_0C in receive, as radio.c reads it once a step: the squelch bit and the sub-audio bits from the stand-ins above */
+static uint16_t rx_0c(void)
+{
+	return (uint16_t)((BK4819_SquelchOpen() ? BK4819_REG0C_SQUELCH : 0u) | (BK4819_CssHeard(BK4819_TONE_CTCSS) ? 0x0400u : 0u)
+	                  | (BK4819_CssHeard(BK4819_TONE_DCS_N) ? 0x4000u : 0u) | (BK4819_CssHeard(BK4819_TONE_DCS_I) ? 0x8000u : 0u));
+}
+bool BK4819_CssIn(uint16_t r, BK4819_Tone_t k)
+{
+	return k == BK4819_TONE_CTCSS ? (r & 0x0400u) != 0 : k == BK4819_TONE_DCS_N ? (r & 0x4000u) != 0
+	       : k == BK4819_TONE_DCS_I ? (r & 0x8000u) != 0 : true;
+}
 void BK4819_RxOn(void) { reg30 = 0xBFF1; }
 void BK4819_Sleep(void) { reg30 = 0; }
 void SYSTEM_DelayUs(uint32_t us) { (void)us; }
@@ -138,6 +149,8 @@ uint16_t BK4819_ReadRegister(uint8_t r)
 		if ((late_lock && samples < 3) || samples == drop_sample)
 			return 0x0020u;   /* REG_0C on the 144.050 MHz miss */
 	}
+	if (r == BK4819_REG_0C)
+		return (uint16_t)(regs[r] | rx_0c());
 	return r == 0x63 ? 0 : regs[r & 127];
 }
 void BK4819_TxOn(void) { reg30 = 0xC1FE; }

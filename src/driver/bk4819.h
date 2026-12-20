@@ -104,6 +104,7 @@ void     BK4819_CssScanStart(void);
 /* BK4819_TONE_DCS_N: *value = the 23-bit word heard; BK4819_TONE_CTCSS: *value = 0.1 Hz; BK4819_TONE_OFF: nothing */
 BK4819_Tone_t BK4819_CssScanRead(uint32_t *value);
 bool     BK4819_CssHeard(BK4819_Tone_t kind);
+bool     BK4819_CssIn(uint16_t r0c, BK4819_Tone_t kind);   /* the same from a REG_0C word already read */
 void     BK4819_SetPa(uint8_t bias, uint8_t gain);
 void     BK4819_TxMute(bool on);
 void     BK4819_SetMicGain(uint8_t gain);           /* 0..31, 0..63 on NRFB */
@@ -113,6 +114,7 @@ void     BK4819_Beep(uint16_t hz);
 uint8_t  BK4819_GetNoise(void);
 uint16_t BK4819_GetVoiceLevel(void);         /* REG_64 */
 uint16_t BK4819_GetAfLevel(void);            /* REG_6F: the received audio's level (moves with the voice, one NRFB radio) */
+#define BK4819_REG0C_SQUELCH 0x0002u
 bool     BK4819_SquelchOpen(void);   /* REG_0C bit 1: the chip's squelch is open */
 
 #endif

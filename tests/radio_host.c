@@ -48,8 +48,10 @@ static uint16_t reg78;
 /* the chip's squelch as REG_0C bit 1: opens at REG_78's high byte, closes below its low byte */
 static bool chip_sq;
 static bool noise;                       /* loud, but the chip's squelch hears no signal */
+static int sq_reads;                     /* times the squelch bit was read from the chip */
 bool BK4819_SquelchOpen(void)
 {
+	sq_reads++;
 	if (noise)
 		return chip_sq = false;
 	if (chip_sq ? rssi < (reg78 & 0xFFu) : rssi >= (reg78 >> 8))
@@ -89,6 +91,17 @@ void BK4819_DtmfRxOn(void) { dtmf_on = 1; }
 void BK4819_DtmfRxOff(void) { dtmf_on = 0; }
 int BK4819_DtmfTake(void) { int c = dtmf_code; dtmf_code = -1; return c; }
 bool BK4819_CssHeard(BK4819_Tone_t k) { return (css_heard_mask >> k) & 1u; }
+/* REG_0C in receive, as radio.c reads it once a step: the squelch bit and the sub-audio bits from the stand-ins above */
+static uint16_t rx_0c(void)
+{
+	return (uint16_t)((BK4819_SquelchOpen() ? BK4819_REG0C_SQUELCH : 0u) | (BK4819_CssHeard(BK4819_TONE_CTCSS) ? 0x0400u : 0u)
+	                  | (BK4819_CssHeard(BK4819_TONE_DCS_N) ? 0x4000u : 0u) | (BK4819_CssHeard(BK4819_TONE_DCS_I) ? 0x8000u : 0u));
+}
+bool BK4819_CssIn(uint16_t r, BK4819_Tone_t k)
+{
+	return k == BK4819_TONE_CTCSS ? (r & 0x0400u) != 0 : k == BK4819_TONE_DCS_N ? (r & 0x4000u) != 0
+	       : k == BK4819_TONE_DCS_I ? (r & 0x8000u) != 0 : true;
+}
 void BK4819_RxOn(void) { reg30 = 0xBFF1; cal_n++; }
 void BK4819_Sleep(void) { reg30 = 0; }
 void SYSTEM_DelayUs(uint32_t us) { (void)us; }
@@ -97,7 +110,9 @@ uint16_t BK4819_ReadRegister(uint8_t r)
 {
 	if (r == BK4819_REG_33) return reg33;
 	if (r == BK4819_REG_36) return reg36;
-	return r == 0x63 ? 0 : (uint16_t)(regs[r & 127] | (r == BK4819_REG_0C && !pll_off ? 1u << 9 : 0));   /* the PLL locks, unless told not to */
+	if (r == BK4819_REG_0C)
+		return (uint16_t)(regs[r] | rx_0c() | (!pll_off ? 1u << 9 : 0));   /* the PLL locks, unless told not to */
+	return r == 0x63 ? 0 : regs[r & 127];
 }
 void BK4819_TxOn(void) { reg30 = 0xC1FE; }
 void BK4819_TxPrepare(bool pulse_cal)
@@ -449,6 +464,31 @@ int main(int argc, char **argv)
 		css_heard_mask = 0;
 		ticks(10);
 		CHECK(RADIO_State() == RADIO_RX && !amp, "carrier without the tone: stays shut");
+		{	/* RADIO_Carrier between two steps of RADIO_Tick: the step's own read of REG_0C, the chip not asked again
+			 * (app.c asks several times a tick); never what was read before a retune */
+			int n = sq_reads;
+			CHECK(RADIO_Carrier() && RADIO_Carrier() && sq_reads == n, "the carrier is answered from the step's read (%d more)",
+			      sq_reads - n);
+			rssi = 60;
+			ticks(1);
+			CHECK(sq_reads == n + 1 && !RADIO_Carrier() && sq_reads == n + 1, "gone at the next step, one read for it (%d)",
+			      sq_reads - n);
+			rssi = 200;
+			ticks(1);
+			CHECK(RADIO_Carrier(), "and back at the one after");
+			rssi = 60;
+			at(14552000u);
+			n = sq_reads;
+			CHECK(!RADIO_Carrier() && sq_reads == n + 1, "tuned again: the chip is asked, not the read from before (%d)",
+			      sq_reads - n);
+			RADIO_Beep(1000, 50);
+			rssi = 200;
+			ticks(2);
+			n = sq_reads;
+			CHECK(RADIO_Carrier() && sq_reads == n + 1, "while a beep plays no step reads: the chip is asked (%d)", sq_reads - n);
+			ticks(10);                       /* the beep over */
+			CHECK(RADIO_State() == RADIO_RX && !amp, "and as before: the carrier without its tone");
+		}
 		css_heard_mask = 1u << BK4819_TONE_CTCSS;
 		ticks(5);
 		CHECK(RADIO_State() == RADIO_RX_OPEN && amp, "tone heard: opens");

@@ -126,6 +126,12 @@ static Band_t band_of(uint32_t f)
 }
 
 static uint8_t  s_settle;      /* 10 ms steps the squelch isn't believed for: the receiver just woke up */
+/* The chip's squelch bit as RADIO_Tick last read it (REG_0C bit 1), for RADIO_Carrier: 0 not known, 1 closed, 2 open.
+ * A read is about 50 bus delays, bit-banged, and the app asked four to six times in each 2 ms tick. Known only from
+ * a step of RADIO_Tick that read the register until the next step: every step forgets it first, and so does all
+ * that moves the receiver (tuning, sleep, probe, transmit, beep, a new calibration). Not known, RADIO_Carrier reads
+ * the chip as it always did. */
+static uint8_t  s_sq_seen;
 
 /* no receive path: stock's idle mode of the same switch (sub_01E41382): PC7 high and GPIO5 set, so neither of the
  * two front ends is on (VHF needs GPIO5 clear, UHF PC7 low); the UV-K5 turns its receive amplifier off too */
@@ -518,12 +524,13 @@ static uint16_t s_lk_fixed;              /* tunings a new calibration made hear 
 
 static void rx_lock_new(void)            /* just after BK4819_RxOn: a calibration */
 {
+	s_sq_seen = 0;
 	s_lk_wait = RX_LOCK_WAIT;
 	s_lk_low = s_lk_tries = 0;
 	s_lk_failed = s_lk_retried = false;
 }
 
-static void rx_lock_tick(void)
+static void rx_lock_tick(uint16_t r0c)    /* r0c: REG_0C as this step read it */
 {
 	if (gVariantKind != SYS_KIND_NRFB || s_lk_dead || s_lk_failed)
 		return;
@@ -531,7 +538,7 @@ static void rx_lock_tick(void)
 		s_lk_wait--;
 		return;
 	}
-	if (BK4819_ReadRegister(BK4819_REG_0C) & RX_LOCK_BIT) {
+	if (r0c & RX_LOCK_BIT) {
 		s_lk_blind = RX_LOCK_SEEN;
 		s_lk_low = 0;
 		if (s_lk_retried) {
@@ -559,6 +566,7 @@ static void rx_lock_tick(void)
 		BK4819_RxOn();
 	s_lk_wait = RX_LOCK_WAIT;
 	s_lk_retried = true;
+	s_sq_seen = 0;                       /* calibrated again: what was read before it says nothing now */
 }
 
 uint16_t RADIO_RxRelocks(void) { return s_lk_fixed; }
@@ -572,6 +580,7 @@ void RADIO_Apply(void)
 		gVfo.freq = FREQ_MAX;
 	if (!FREQ_OK(gVfo.freq))
 		gVfo.freq = gVfo.freq - FREQ_GAP_LO < FREQ_GAP_HI - gVfo.freq ? FREQ_GAP_LO : FREQ_GAP_HI;
+	s_sq_seen = 0;
 	if (s_cw_tx.active || s_state == RADIO_TX || s_parked)
 		return;                    /* CW owns its own transitions; parked: gVfo is kept until RADIO_Park(false) */
 	if (s_rx_asleep)
@@ -679,6 +688,7 @@ void RADIO_RxSleep(void)
 	audio(false);
 	s_state = RADIO_RX;
 	s_open_count = s_close_count = 0;
+	s_sq_seen = 0;
 	BK4819_Sleep();
 	front_end_off();
 	s_rx_asleep = true;
@@ -708,6 +718,7 @@ void RADIO_ProbeBegin(void)
 	s_open_count = s_close_count = 0;
 	s_probe = true;
 	s_watch_f = 0;
+	s_sq_seen = 0;
 }
 
 static bool     s_listen;                      /* RADIO_ProbeListen: parked with the audio on */
@@ -1038,12 +1049,13 @@ bool RADIO_Carrier(void)
 {
 	if (s_state == RADIO_TX || s_rx_asleep || s_probe || s_settle)
 		return false;
-	return BK4819_SquelchOpen() || (gVfo.squelch && !s_monitor && s_state == RADIO_RX_OPEN);
+	return (s_sq_seen ? s_sq_seen == 2u : BK4819_SquelchOpen()) || (gVfo.squelch && !s_monitor && s_state == RADIO_RX_OPEN);
 }
 
 /* The beep's tone off and receive back on (BK4819_Beep turns the chip's receive path off while it plays). */
 static void beep_end(void)
 {
+	s_sq_seen = 0;
 	s_beep_ms = 0;
 	BK4819_Beep(0);
 	IO_Amp(AUDIO_BEEP, false);
@@ -1103,8 +1115,10 @@ static void tail_cut(bool sq)
 
 void RADIO_Tick(void)
 {
+	uint16_t r0c;
 	bool sq;
 
+	s_sq_seen = 0;                       /* known again only if this step reads the chip */
 	if (s_state == RADIO_TX)
 		roger_tick();
 	if (s_mute_ms && (s_mute_ms = s_mute_ms > 10u ? (uint16_t)(s_mute_ms - 10u) : 0) == 0 && s_state == RADIO_RX_OPEN)
@@ -1121,12 +1135,15 @@ void RADIO_Tick(void)
 		return;
 	if (s_state == RADIO_TX || s_beep_ms || s_rx_asleep || s_probe)   /* off while a beep plays, asleep, probing */
 		return;
-	rx_lock_tick();
+	/* REG_0C once for the step: the lock bit, the squelch bit and the sub-audio bits all come from this read */
+	r0c = BK4819_ReadRegister(BK4819_REG_0C);
+	sq = (r0c & BK4819_REG0C_SQUELCH) != 0;
+	s_sq_seen = sq ? 2u : 1u;
+	rx_lock_tick(r0c);
 	s_rssi = BK4819_GetRSSI();
 	demod(demod_of());                   /* AM FIX turned on or off */
 	if (s_demod == D_FIX)
 		am_fix();
-	sq = BK4819_SquelchOpen();
 	cw_level(sq);
 	if (gVfo.squelch == 0 || s_monitor) {
 		if (s_look == 1)                 /* MONITOR pressed while looking: the sub-audio off again */
@@ -1141,7 +1158,7 @@ void RADIO_Tick(void)
 	/* Tone squelch: heard for 30 ms to open, missing for 200 ms to close (DCS and CTCSS decoders drop out briefly
 	 * on a weak signal). */
 	if (gVfo.rx_tone) {
-		if (BK4819_CssHeard(css_kind(gVfo.rx_tone))) {
+		if (BK4819_CssIn(r0c, css_kind(gVfo.rx_tone))) {
 			s_tone_miss = 0;
 			if (s_tone_count < 3u && ++s_tone_count == 3u)
 				s_tone_heard = true;
@@ -1264,6 +1281,7 @@ bool RADIO_StartTx(void)
 	s_rx_asleep = false;
 	s_probe = s_listen = false;    /* the TX set-up writes REG_37 again (BK4819_TxOn) */
 	s_probe_band = (Band_t)0xFF;
+	s_sq_seen = 0;
 	s_state = RADIO_TX;
 	BK4819_SetFrequency(tx_freq());
 	BK4819_SetFilterBandwidth(gVfo.narrow);
@@ -1375,6 +1393,7 @@ static bool cw_receive_gap(void)
 	uint32_t tps = SYSTEM_TicksPerSec();
 
 	/* cw_force_off has closed the gate and zeroed the bias after the fall. */
+	s_sq_seen = 0;
 	BK4819_WriteRegister(BK4819_REG_30, 0);
 	front_end_off();
 	if (cw_wait(SYSTEM_Raw(), cw_ticks(tps, 1u), cw_ticks(tps, 1u)) == CW_WAIT_FAILED)
@@ -1476,6 +1495,7 @@ bool RADIO_CwPrepare(void)
 	uint32_t begin = pulses ? SYSTEM_Raw() : 0;
 
 	s_cw_tx.pll_fault = false;
+	s_sq_seen = 0;
 	if (!s_cw_tx.active) {
 		if (s_state == RADIO_TX || RADIO_CwTxRefusalAt(tx_freq()))
 			return false;              /* the radio is keyed by something else, or the checks say no */
@@ -1887,5 +1907,6 @@ void RADIO_Beep(uint16_t hz, uint16_t ms)
 		return;
 	IO_Amp(AUDIO_BEEP, true);
 	BK4819_Beep(hz);
+	s_sq_seen = 0;
 	s_beep_ms = ms;
 }
