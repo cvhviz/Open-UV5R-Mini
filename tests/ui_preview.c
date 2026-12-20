@@ -423,7 +423,14 @@ static int simple_shot(const UiMain_t *s, const char *dir, const char *name)
 	memset(fb, 0xAA, sizeof fb);
 	UI_MainDraw(s, true);
 	if (memcmp(keep, fb, sizeof fb)) {
-		printf("FAIL: large SINGLE VFO %s drawn by changes differs from a full redraw\n", name);
+		int x0 = LCD_WIDTH, x1 = -1, y0 = LCD_HEIGHT, y1 = -1;
+		for (int y = 0; y < LCD_HEIGHT; y++)
+			for (int x = 0; x < LCD_WIDTH; x++)
+				if (keep[y][x] != fb[y][x]) {
+					x0 = x < x0 ? x : x0; x1 = x > x1 ? x : x1; y0 = y < y0 ? y : y0; y1 = y > y1 ? y : y1;
+				}
+		printf("FAIL: large SINGLE VFO %s drawn by changes differs from a full redraw (x %d-%d, y %d-%d)\n", name, x0, x1,
+		       y0, y1);
 		return 1;
 	}
 	return 0;
@@ -438,6 +445,10 @@ static int simple_scenes(const char *dir)
 	side(&s.side[0], 14655000u, "005 146.55", UI_TONE_CTCSS, "100.0");
 	strcpy(s.side[0].big, "SIMPLEX");
 	s.side[0].tx_freq = 14655000u;
+	strcpy(s.side[0].rx_tone, "100.0");
+	strcpy(s.side[0].tx_tone, "100.0");
+	s.side[0].step = 1250;
+	s.side[0].squelch = 3;
 	s.side[0].high_power = true;
 	s.side[0].noise = -121;
 	s.side[0].meter = 0;
@@ -445,6 +456,10 @@ static int simple_scenes(const char *dir)
 	s.single = s.simple = true;
 	s.battery = 4;
 	strcpy(s.name, "BLUE FOX 42");
+	strcpy(s.bottom, "      PMR3       -121");   /* app.c: the other side, the noise floor */
+	s.bottom_side = 2;
+	s.bottom_num = 3;
+	s.bottom_color = COLOR_DIM;
 	UI_MainDraw(&s, true);
 	bad |= simple_shot(&s, dir, "big_idle");
 
@@ -452,7 +467,15 @@ static int simple_scenes(const char *dir)
 	s.side[0].meter = 5;
 	s.side[0].dbm = s.side[0].dbm_now = -79;
 	s.side[0].pk = 70;
+	strcpy(s.bottom, "RX 0:42  S9+10 -79DBM");
+	s.bottom_side = 0;
+	s.bottom_color = COLOR_RX;
+	s.bottom_split = 9;
+	s.bottom_color2 = COLOR_WARN;
 	bad |= simple_shot(&s, dir, "big_rx");
+	s.bottom_split = 0;
+	strcpy(s.bottom, "TX 0:12");
+	s.bottom_color = COLOR_TX;
 
 	s.side[0].state = UI_STATE_TX;
 	s.side[0].dbm = s.side[0].dbm_now = 0;
@@ -472,17 +495,33 @@ static int simple_scenes(const char *dir)
 
 	side(&s.side[0], 44200000u, "012 442.00", UI_TONE_DCS, "D023N");
 	strcpy(s.side[0].big, "CITY RPTR 70");
+	strcpy(s.side[0].head, "REPEATER");
 	s.side[0].tx_freq = 44700000u;
+	strcpy(s.side[0].rx_tone, "D023N");
+	strcpy(s.side[0].tx_tone, "D023N");
+	s.side[0].shift = 1;
+	s.side[0].step = 625;
+	s.side[0].squelch = 5;
+	strcpy(s.bottom, "      PMR3       -118");
+	s.bottom_side = 2;
+	s.bottom_color = COLOR_DIM;
 	s.side[0].noise = -118;
 	s.side[0].meter = 0;
 	bad |= simple_shot(&s, dir, "big_long");
 
 	side(&s.side[0], 14652000u, "", UI_TONE_NONE, "");
+	s.side[0].tx_freq = 14652000u;
+	s.side[0].step = 1250;
+	s.side[0].squelch = 3;
+	s.side[0].narrow = true;
 	s.side[0].noise = -124;
 	s.side[0].meter = 0;
 	bad |= simple_shot(&s, dir, "big_vfo");
 
 	side(&s.side[0], 44600625u, "", UI_TONE_NONE, "");
+	s.side[0].tx_freq = 44600625u;
+	s.side[0].step = 625;
+	s.side[0].squelch = 4;
 	s.side[0].state = UI_STATE_RX;
 	s.side[0].meter = 7;
 	s.side[0].dbm = s.side[0].dbm_now = -64;

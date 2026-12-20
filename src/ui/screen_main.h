@@ -23,14 +23,15 @@
  *   y 81-106  RX and TX frequency, each with its tone; the step and the repeater offset
  *   y 116     the bottom line as on both sides; when it has nothing, the other side in gray ("B 446.00625")
  *
- * SINGLE VFO in the personal build (`single` and `simple` set, 2026-12-19): large text only, for eyes that cannot read
- * the small font; the rest is left out (tags, tones, step, the other side):
- *   y 14      "CH 5" or "VFO", twice the font; at the right TX, SCAN or RX
- *   y 33-56   the name, or the frequency, three times the font where it fits, else twice
- *   y 60      a channel's frequency, twice the font (nothing in VFO, where it is the big line)
- *   y 79-90   the signal bar, 12 pixels high
- *   y 94      receiving: the S reading ("S9+10"); sending: the power (HIGH, LOW); twice the font
- *   y 112     the bottom line, twice the font when it is up to 10 characters (notifications, DTMF, VOX ON)
+ * SINGLE VFO in the personal build (`single` and `simple` set, 2026-12-19): the name and frequency larger, the badges
+ * kept. From the header down:
+ *   y 14      as above
+ *   y 23-76   one display window: the name or the frequency as above (y 24-55), then a channel's frequency twice the
+ *             font ("146.550"), or a VFO's step ("STEP 12.5K") in gray
+ *   y 79      the signal bar, 9 pixels high
+ *   y 90      the tags with the tone (as on two sides), squelch at the right
+ *   y 101     the TX row, with its tone
+ *   y 116     the bottom line as above
  *
  * SCOPE VIEW (`single` and `scope` set): the one-side view down to the tags, then in place of the TX and STEP rows
  *   y 80      the RX row as one side has it, with its tone
@@ -109,7 +110,7 @@ typedef struct {
 	UiSide_t side[2];       /* 0 = A, 1 = B */
 	uint8_t  active;        /* the side keys act on */
 	bool     single;        /* WATCH MODE SINGLE VFO or SCOPE VIEW: only the active side is drawn, with more room */
-	bool     simple;        /* personal build: WATCH MODE SINGLE VFO (with single), the large view (draw_simple) */
+	bool     simple;        /* personal build: WATCH MODE SINGLE VFO (with single), the name and frequency larger */
 	char     entry[10];     /* typed digits, shown large on the active side; "" when not typing */
 	char     name[13];      /* the radio's name, in the middle of the top bar (store/name.h) */
 	uint8_t  fkey;          /* UI_F_ (ui/status.h) */
