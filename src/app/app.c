@@ -5537,6 +5537,7 @@ static void start_side(uint8_t side)
 		gVfo.step = v->step < RADIO_StepCount ? v->step : 4;
 		if (v->shift && v->offset)
 			gVfo.tx_freq = v->shift > 0 ? v->freq + v->offset : v->freq - v->offset;
+		gVfo.rx_only = v->rx_only;       /* POWER OFF, as it was left (the shift under it is kept, as in the menu) */
 		if (v->squelch <= 9u)            /* this side's own squelch (record byte 31); else the shared byte */
 			gVfo.squelch = v->squelch;
 	}
@@ -5874,24 +5875,39 @@ static void save_now(void)
 		const Vfo_t *v = s_side[i].mr && s_vfo_kept[i] ? &s_vfo_keep[i] : &s_side[i].vfo;   /* the VFO's, not a channel's */
 		StockVfo_t *sv = &gStock.vfo[i];
 		sv->squelch = v->squelch;        /* kept in channel mode too: it is the side's, not the VFO frequency's */
-		if ((s_side[i].mr && !s_vfo_kept[i]) || v->freq > FREQ_SAVED_MAX)
-			continue;
-		sv->freq = v->freq;
-		sv->rx_tone = v->rx_tone;
-		sv->tx_tone = v->tx_tone;
-		sv->power = v->power == POWER_LOW;
-		sv->narrow = v->narrow;
-		sv->step = v->step;
-		if (v->tx_freq && v->tx_freq != v->freq) {
-			sv->shift = v->tx_freq > v->freq ? 1 : -1;
-			sv->offset = v->tx_freq > v->freq ? v->tx_freq - v->freq : v->freq - v->tx_freq;
-		} else {
+		if (!((s_side[i].mr && !s_vfo_kept[i]) || v->freq > FREQ_SAVED_MAX)) {
+			sv->freq = v->freq;
+			sv->rx_tone = v->rx_tone;
+			sv->tx_tone = v->tx_tone;
+			sv->power = v->power == POWER_LOW;
+			sv->narrow = v->narrow;
+			sv->step = v->step;
+			sv->rx_only = v->rx_only;
+			if (v->tx_freq && v->tx_freq != v->freq) {
+				sv->shift = v->tx_freq > v->freq ? 1 : -1;
+				sv->offset = v->tx_freq > v->freq ? v->tx_freq - v->freq : v->freq - v->tx_freq;
+			} else {
+				sv->shift = 0;
+				sv->offset = 0;
+			}
+		}
+		/* No VFO log was read (blank, a bad CRC, or a record with no frequency): the VFOs were never written again,
+		 * and nothing said so. A record that the lines above did not fill gets the VFO of a radio with no log
+		 * (RADIO_Init), since one with no frequency makes the next load refuse both. */
+		if (!gStock.have_vfo && (!FREQ_OK(sv->freq) || sv->freq > FREQ_SAVED_MAX)) {
+			sv->freq = 14552000u;
+			sv->rx_tone = sv->tx_tone = 0;
+			sv->power = 1;
+			sv->narrow = sv->rx_only = false;
+			sv->step = 4;
 			sv->shift = 0;
 			sv->offset = 0;
 		}
 	}
 	int rs = s_xf_ok ? SETTINGS_SaveSettings() : -1;
-	int rv = s_xf_ok && gStock.have_vfo ? SETTINGS_SaveVfos() : 0;
+	int rv = s_xf_ok ? SETTINGS_SaveVfos() : 0;
+	if (s_xf_ok && !rv)
+		gStock.have_vfo = true;          /* the log holds two good records now (CHIRP reads them encoded, program.c) */
 	if (rs || rv) {
 		/* "SAVE FAIL S1 V0 E5 ST1C": which log failed, the flash driver's reason (extflash.h), status register */
 		static char m[24];

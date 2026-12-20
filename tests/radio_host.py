@@ -32,6 +32,9 @@ def main():
                         os.path.join(ROOT, 'src', 'radio', 'ax25.c'), '-DCHANNELS_HOST_TEST',
                         '-o', exe], check=True)
         rc |= subprocess.run([exe]).returncode
+        # the lock watch before the lock bit has been seen: its state lasts a whole run, so two more of them
+        rc |= subprocess.run([exe, 'blind']).returncode
+        rc |= subprocess.run([exe, 'blind2']).returncode
     return rc
 
 

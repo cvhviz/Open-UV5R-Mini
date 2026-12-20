@@ -64,6 +64,9 @@ typedef struct {
 	bool     narrow;
 	uint8_t  step;           /* index into RADIO_Steps */
 	uint8_t  squelch;        /* 0-9, record byte 31; SETTINGS_NO_SQUELCH = not set (a record stock wrote) */
+	bool     rx_only;        /* POWER OFF: no transmit. Ours, in byte 31 with the squelch: 0xA0 + level, or 0xB0 + level
+	                          * with this set. Kept only with a squelch level; a system before 2026-12-20 reads 0xB0 as
+	                          * "squelch not set" and leaves the byte as it is */
 } StockVfo_t;
 
 #define SETTINGS_NO_SQUELCH 0xFFu

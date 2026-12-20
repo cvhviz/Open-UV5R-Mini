@@ -20,6 +20,7 @@
  *    the menus' font, a slot with no font, one too big for the menus, and the gap;
  *  - 'font get': the name's slot, both names and the menus' slot, '-' for an empty slot and '_' for a space;
  *  - '@conf' says the link has two font slots;
+ *  - 'boot r OFF LINES' sends the lines asked for, 8 at most, and stops at the picture's end;
  *  - and with a slot's image from a file on the command line (tests/fontpack_c_host.py): the header the real validator
  *    accepts and the pixels of one glyph, so the page's packer and this radio's reader agree.
  */
@@ -719,6 +720,18 @@ int main(int argc, char **argv)
 	ok(strcmp(why(REMSET_Font("nonsense")),
 	          "font r SLOT OFF, font w SLOT OFF base64, font x SLOT, font use N [sys], font get, font end") == 0,
 	   "anything else: the commands");
+	/* the picture's read: as many lines as asked for, 8 at most (each one waits for the link and nothing else runs;
+	 * before 2026-12-20 "boot r 0 999" sent all 342, four seconds on the cable) */
+	s_nlines = 0;
+	ok(REMSET_Boot("r 0") == 0 && s_nlines == 1, "'boot r 0': one line");
+	s_nlines = 0;
+	ok(REMSET_Boot("r 0 4") == 0 && s_nlines == 4 && strncmp(s_lines[3], "@d 288 ", 7) == 0,
+	   "'boot r 0 4': the four lines the page asks for");
+	s_nlines = 0;
+	ok(REMSET_Boot("r 96 999") == 0 && s_nlines == 8 && strncmp(s_lines[7], "@d 768 ", 7) == 0,
+	   "'boot r 96 999': eight lines and no more");
+	s_nlines = 0;
+	ok(REMSET_Boot("r 32736 8") == 0 && s_nlines == 1, "and the picture's end still ends it");
 	/* '@conf' */
 	s_nlines = 0;
 	ok(REMSET_Command("") == 0, "the settings command answers");

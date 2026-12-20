@@ -287,11 +287,22 @@ test('the code lists are at 0xA180 and 0xA190 as 0-15, 0xFF ending', () => {
 console.log('VFOs');
 test('a VFO record survives decode, encode and decode', () => {
   const rec = new Uint8Array(32);
-  const v = { freq: 43350000, offset: 1600000, shift: -1, rxTone: 885, txTone: 0, power: 1, narrow: true, step: 6, squelch: 5 };
+  const v = { freq: 43350000, offset: 1600000, shift: -1, rxTone: 885, txTone: 0, power: 1, narrow: true, step: 6, squelch: 5, rxOnly: false };
   const enc = Cps.encodeVfo(rec, v);
   const back = Cps.decodeVfo(enc);
   assert.deepEqual(back, v);
   assert.deepEqual([...enc.subarray(0, 3)], [4, 3, 3], 'the frequency is one decimal digit a byte');
+});
+test('POWER OFF on a VFO (byte 31 0xB0 + squelch, src/store/settings.c) is kept over an edit of the record', () => {
+  const v = { freq: 14552000, offset: 0, shift: 0, rxTone: 0, txTone: 0, power: 0, narrow: false, step: 4, squelch: 3 };
+  const rec = Cps.encodeVfo(new Uint8Array(32), { ...v, rxOnly: true });
+  assert.equal(rec[31], 0xB3);
+  const back = Cps.decodeVfo(rec);
+  assert.equal(back.rxOnly, true);
+  assert.equal(back.squelch, 3, 'the squelch reads under it');
+  assert.equal(Cps.encodeVfo(rec, { ...v, squelch: 6 })[31], 0xB6, 'the page changes the squelch: still receive only');
+  assert.equal(Cps.encodeVfo(rec, { ...v, rxOnly: false })[31], 0xA3, 'and off when the caller says so');
+  assert.equal(Cps.encodeVfo(new Uint8Array(32), v)[31], 0xA3, 'a record without it stays without');
 });
 test('byte 18 follows src/store/settings.c: kept on the same frequency, 4 on airband', () => {
   const rec = new Uint8Array(32);
