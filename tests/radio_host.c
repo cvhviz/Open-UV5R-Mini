@@ -56,7 +56,9 @@ bool BK4819_SquelchOpen(void)
 		chip_sq = !chip_sq;
 	return chip_sq;
 }
-void BK4819_WriteRegister(uint8_t r, uint16_t v) { if (r == 0x78) reg78 = v; gain_writes += r == 0x13; reg_writes++; regs[r & 127] = v; }
+static bool pll_off;                     /* REG_0C bit 9 low: the synthesizer missed its lock */
+static int  cal_n;                       /* receive calibrations: REG_30 to 0xBFF1, or BK4819_RxOn */
+void BK4819_WriteRegister(uint8_t r, uint16_t v) { if (r == 0x78) reg78 = v; cal_n += r == 0x30 && v == 0xBFF1; gain_writes += r == 0x13; reg_writes++; regs[r & 127] = v; }
 void EXTFLASH_Read(uint32_t addr, uint8_t *buf, uint32_t len) { (void)addr; while (len--) *buf++ = 0xFF; }
 int EXTFLASH_Erase4K(uint32_t addr) { (void)addr; return -1; }
 int EXTFLASH_Program(uint32_t addr, const uint8_t *buf, uint32_t len) { (void)addr; (void)buf; (void)len; return -1; }
@@ -87,7 +89,7 @@ void BK4819_DtmfRxOn(void) { dtmf_on = 1; }
 void BK4819_DtmfRxOff(void) { dtmf_on = 0; }
 int BK4819_DtmfTake(void) { int c = dtmf_code; dtmf_code = -1; return c; }
 bool BK4819_CssHeard(BK4819_Tone_t k) { return (css_heard_mask >> k) & 1u; }
-void BK4819_RxOn(void) { reg30 = 0xBFF1; }
+void BK4819_RxOn(void) { reg30 = 0xBFF1; cal_n++; }
 void BK4819_Sleep(void) { reg30 = 0; }
 void SYSTEM_DelayUs(uint32_t us) { (void)us; }
 void SYSTEM_WaitUs(uint32_t us) { (void)us; }
@@ -95,7 +97,7 @@ uint16_t BK4819_ReadRegister(uint8_t r)
 {
 	if (r == BK4819_REG_33) return reg33;
 	if (r == BK4819_REG_36) return reg36;
-	return r == 0x63 ? 0 : (uint16_t)(regs[r & 127] | (r == BK4819_REG_0C ? 1u << 9 : 0));   /* the PLL locks */
+	return r == 0x63 ? 0 : (uint16_t)(regs[r & 127] | (r == BK4819_REG_0C && !pll_off ? 1u << 9 : 0));   /* the PLL locks, unless told not to */
 }
 void BK4819_TxOn(void) { reg30 = 0xC1FE; }
 void BK4819_TxPrepare(bool pulse_cal)
@@ -1447,6 +1449,42 @@ int main(void)
 		}
 		CHECK(RADIO_ProbeHit(), "fast scan: a signal far over the squelch level is a hit whatever came before");
 		RADIO_ProbeEnd();
+	}
+
+	{	/* the synthesizer's lock in receive (rx_lock_tick): calibrated again while REG_0C bit 9 is low, NRFB only */
+		uint16_t fixed = RADIO_RxRelocks();
+
+		gVfo.squelch = 3;
+		rssi = 60;
+		at(14552000u);
+		ticks(10);                           /* locked: the bit has been seen in receive */
+		at(14565000u);
+		pll_off = true;
+		cal_n = 0;
+		ticks(5);
+#ifdef KIND_NRFB
+		CHECK(cal_n == 1, "lock: missed, calibrated again after 50 ms (%d)", cal_n);
+		pll_off = false;
+		ticks(5);
+		CHECK(RADIO_RxRelocks() == fixed + 1u && !RADIO_RxUnlocked(), "lock: the new calibration counted (%u)",
+		      RADIO_RxRelocks() - fixed);
+		at(14565000u);
+		pll_off = true;
+		cal_n = 0;
+		ticks(100);
+		CHECK(cal_n == 6 && RADIO_RxUnlocked(), "lock: six tries, then said (%d, %d)", cal_n, RADIO_RxUnlocked());
+		ticks(100);
+		CHECK(cal_n == 6, "lock: no more tries on this tuning (%d)", cal_n);
+		pll_off = false;
+		at(14552000u);
+		ticks(10);
+		CHECK(!RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed + 1u, "lock: a new tuning starts again");
+#else
+		ticks(100);
+		CHECK(cal_n == 0 && !RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed, "lock: not looked at on NRF (%d)", cal_n);
+		pll_off = false;
+		at(14552000u);
+#endif
 	}
 
 	printf(fails ? "radio_host (TX %d): %d FAILED\n" : "radio_host (TX %d): all passed\n", RADIO_ENABLE_TX, fails);

@@ -312,6 +312,12 @@ A later PA-off comparison on this radio found that isolated calibration pulses l
 at each of those two dial settings. In those 267 attempts all 200 locks at 3 ms were visible by
 2 ms. A slower lock could be missed on a shortened attempt. These observations cover one board.
 
+Receive did not check the lock. On an NRFB (2026-12-19) a channel went deaf, the signal bar flat, through a power
+cycle, until it was tuned away and back. Since then `rx_lock_tick` (`src/radio/radio.c`) reads REG_0C bit 9 every 10 ms,
+30 ms after each receive calibration. Two low reads in a row start a new calibration, CAL alone pulsed and the whole of
+REG_30 in turn, six at most for one tuning. The bit is known from transmit only: until it has read locked once in
+receive, a radio whose bit means nothing there stops looking after the six tries at power-on. Not yet tried on a radio.
+
 A trace on that radio recorded a final PA falling step serviced at 4.517 ms. It was due at 4 ms and exceeded the
 old 0.501 ms overrun limit. The ramp uses the elapsed timer count to select the current bias step, allowing
 about 0.75 ms of lateness. A stopped timer or a longer overrun closes the PA.

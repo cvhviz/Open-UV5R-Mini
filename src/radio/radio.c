@@ -493,6 +493,70 @@ static uint32_t rx_freq(void)
 	return FREQ_OK(above) ? above : gVfo.freq - RADIO_OVERLAY_OFFSET;
 }
 
+/* ---- the receiver's synthesizer lock (NRFB). The FD6818's VCO calibration does not always lock: on one NRFB it
+ * locked 96 times in 120 at 144.048 MHz, and one way of pulsing it 0 in 40 at 145.650 MHz (docs/RE-NOTES.md, the CW
+ * notes). Receive never looked, and a radio (2026-12-19) had a channel go deaf, the bar flat, through a power cycle,
+ * until it was tuned away and back: a calibration that missed. So after each one, REG_0C bit 9 (CW_PLL_LOCK below)
+ * is read every 10 ms; low two reads running, the calibration is done again, CAL alone pulsed (with the blocks on it
+ * locked 100 in 100 for CW) and the whole of REG_30 in turn, RX_LOCK_TRIES times at most for each tuning. The bit
+ * is only known from transmit: until it has once read locked in receive, a radio whose bit says nothing here
+ * gets its tries at power-on and is then left alone (s_lk_dead). */
+#define RX_LOCK_BIT   (1u << 9)
+#define RX_LOCK_WAIT  3u                 /* 10 ms steps after a calibration before the bit is believed */
+#define RX_LOCK_LOW   2u                 /* reads low in a row: not locked */
+#define RX_LOCK_TRIES 6u
+static uint8_t  s_lk_wait, s_lk_low, s_lk_tries;
+static bool     s_lk_seen, s_lk_dead, s_lk_failed, s_lk_retried;
+static uint16_t s_lk_fixed;              /* tunings a new calibration made hear */
+
+static void rx_lock_new(void)            /* just after BK4819_RxOn: a calibration */
+{
+	s_lk_wait = RX_LOCK_WAIT;
+	s_lk_low = s_lk_tries = 0;
+	s_lk_failed = s_lk_retried = false;
+}
+
+static void rx_lock_tick(void)
+{
+	if (gVariantKind != SYS_KIND_NRFB || s_lk_dead || s_lk_failed)
+		return;
+	if (s_lk_wait) {
+		s_lk_wait--;
+		return;
+	}
+	if (BK4819_ReadRegister(BK4819_REG_0C) & RX_LOCK_BIT) {
+		s_lk_seen = true;
+		s_lk_low = 0;
+		if (s_lk_retried) {
+			s_lk_retried = false;
+			s_lk_fixed++;
+		}
+		return;
+	}
+	if (++s_lk_low < RX_LOCK_LOW)
+		return;
+	s_lk_low = 0;
+	if (s_lk_tries >= RX_LOCK_TRIES) {
+		if (s_lk_seen)
+			s_lk_failed = true;          /* until the next tuning */
+		else
+			s_lk_dead = true;            /* the bit has never read locked in receive: it says nothing here */
+		s_lk_retried = false;
+		return;
+	}
+	if (++s_lk_tries & 1u) {
+		BK4819_WriteRegister(BK4819_REG_30, (uint16_t)(0xBFF1u & ~BK4819_REG30_VCO_CAL));
+		SYSTEM_DelayUs(300);
+		BK4819_WriteRegister(BK4819_REG_30, 0xBFF1u);
+	} else
+		BK4819_RxOn();
+	s_lk_wait = RX_LOCK_WAIT;
+	s_lk_retried = true;
+}
+
+uint16_t RADIO_RxRelocks(void) { return s_lk_fixed; }
+bool RADIO_RxUnlocked(void) { return s_lk_failed; }
+
 void RADIO_Apply(void)
 {
 	if (gVfo.freq < FREQ_MIN)
@@ -524,6 +588,7 @@ void RADIO_Apply(void)
 	gVfo.tx_tone = TONE_Normalise(gVfo.tx_tone);
 	rx_squelch_reset();
 	BK4819_RxOn();
+	rx_lock_new();
 	BK4819_DtmfRxOn();
 	squelch_levels();
 	s_state = RADIO_RX;
@@ -977,6 +1042,7 @@ static void beep_end(void)
 	IO_Amp(AUDIO_BEEP, false);
 	if (s_state != RADIO_TX) {
 		BK4819_RxOn();
+		rx_lock_new();
 		audio(s_state == RADIO_RX_OPEN);
 	}
 }
@@ -1048,6 +1114,7 @@ void RADIO_Tick(void)
 		return;
 	if (s_state == RADIO_TX || s_beep_ms || s_rx_asleep || s_probe)   /* off while a beep plays, asleep, probing */
 		return;
+	rx_lock_tick();
 	s_rssi = BK4819_GetRSSI();
 	demod(demod_of());                   /* AM FIX turned on or off */
 	if (s_demod == D_FIX)

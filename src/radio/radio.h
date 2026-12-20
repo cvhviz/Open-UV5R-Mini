@@ -73,6 +73,8 @@ bool         RADIO_CwKey(bool tone, uint16_t level, uint16_t *raw);   /* CW keye
 RadioState_t RADIO_State(void);
 uint16_t     RADIO_Rssi(void);             /* last raw RSSI (dBm = raw / 2 - 160) */
 bool         RADIO_IsAm(void);
+uint16_t     RADIO_RxRelocks(void);        /* NRFB: tunings a new calibration made hear (the synthesizer had missed its lock) */
+bool         RADIO_RxUnlocked(void);       /* NRFB: the lock missed every try on this tuning; tune away and back */
 uint16_t     RADIO_Step(void);              /* gVfo's tuning step, 10 Hz units: a 25th of its step in USB; 833 on 8.33 kHz */
 /* 8.33 kHz airband channels (ICAO): step 0 (2.5 kHz) on 118-137 MHz, not USB, tunes three channels in each 25 kHz,
  * at +0, +8.333 and +16.667 kHz, as stock moved on airband (store/settings.h byte 19). Shown by their names:
