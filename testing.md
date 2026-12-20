@@ -1169,6 +1169,32 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] RDS page 2.10, AF on a network station with many: as many as fit and "+n" for the rest, nothing cut
 - [ ] FM RADIO 2.9 or 2.8 on this system (installed from the Apps page): the FM screen has the new look, and its RDS
       page the new layout with MUSIC or SPEECH at the right, no BAD figure
+- [ ] FM RADIO 2.11, MENU with a station playing: the radio's menu comes up and the station plays on without a gap
+      or click; the menu's pages and rows work as from the main screen; the app draws nothing over it
+- [ ] The same, EXIT from the menu's first page (or its time-out, MENU EXIT): FM RADIO again in the view it was in
+      (bars, dial or RDS page), on the same station, the sound never having stopped; RDS text that came meanwhile is
+      there
+- [ ] FM RADIO 2.11, digits typed ("99") and MENU: tunes to 99.0 as before, no menu. MENU while = SEEK runs: the
+      search stops where it is and the menu comes
+- [ ] The menu over FM RADIO, a setting of the two-way radio changed (SQUELCH to 0, BANDWIDTH, FREQUENCY, a tone):
+      no noise from the two-way receiver under the station, the value is kept, and it is in effect after EXIT out of
+      FM RADIO
+- [ ] The menu over FM RADIO, SAVE CH and DEL CH: the row answers CHANNEL SAVED or CHANNEL DELETED and the menu stays
+- [ ] The menu over FM RADIO, another app opened (APPS, TASKS, ABOUT then 1), SCAN, or FREQ COPY: the station stops
+      first, then the app or scan runs as from the main screen; EXIT from that app comes to the menu, and EXIT from
+      there to the main screen. FM RADIO's own row in APPS goes back to it with the station still playing
+- [ ] The menu over FM RADIO, a call on the selected side (APP CALLS ALL): the menu goes, the call is heard and shown
+      over FM RADIO's bar, and FM RADIO plays again 5 s after it. With APP CALLS NOT FM the station plays through it
+- [ ] The menu over FM RADIO, PTT: the station stops and the radio transmits from the main screen, as PTT inside
+      FM RADIO
+- [ ] The menu over FM RADIO left alone until the radio sleeps, and SLEEP NOW from it: the station plays on with the
+      screen off, a key wakes it where it was; switched off from there, the next power-on is normal and FM RADIO's
+      station was saved
+- [ ] The menu over FM RADIO, the flashlight key held: the menu's key help, EXIT back to the menu. FM RADIO's own
+      help lists MENU SYSTEM MENU
+- [ ] With a WFM frequency on the selected side: the key help over any open app, and the menu over FM RADIO, do not
+      start broadcast FM under the app (it started there before)
+- [ ] FM RADIO 2.11 on a system before this build: MENU with a station playing leaves the app for the main screen
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10

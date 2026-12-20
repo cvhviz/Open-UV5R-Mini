@@ -204,6 +204,8 @@ static uint16_t s_cw_sig_ms;             /* left of the time the chip's squelch 
 static void beep_end(void);
 static void roger_tick(void);
 static bool     s_probe;       /* the spectrum has the receiver (RADIO_ProbeBegin) */
+static bool     s_probe_hold;  /* RADIO_ProbeHold: the system menu is over the app that probes */
+static uint32_t s_watch_f;     /* RADIO_ProbeWatch: what it is tuned to, 0 = not */
 
 /* ---- the tone heard (RADIO_ToneSeen): with no receive tone set, the chip's sub-audio scan (REG_51 = 0x0300, as the
  * tone scan, without its receiver restart) runs from the squelch opening until the same tone is read twice 100 ms
@@ -594,6 +596,10 @@ void RADIO_Apply(void)
 	s_sq_seen = 0;
 	if (s_cw_tx.active || s_state == RADIO_TX || s_parked)
 		return;                    /* CW owns its own transitions; parked: gVfo is kept until RADIO_Park(false) */
+	if (s_probe && s_probe_hold) {
+		s_watch_f = 0;             /* RADIO_ProbeWatch tunes again, with what changed; the rest at RADIO_ProbeEnd */
+		return;
+	}
 	if (s_rx_asleep) {
 		/* The chip's supplies back on first and 1 ms for them, as stock's wake does (V0.05 0x01E40D2E writes REG_37
 		 * alone and starts receive later): BK4819_RxOn below calibrates the VCO in the same burst of writes. */
@@ -719,7 +725,6 @@ bool RADIO_RxAsleep(void) { return s_rx_asleep; }
  * On a radio (2026-11-24) our first version (1.5 ms, one read) read about 0 everywhere. RADIO_ProbeEnd tunes back
  * to gVfo. */
 static Band_t   s_probe_band = (Band_t)0xFF;   /* the front end ProbeRssi last set */
-static uint32_t s_watch_f;                     /* RADIO_ProbeWatch: what it is tuned to, 0 = not */
 
 void RADIO_ProbeBegin(void)
 {
@@ -733,8 +738,17 @@ void RADIO_ProbeBegin(void)
 	s_state = RADIO_RX;
 	s_open_count = s_close_count = 0;
 	s_probe = true;
+	s_probe_hold = false;
 	s_watch_f = 0;
 	s_sq_seen = 0;
+}
+
+/* The system menu over an app that probes (FM RADIO, app.c APPS_MENU): while held, RADIO_Apply only clamps gVfo, as
+ * parked, so a setting changed there does not put the BK4819's receive and audio on under the app. What changed
+ * takes effect at RADIO_ProbeEnd, and RADIO_ProbeWatch tunes to it at once. */
+void RADIO_ProbeHold(bool on)
+{
+	s_probe_hold = on && s_probe;
 }
 
 static bool     s_listen;                      /* RADIO_ProbeListen: parked with the audio on */
@@ -1013,7 +1027,7 @@ void RADIO_ProbeEnd(void)
 	if (!s_probe)
 		return;
 	RADIO_ProbeListen(0);
-	s_probe = false;
+	s_probe = s_probe_hold = false;
 	s_probe_band = (Band_t)0xFF;
 	RADIO_Apply();
 }

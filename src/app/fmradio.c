@@ -7,6 +7,10 @@
  * RDS); EXIT goes back to the bars, then leaves. PTT closes it (the BK4819
  * has the speaker again) as for the other apps. The BK4819's receiver is held quiet while FM plays (RADIO_Probe*).
  *
+ * MENU with no digits typed, once the station plays (personal build, 2026-12-20): the system menu over the app
+ * (APPS_MENU, app/apps.h). The receiver stays open and tuned, the sound and RDS (idle_rds) go on; the app gets no
+ * keys and no ticks meanwhile, and draws its view whole when the menu is left. A search under way stops where it is.
+ *
  * It does not start by itself (Sean's first try, 2026-11-24, restarted the radio during the start): the screen first
  * shows how far the last start got (breadcrumbs that survive a restart, fmrx.h), then MENU starts the FM radio, 1 the
  * FM receiver alone (no sound), 2 the DAC alone with a 1 kHz tone.
@@ -126,7 +130,7 @@ static void say(const char *t, bool warn)
 
 static void hint(void)
 {
-	copy(s_f.bottom, s_seek ? "SEARCHING..." : s_view == VIEW_BARS ? "=SEEK|A/B DIAL" : "=SEEK|A/B RDS", sizeof s_f.bottom);
+	copy(s_f.bottom, s_seek ? "SEARCHING..." : s_view == VIEW_BARS ? "=SEEK|MENU|A/B DIAL" : "=SEEK|MENU|A/B RDS", sizeof s_f.bottom);
 	s_f.bottom_warn = false;
 }
 
@@ -740,6 +744,13 @@ static AppsResult_t key(KEY_Code_t k)
 			typed_text();
 	} else if (s_typed && k == KEY_ACT_MENU)
 		typed_tune();
+	else if (k == KEY_ACT_MENU && s_ok && (s_mode & FMRX_RX)) {   /* playing: the system menu, the station going on */
+		if (s_seek) {
+			s_seek = false;              /* no ticks under the menu to step it */
+			hint();
+		}
+		return APPS_MENU;
+	}
 	else if (s_typed && k == KEY_ACT_EXIT) {
 		s_typed = 0;
 		hint();
@@ -853,5 +864,5 @@ static AppsResult_t tick(bool full)
 	return APPS_STAY;
 }
 
-const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     NEXT VIEW\nEXIT    BACK, LEAVE", 0 };
+const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     NEXT VIEW\nMENU    SYSTEM MENU\nEXIT    BACK, LEAVE", 0 };
 #endif

@@ -1258,6 +1258,38 @@ int main(int argc, char **argv)
 		CHECK(!RADIO_Probing(), "watch: ended");
 	}
 
+	/* The system menu over FM RADIO (RADIO_ProbeHold): a setting changed there must not put the BK4819's audio on
+	 * under the app; it is applied when the app ends its probe */
+	{
+		gVfo.freq = 14610000u;
+		gVfo.squelch = 3;
+		noise = true;
+		rssi = 20;
+		RADIO_ProbeBegin();
+		RADIO_ProbeHold(true);
+		gVfo.squelch = 0;
+		gVfo.freq = 14620000u;
+		RADIO_Apply();
+		CHECK(RADIO_Probing() && RADIO_State() == RADIO_RX && !amp && af == BK4819_AF_MUTE,
+		      "hold: squelch 0 applied under the menu opens nothing");
+		gVfo.freq = 4000000000u;
+		RADIO_Apply();
+		CHECK(gVfo.freq <= 130000000u, "hold: RADIO_Apply still clamps gVfo (%u)", (unsigned)gVfo.freq);
+		gVfo.freq = 14620000u;
+		RADIO_ProbeEnd();
+		CHECK(!RADIO_Probing() && RADIO_State() == RADIO_RX_OPEN && amp && af == BK4819_AF_FM,
+		      "hold: applied when the probe ends");
+		gVfo.squelch = 3;
+		RADIO_Apply();
+		RADIO_ProbeBegin();
+		gVfo.squelch = 0;
+		RADIO_Apply();
+		CHECK(RADIO_State() == RADIO_RX_OPEN, "hold: a new probe is not held (the spectrum's RADIO_Apply acts)");
+		RADIO_ProbeEnd();
+		gVfo.squelch = 3;
+		RADIO_Apply();
+	}
+
 	/* USB and AM FIX: the chip set up, and everything as it was afterwards */
 	{
 		regs[0x73] = 0x6681;                 /* what an NRFB has from the start-up, on either chip (bk4819.c) */
