@@ -1438,7 +1438,7 @@ static const char *const L_ROGER[] = { "OFF", "STOCK", "CHIRP 1", "CHIRP 2" };
 /* WATCH MODE: the stock setting says whether both sides are watched; without it one side is shown, s_one SINGLE VFO,
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
-static const char *const L_WATCH[] = { "SINGLE VFO", "SCOPE VIEW", "DUAL WATCH" };
+static const char *const L_WATCH[] = { "SCOPE VIEW", "SINGLE VFO", "DUAL WATCH" };   /* personal build: SCOPE VIEW first (2026-12-19) */
 static const char *const L_APP_CALLS[] = { "ALL", "NOT FM", "OFF" };   /* APP CALLS (s_app_calls) */
 static const char *const L_SCOPE[] = { "WAVE", "BARS" };   /* SCOPE SHOWS (s_scope_kind): what a signal shows */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
@@ -2265,7 +2265,7 @@ static int first_free_channel(void)
 }
 #endif
 
-static unsigned watch_mode(void) { return gStock.raw[SET_DUAL_WATCH] ? 2u : s_one ? 0u : 1u; }
+static unsigned watch_mode(void) { return gStock.raw[SET_DUAL_WATCH] ? 2u : s_one ? 1u : 0u; }
 
 /* MENU, SCAN, ZONE after it has chosen z (0 is all channels): the selected side, and its channel when that
  * channel is not in the zone. */
@@ -2387,7 +2387,7 @@ static void menu_change(int i, int dir)
 	case M_DW: {
 		unsigned m = (watch_mode() + 3u + (unsigned)(dir ? dir : 1)) % 3u;
 		gStock.raw[SET_DUAL_WATCH] = m == 2u;
-		s_one = m == 0u;
+		s_one = m == 1u;
 		if (m != 2u && s_active)             /* one side shown: it becomes A, as PTT-A sends on it */
 			sides_exchange();
 		mode_save();
@@ -2515,7 +2515,7 @@ static const char *row_value(int id, char *b)
 	if (id == s_menu_sel && edit)
 		return 0;                        /* being changed: under the rule only */
 	if (id == M_DW) {                    /* "DUAL WATCH" does not fit beside WATCH MODE */
-		static const char *const SHORT[] = { "SINGLE", "SCOPE", "DUAL" };
+		static const char *const SHORT[] = { "SCOPE", "SINGLE", "DUAL" };
 		return SHORT[watch_mode()];
 	}
 	s_menu_edit = 0;                     /* its value as it is, not one being chosen */
