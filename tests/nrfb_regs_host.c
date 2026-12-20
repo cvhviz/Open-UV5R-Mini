@@ -311,8 +311,9 @@ static void check_rxtx(void)
 	CHECK(regs[0x52] == (b ? 0x014A : 0x028F), "transmit start after a DCS code, CTCSS: REG_52 = %04X", regs[0x52]);
 }
 
-/* The two versions of the RF chip (REG_00 reads 0x4819 or 0x4829): REG_73 ends at 0x4682 on the 0x4829 whatever the kind
- * of radio, and on any other chip it is what the kind wrote before (never written on NRF, 0x6681 from NRFB's list) */
+/* The two versions of the RF chip (REG_00 reads 0x4819 or 0x4829): after the start-up REG_73 is what the kind wrote
+ * (never written on NRF, 0x6681 from NRFB's list, stock's) on either chip. On the 0x4829 it is 0x4682 while the FSK modem
+ * is on (REG_58 bit 0), whoever switched it on, and the start-up's value again after; bit 4 is radio.c's and is kept. */
 static void check_chip(void)
 {
 	static const struct { uint16_t id; bool afc; } CHIP[] = { { 0x4819, false }, { 0x4829, true }, { 0x0000, false } };
@@ -323,7 +324,7 @@ static void check_chip(void)
 #endif
 
 	for (unsigned i = 0; i < sizeof CHIP / sizeof CHIP[0]; i++) {
-		const uint16_t want = CHIP[i].afc ? 0x4682 : other;
+		const uint16_t want = other, fsk = CHIP[i].afc ? 0x4682 : other;
 
 		chip_id = CHIP[i].id;
 		memset(regs, 0, sizeof regs);
@@ -340,6 +341,21 @@ static void check_chip(void)
 		BK4819_RxBand(14500000u);
 		BK4819_Filters();
 		CHECK(regs[0x73] == want, "chip %04X: REG_73 after set-up = %04X", CHIP[i].id, regs[0x73]);
+		/* the APRS receiver: armed again and again (fskrx.c), switched off once */
+		BK4819_FskRxOn(0, 0xFEFE, 0xFEFE, 32, 4);
+		CHECK(regs[0x73] == fsk, "chip %04X: REG_73 with FSK on = %04X, wanted %04X", CHIP[i].id, regs[0x73], fsk);
+		BK4819_FskRxOn(1, 0xFEFE, 0xFEFE, 32, 4);
+		BK4819_WriteRegister(BK4819_REG_73, (uint16_t)(regs[0x73] | 0x10u));   /* radio.c: USB */
+		BK4819_FskRxOn(1, 0x0101, 0x0101, 32, 4);
+		CHECK(regs[0x73] == (fsk | 0x10u), "chip %04X: FSK armed again, bit 4 kept = %04X", CHIP[i].id, regs[0x73]);
+		BK4819_FskRxOff();
+		CHECK(regs[0x73] == (want | 0x10u), "chip %04X: REG_73 after FSK = %04X, bit 4 kept", CHIP[i].id, regs[0x73]);
+		BK4819_WriteRegister(BK4819_REG_73, (uint16_t)(regs[0x73] & ~0x10u));
+		/* TEXT and the apps write the modem's registers themselves */
+		BK4819_WriteRegister(BK4819_REG_58, 0x2283);
+		CHECK(regs[0x73] == fsk, "chip %04X: REG_58 written with the modem on: REG_73 = %04X", CHIP[i].id, regs[0x73]);
+		BK4819_WriteRegister(BK4819_REG_58, 0);
+		CHECK(regs[0x73] == want, "chip %04X: REG_58 = 0: REG_73 = %04X", CHIP[i].id, regs[0x73]);
 	}
 	chip_id = 0x4819;
 }

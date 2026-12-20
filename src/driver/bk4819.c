@@ -52,6 +52,11 @@ uint16_t BK4819_ReadRegister(uint8_t reg)
 	return value;
 }
 
+/* REG_73 as the start-up left it on a 0x4829 chip, with bit 4 set to say there is one (bit 4 is never taken from here);
+ * 0 on any other chip. See the end of BK4819_Init. */
+static uint16_t s_r73;
+#define FSK_R73 0x4682u
+
 void BK4819_WriteRegister(uint8_t reg, uint16_t value)
 {
 	GPIO_ClearBit(PIN_BK4819_SCN);
@@ -64,6 +69,15 @@ void BK4819_WriteRegister(uint8_t reg, uint16_t value)
 	BUS_DELAY();
 	GPIO_ClearBit(PIN_BK4819_SCK);
 	GPIO_ClearBit(PIN_BK4819_SDATA);
+	/* The FSK modem switched on or off (REG_58 bit 0) on a 0x4829 chip: REG_73 follows it, whoever wrote REG_58 (the APRS
+	 * receiver, TEXT, an app). Bit 4 stays as radio.c has it. */
+	if (reg == BK4819_REG_58 && s_r73) {
+		uint16_t now = BK4819_ReadRegister(BK4819_REG_73);
+		uint16_t want = (uint16_t)((((value & 1u) ? FSK_R73 : s_r73) & ~0x10u) | (now & 0x10u));
+
+		if (now != want)
+			BK4819_WriteRegister(BK4819_REG_73, want);
+	}
 }
 
 /* Init sequence in the order the stock firmware writes it (sub_01E46F3E, 0x01E46FFA..0x01E471C8). */
@@ -74,6 +88,7 @@ static const uint16_t AGC_TABLE[16] = {
 
 void BK4819_Init(void)
 {
+	s_r73 = 0;
 	GPIO_ConfigOutput(PIN_BK4819_SCN, true);
 	GPIO_ConfigOutput(PIN_BK4819_SCK, false);
 	GPIO_ConfigOutput(PIN_BK4819_SDATA, false);
@@ -125,11 +140,12 @@ void BK4819_Init(void)
 		BK4819_WriteRegister(gVariantInitExtra[i][0], gVariantInitExtra[i][1]);
 	/* The board's RF chip comes in two versions, told apart by REG_00 (read after the soft reset above): 0x4819 and
 	 * 0x4829 (FD6818B). On the 0x4829, FSK from the other version never synced with REG_73 at 0x6681 (NRFB's init, stock
-	 * V0.04's) and did with 0x4682 (one radio pair, 2026-11-19). Chosen by the chip ID, not by the kind of radio, and
-	 * after the kind's init list so that its write cannot win. Nothing writes REG_73 to a fixed value after this: the
-	 * AM/USB path changes bit 4 only (radio.c). */
+	 * V0.04's and V0.05's) and did with 0x4682 (one radio pair, 2026-11-19). Until 2026-12-20 that value was written here
+	 * and so held for all receive, voice too, which is not how stock has the chip. Now REG_73 stays as the kind's init
+	 * list left it (the reset value on NRF), and BK4819_WriteRegister puts 0x4682 there only while the FSK modem is on.
+	 * Chosen by the chip ID, not by the kind of radio. */
 	if (BK4819_ReadRegister(BK4819_REG_00) == BK4819_CHIP_4829)
-		BK4819_WriteRegister(BK4819_REG_73, 0x4682);
+		s_r73 = (uint16_t)(BK4819_ReadRegister(BK4819_REG_73) | 0x10u);
 }
 
 /* REG_4F, the squelch's noise thresholds, by band at every receive set-up, as stock V0.04 does with REG_78 (NRFB
@@ -479,10 +495,12 @@ void BK4819_TxToneMode(bool on)
 	BK4819_WriteRegister(BK4819_REG_30, on ? 0xC3FA : BK4819_REG30_TX_ON);
 }
 
+/* The same with the tone heard through the BK4819's own audio output (APRS, RADIO_TxPitch, and when the MCU's DAC is
+ * taken). Only called while transmitting, so REG_30 is written straight over as above: stock goes through 0 first
+ * (its mode routine), which breaks the carrier in the middle of a transmission. */
 void BK4819_TxMonitor(bool on)
 {
-	BK4819_WriteRegister(BK4819_REG_30, 0x0000);
-	BK4819_WriteRegister(BK4819_REG_30, on ? 0xC3FA : 0xC1FE);
+	BK4819_WriteRegister(BK4819_REG_30, on ? 0xC3FA : BK4819_REG30_TX_ON);
 	if (on) {
 		BK4819_SetAF(BK4819_AF_FM);
 		BK4819_WriteRegister(BK4819_REG_48, 0xB8A2);

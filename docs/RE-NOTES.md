@@ -321,6 +321,11 @@ first two say RX NO LOCK). One tuning was the limit until 2026-12-20, which swit
 radio that starts on the deaf frequency. Whether the bit reads at all in receive is still not known. Not yet tried on
 a radio.
 
+Waking from battery save, stock V0.05 (`0x01E40D2E`) writes `REG_37 = 0x9D1F` alone and starts receive in a later
+step. Ours wrote `REG_37` and the `REG_30` calibration in one burst, microseconds apart. Since 2026-12-20 `RADIO_Apply`
+and `RADIO_StartTx` write `REG_37` first when the chip was asleep and wait 1 ms (`SYSTEM_WaitUs`) before the rest.
+Whether the short gap ever cost a calibration is not measured.
+
 A trace on that radio recorded a final PA falling step serviced at 4.517 ms. It was due at 4 ms and exceeded the
 old 0.501 ms overrun limit. The ramp uses the elapsed timer count to select the current bias step, allowing
 about 0.75 ms of lateness. A stopped timer or a longer overrun closes the PA.
@@ -747,12 +752,19 @@ NRFB) `0x4829`. The chip does not follow the kind of radio, so `BK4819_Init` dec
 `REG_73` is the AFC register. On the `0x4829`, FSK packets from the other version never synced with `REG_73 = 0x6681`
 (what stock V0.04's init writes and our NRFB list copies) and synced in both directions with `0x4682` while receiving
 (bench, 2026-11-19, one radio pair). Not confirmed beyond that pair: no other `0x4829` radio, and no `0x4819` radio
-with `0x4682`, has been tried. `BK4819_Init` writes `0x4682` at its end on a `0x4829`, after the kind's init list, and
-on any other ID leaves `REG_73` as before. Every later write of `REG_73` is a read-modify-write of bit 4 (the AM/USB
-path, `RADIO_Apply`), so the value holds; no path may write it to a fixed value. The soft reset (`REG_00` = `0x8000`,
-then `0x0000`) is in `BK4819_Init` only, which `app.c` and the key test call. The sleep and wake, CW, tone scan and the
-spectrum probe write `REG_30` and `REG_37`, not `REG_73`. An app that writes `REG_73` through `BK4819_WriteRegister`
-is the app's own choice. `tests/nrfb_regs_host.py` covers both IDs on both kinds, and `tests/radio_host.py` the bit-4 path.
+with `0x4682`, has been tried. Until 2026-12-20 `BK4819_Init` wrote `0x4682` at its end on a `0x4829`, so every voice
+receive ran with it too. Stock writes `0x6681` once in its init (V0.05 `0x01E47168`) and never again. The two differ in
+bits 13 and 0-1; by the UV-K5 notes bits 13:11 are the AFC range, 000 the widest, so ours pulled further than stock's.
+What that does to voice on the FD6818 is not measured. Now (personal build) the start-up leaves `REG_73` as the kind's
+init list has it (the reset value on NRF) and remembers it on a `0x4829`. `BK4819_WriteRegister` then follows `REG_58`
+bit 0, the FSK modem's switch: a write with it set puts `0x4682` in `REG_73`, a write with it clear puts the start-up
+value back, bit 4 kept as it is both ways. It is done there and not in `BK4819_FskRxOn` because TEXT (`textcore.c`)
+and the apps (AES TEXT, BITCHAT and others) write the modem's registers themselves. Every other write of `REG_73` is a
+read-modify-write of bit 4 (USB, `RADIO_Apply`). The soft reset (`REG_00` = `0x8000`, then `0x0000`) is in
+`BK4819_Init` only, which `app.c` and the key test call. The sleep and wake, CW, tone scan and the spectrum probe write
+`REG_30` and `REG_37`, not `REG_73`. An app that writes `REG_73` through `BK4819_WriteRegister` is the app's own choice
+until it next writes `REG_58`. `tests/nrfb_regs_host.py` covers both IDs on both kinds, and `tests/radio_host.py` the
+bit-4 path. Not tried on a radio.
 
 ### NRFB radios set up as stock (V0.04 and V0.05)
 
@@ -1050,7 +1062,18 @@ beeps' path), not through the BK4819's AF output at the fixed `REG_48 = 0xB8A2`;
 fallback when the DAC is taken (FM radio) and for APRS. (2) The tone mode is `REG_30 = 0xC3FA` written straight over
 `0xC1FE` and back, as the UV-K5 open firmware's EnableTXLink does, not through `REG_30 = 0`, which stops the VCO and PA
 for a moment. (3) The roger plays on the 10 ms tick, 100 ms a note, instead of blocking 2 x 40 ms; the squelch tail
-starts after it. Emulator: `tests/tone_emu.mjs`; not yet heard on a radio.
+starts after it. Emulator: `tests/tone_emu.mjs`; not yet heard on a radio. Since 2026-12-20 the BK4819 monitor path
+(`BK4819_TxMonitor`: APRS, `RADIO_TxPitch`, the fallback) writes `REG_30` straight over as well; it went through 0 as
+stock's mode routine does (V0.05 `sub_01E3FC62`), which broke the carrier at the start and end of an APRS frame.
+
+Stock V0.05 after a sent tone (`sub_01E40B40`) goes back to mode 2 (`0xC1FE`, the microphone in) when `REG_30` bit 1
+is set, and its tail routine (`sub_01E4D98A`) writes `REG_51`, `REG_07` and `REG_52` only. So the microphone is live
+through stock's 400 ms tail, as it is in ours.
+
+BUSY LOCK in stock V0.05's menu (`0x01E446DC`): when the byte at `0x198C0+5890` is 1 (it reads as channel mode: the
+20-byte record at `+5920` is written back after it) the choice goes into bit 3 of the channel record's byte 15; if not,
+into setting `0x0F` (`+1039`). So stock has a busy lock for each channel and a separate one for VFO mode. Ours reads
+setting `0x0F` in VFO mode only and does not decode the channel's bit yet.
 
 `sub_01E510A2(code)` is called only from the key handler during transmit (`0x01E5457E`): digits give their own code,
 four other keys give 12-15. `sub_01E400D6(n)` is the amp vote: odd n = a source on, even = off (9/10 = tones).

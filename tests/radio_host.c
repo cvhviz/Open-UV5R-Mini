@@ -105,7 +105,11 @@ bool BK4819_CssIn(uint16_t r, BK4819_Tone_t k)
 void BK4819_RxOn(void) { reg30 = 0xBFF1; cal_n++; }
 void BK4819_Sleep(void) { reg30 = 0; }
 void SYSTEM_DelayUs(uint32_t us) { (void)us; }
-void SYSTEM_WaitUs(uint32_t us) { (void)us; }
+/* the wake's wait (RADIO_Apply, RADIO_StartTx): how long, what REG_37 was then, and receive calibrations before it */
+static uint32_t wait_us;
+static uint16_t wait_r37;
+static int wait_cal;
+void SYSTEM_WaitUs(uint32_t us) { wait_us = us; wait_r37 = regs[0x37]; wait_cal = cal_n; }
 uint16_t BK4819_ReadRegister(uint8_t r)
 {
 	if (r == BK4819_REG_33) return reg33;
@@ -352,7 +356,18 @@ int main(int argc, char **argv)
 	ticks(10);
 	CHECK(RADIO_RxAsleep() && reg30 == 0 && RADIO_State() == RADIO_RX && !amp && !RADIO_Carrier(),
 	      "asleep: receiver off, hears nothing");
-	at(14552000u);
+	regs[0x37] = 0x1D00;                 /* what the real BK4819_Sleep leaves */
+	wait_us = 0;
+	{
+		const int cal = cal_n;
+
+		at(14552000u);
+		CHECK(wait_us == 1000u && wait_r37 == gVariant.reg37 && wait_cal == cal && cal_n == cal + 1,
+		      "waking: REG_37 first (%04X), 1 ms (%u us), then the calibration", wait_r37, (unsigned)wait_us);
+		wait_us = 0;
+		at(14552000u);
+		CHECK(wait_us == 0, "tuned while awake: no wait");
+	}
 	ticks(3);
 	CHECK(RADIO_State() == RADIO_RX && !RADIO_Carrier(), "just awake: the squelch isn't believed yet");
 	ticks(6);
@@ -993,6 +1008,16 @@ int main(int argc, char **argv)
 		      "RADIO_TxRefusalAt: the same checks for a frequency the VFO is not on");
 		CHECK(RADIO_StartTx() == RADIO_ENABLE_TX, "TX on the channel's TX frequency");
 		RADIO_EndTx();
+		/* PTT in a battery-save off phase: the chip's supplies on and 1 ms before the transmit set-up */
+		RADIO_RxSleep();
+		regs[0x37] = 0x1D00;
+		wait_us = 0;
+		CHECK(RADIO_StartTx() == RADIO_ENABLE_TX, "TX from asleep");
+		CHECK(!RADIO_ENABLE_TX || (wait_us == 1000u && wait_r37 == gVariant.reg37 && !RADIO_RxAsleep()),
+		      "TX from asleep: REG_37 first (%04X), then 1 ms (%u us)", wait_r37, (unsigned)wait_us);
+		RADIO_EndTx();
+		wait_us = 0;
+		RADIO_Apply();
 		gVfo.freq = 14552000u;
 		gVfo.tx_freq = 15600000u;  /* TX outside */
 		RADIO_Apply();
@@ -1205,7 +1230,7 @@ int main(int argc, char **argv)
 
 	/* USB and AM FIX: the chip set up, and everything as it was afterwards */
 	{
-		regs[0x73] = 0x4682;                 /* what a 0x4829 chip has from the start-up (bk4819.c) */
+		regs[0x73] = 0x6681;                 /* what an NRFB has from the start-up, on either chip (bk4819.c) */
 		const uint16_t r3d = regs[0x3D], r73 = regs[0x73];
 		gVfo.squelch = 0;
 		gVfo.tx_freq = 0;
@@ -1218,7 +1243,7 @@ int main(int argc, char **argv)
 		gVfo.mod = MOD_USB;
 		RADIO_Apply();
 		CHECK(af == BK4819_AF_BB2 && regs[0x3D] == 0 && (regs[0x73] & 0x10u) && regs[0x43] == 0x3658, "USB set up");
-		CHECK(regs[0x73] == 0x4692, "USB: only REG_73 bit 4 changes (%04X)", regs[0x73]);
+		CHECK(regs[0x73] == 0x6691, "USB: only REG_73 bit 4 changes (%04X)", regs[0x73]);
 		CHECK(RADIO_Step() == 50u, "USB step 500 Hz");
 		{
 			/* 8.33 kHz airband: step 0 on 118-137 MHz, three channels in each 25 kHz, shown by their names */
@@ -1249,12 +1274,36 @@ int main(int argc, char **argv)
 		RADIO_Apply();
 		RADIO_ProbeBegin();
 		CHECK(regs[0x3D] == r3d && regs[0x73] == r73, "the spectrum gets the chip as usual");
+		{
+			/* a station heard from the spectrum: AM in the airband as the main receiver has it, stock NRFB's registers
+			 * on NRFB with REG_47 at FM, and off again for the sweep's readings */
+			const uint16_t r31 = regs[0x31], r42 = regs[0x42], r2a = regs[0x2A], r2b = regs[0x2B];
+			const Modulation_t mod = gVfo.mod;
+
+			gVfo.mod = MOD_AUTO;
+			RADIO_ProbeListen(12000000u);
+			if (gVariantRf.air_stock)
+				CHECK(af == BK4819_AF_FM && (regs[0x31] & 1u) && regs[0x42] == 0x6F5C && regs[0x2A] == 0x7434 &&
+				      regs[0x2B] == 0x0500, "listen, airband: AM stock NRFB's way");
+			else
+				CHECK(af == BK4819_AF_AM && regs[0x31] == r31 && regs[0x2B] == r2b, "listen, airband: AM");
+			RADIO_ProbeListen(14552000u);
+			CHECK(af == BK4819_AF_FM && regs[0x31] == r31 && regs[0x42] == r42 && regs[0x2A] == r2a && regs[0x2B] == r2b,
+			      "listen, 2 m straight after: FM, the four registers as before");
+			RADIO_ProbeListen(12000000u);
+			(void)RADIO_ProbeRssi(14552000u, 0);
+			CHECK(af == BK4819_AF_MUTE && regs[0x31] == r31 && regs[0x42] == r42 && regs[0x2A] == r2a && regs[0x2B] == r2b,
+			      "the sweep after an airband listen: the four registers as before");
+			RADIO_ProbeListen(12000000u);
+			gVfo.mod = mod;
+		}
 		RADIO_ProbeEnd();
+		CHECK(regs[0x31] == (regs[0x31] & ~1u) && !RADIO_ProbeListening(), "the spectrum left from an airband listen: REG_31 bit 0 off");
 		CHECK(regs[0x3D] == 0 && regs[0x43] == 0x3658, "and USB is back after it");
 		gVfo.mod = MOD_FM;
 		RADIO_Apply();
 		CHECK(af == BK4819_AF_FM && regs[0x3D] == r3d && regs[0x73] == r73 && !(regs[0x7E] & 0x8000u), "FM again as before");
-		CHECK(regs[0x73] == 0x4682, "FM again: REG_73 back to 0x4682 (%04X)", regs[0x73]);
+		CHECK(regs[0x73] == 0x6681, "FM again: REG_73 back to 0x6681 (%04X)", regs[0x73]);
 
 		front = true;
 		gRadioAmFix = true;

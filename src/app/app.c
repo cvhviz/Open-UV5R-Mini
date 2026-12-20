@@ -7576,7 +7576,10 @@ void APP_Tick(void)
 			s_trx_ms += APP_TICK_MS;
 		last = st;
 	}
-	TOT_AppTick(&s_tx_ms, &s_tot_left_s, RADIO_State() == RADIO_TX, gStock.raw[SET_TOT], APP_TICK_MS);
+	/* s_vox: 1 while the transmission is one VOX started, 2 while VOX waits for quiet before it may start again */
+	static uint8_t s_vox;
+	if (TOT_AppTick(&s_tx_ms, &s_tot_left_s, RADIO_State() == RADIO_TX, gStock.raw[SET_TOT], APP_TICK_MS) && s_vox == 1u)
+		s_vox = 2;                       /* timed out: the sound that held it on must end before VOX keys again */
 	/* What is keyed because an app asked for it: not while PTT is held (voice, even under a ptt_stays app) and not
 	 * through the tail or the PTT-ID code after it. That is what the ceiling counts, so the radio's own
 	 * transmissions keep the TX TIMEOUT rule and nothing else (app/apptx.c). */
@@ -7585,6 +7588,8 @@ void APP_Tick(void)
 		gTotTx.tot_hit = gTotTx.tx_refused = true;
 		gTotTx.tx_why = "TX TIME OUT";
 		RADIO_Beep(400, 300);
+		if (s_vox == 1u)
+			s_vox = 2;
 	}
 	APPTX_Guard();                       /* the PA off behind a transmission that ended without RADIO_EndTx */
 	RF_Tick();                           /* the app RF deadline, and the core taking the radio (app/rf.c) */
@@ -7595,18 +7600,45 @@ void APP_Tick(void)
 	dtmf_tick();
 	cw_tick();
 #if RADIO_ENABLE_TX
-	/* VOX (stock setting 0x3A), not while PTT is held, scanning or in a menu, nor before PTT is armed at start-up */
-	if (gStock.raw[0x3A] == 1u && s_ptt_armed && !ptt && !SCAN_Active() && !s_tscan && s_screen == SCREEN_MAIN) {
+	/* VOX (stock setting 0x3A), not while PTT is held, scanning or in a menu, nor before PTT is armed at start-up.
+	 * It ends only a transmission it started itself (s_vox 1): PTT's tail, roger and end code, and an app's
+	 * transmission, were ended here in the tick after PTT was let go, because the mic was quiet. A PTT pressed during
+	 * a VOX transmission takes it over. */
+	bool vox_tx = RADIO_State() == RADIO_TX;
+	if (s_vox == 1u && (!vox_tx || ptt))
+		s_vox = 0;
+	if (gStock.raw[0x3A] == 1u && s_ptt_armed && !ptt && !SCAN_Active() && !s_tscan && s_screen == SCREEN_MAIN &&
+	    (!vox_tx || s_vox == 1u)) {
 		uint16_t a = ADC_Read(ADC_CH_PA1, 1);
-		VoxAction_t v = VOX_Tick(a == 0xFFFFu ? 0 : (uint8_t)(a >> 2), gStock.raw[0x02], gStock.raw[0x20],
-		                         RADIO_State() == RADIO_TX, APP_TICK_MS);
-		if (v == VOX_START && !UPD_Busy() && !tx_busy_locked() && !tx_batt_locked()) {
-			dw_end();
-			RADIO_StartTx();
-			if (DEBUG_ON)
-				note("TX BY VOX", COLOR_WARN);
-		} else if (v == VOX_STOP)
-			RADIO_EndTx();
+		uint8_t mic = a == 0xFFFFu ? 0 : (uint8_t)(a >> 2);
+
+		bool sound = RADIO_Beeping() || RADIO_MonitorOn() ||
+		             (RADIO_State() == RADIO_RX_OPEN && (gVfo.squelch || RADIO_Carrier()));
+#if APP_FM_ENABLE
+		sound = sound || FMRX_Beeping();     /* a beep on the MCU's DAC */
+#endif
+		if (!vox_tx && sound) {
+			/* the speaker is a few centimeters from the mic: a station heard or a beep is not a voice. Squelch 0
+			 * with no signal is left as it was, or VOX could never start there. */
+			VOX_Reset();
+			s_vox = 2;
+		} else if (s_vox == 2u) {
+			/* after the speaker's sound or a time-out: VOX_Tick's own hold (the VOX DELAY, from the last loud
+			 * reading) has to run out first. At once if the mic never passed the threshold. */
+			if (VOX_Tick(mic, gStock.raw[0x02], gStock.raw[0x20], true, APP_TICK_MS) == VOX_STOP)
+				s_vox = 0;
+		} else {
+			VoxAction_t v = VOX_Tick(mic, gStock.raw[0x02], gStock.raw[0x20], vox_tx, APP_TICK_MS);
+
+			if (v == VOX_START && !UPD_Busy() && !tx_busy_locked() && !tx_batt_locked()) {
+				dw_end();
+				if (RADIO_StartTx())
+					s_vox = 1;
+				if (DEBUG_ON)
+					note("TX BY VOX", COLOR_WARN);
+			} else if (v == VOX_STOP)
+				RADIO_EndTx();
+		}
 	}
 #endif
 	BT_Quiet(RADIO_State() == RADIO_TX);   /* the Bluetooth chip's advertising is heard in the transmitted audio */

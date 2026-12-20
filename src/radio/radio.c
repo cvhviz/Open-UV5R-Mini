@@ -583,9 +583,14 @@ void RADIO_Apply(void)
 	s_sq_seen = 0;
 	if (s_cw_tx.active || s_state == RADIO_TX || s_parked)
 		return;                    /* CW owns its own transitions; parked: gVfo is kept until RADIO_Park(false) */
-	if (s_rx_asleep)
+	if (s_rx_asleep) {
+		/* The chip's supplies back on first and 1 ms for them, as stock's wake does (V0.05 0x01E40D2E writes REG_37
+		 * alone and starts receive later): BK4819_RxOn below calibrates the VCO in the same burst of writes. */
+		BK4819_WriteRegister(BK4819_REG_37, gVariant.reg37);
+		SYSTEM_WaitUs(1000);
 		s_settle = 4;
-	s_rx_asleep = false;               /* BK4819_RxOn below wakes the chip (REG_37) */
+	}
+	s_rx_asleep = false;
 	s_cw_wait_ms = 100;
 	s_cw_sig_ms = 0;
 	if (s_beep_ms) {                   /* retuning puts receive back on, which would leave the beep half set up */
@@ -762,10 +767,14 @@ void RADIO_ProbeListen(uint32_t f)
 			BK4819_SetAF(BK4819_AF_MUTE);
 			IO_Amp(AUDIO_RX, false);
 			IO_LedRx(false);
+			demod(D_FM);                 /* the sweep reads its levels with the airband registers off */
 		}
 		return;
 	}
 	am = gVfo.mod == MOD_AM || (gVfo.mod == MOD_AUTO && band_of(f) == BAND_AIR);
+	/* AM as the main receiver has it: on NRFB stock's airband set-up with REG_47 left at FM (air(), am_af()), not the
+	 * UV-K5 AM type. Not D_FIX: am_fix does not run while probing. */
+	demod(am ? D_AM : D_FM);
 	s_probe_band = band_of(f);
 	front_end(s_probe_band, false);
 	BK4819_SetFrequency(f);
@@ -775,7 +784,7 @@ void RADIO_ProbeListen(uint32_t f)
 	BK4819_RxOn();
 	s_rx_asleep = false;
 	s_listen = true;
-	BK4819_SetAF(am ? BK4819_AF_AM : BK4819_AF_FM);
+	BK4819_SetAF(am ? am_af() : BK4819_AF_FM);
 	IO_Amp(AUDIO_RX, true);
 	IO_LedRx(true);
 }
@@ -1276,8 +1285,11 @@ bool RADIO_StartTx(void)
 	audio(false);
 	demod(D_FM);
 	BK4819_DtmfRxOff();
-	if (s_rx_asleep)                     /* the receive switches as they always were when transmitting */
+	if (s_rx_asleep) {                   /* the receive switches as they always were when transmitting */
 		front_end(band_of(gVfo.freq), false);
+		BK4819_WriteRegister(BK4819_REG_37, gVariant.reg37);   /* the supplies on and 1 ms before the calibration, as RADIO_Apply */
+		SYSTEM_WaitUs(1000);
+	}
 	s_rx_asleep = false;
 	s_probe = s_listen = false;    /* the TX set-up writes REG_37 again (BK4819_TxOn) */
 	s_probe_band = (Band_t)0xFF;
