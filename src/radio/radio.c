@@ -1032,6 +1032,35 @@ void RADIO_ProbeEnd(void)
 	RADIO_Apply();
 }
 
+/* SCOPE VIEW's sweep back on gVfo after a burst (personal build, 2026-12-20). On a radio the sweep kept a modest
+ * signal from ever opening the squelch: each return was a whole RADIO_Apply, ten times a second. Nothing but the
+ * frequency was moved by RADIO_ProbeRssi, so only that is put back: the front end, the frequency and the one
+ * calibration the VCO needs after being away. The sub-tone decoder, the filter, the levels and the squelch's
+ * thresholds are not written again, and a lock watch that gave up on this frequency stays given up (the return is
+ * not a new tuning; restarted each time it would say RX UNLOCKED again after every burst). Anything else in the way
+ * (AM, USB, squelch 0, a listen, a beep, the tone scan or look) takes RADIO_ProbeEnd's whole set-up as before. */
+void RADIO_ProbeBack(void)
+{
+	bool failed = s_lk_failed;
+
+	if (!s_probe)
+		return;
+	if (s_listen || s_probe_hold || s_rx_asleep || s_parked || s_cw_tx.active || s_beep_ms || s_ts || s_look == 1
+	    || s_overlay || !gVfo.squelch || demod_of() != D_FM || s_demod != D_FM) {
+		RADIO_ProbeEnd();
+		return;
+	}
+	s_probe = false;
+	s_probe_band = (Band_t)0xFF;
+	s_cw_wait_ms = 100;
+	s_cw_sig_ms = 0;
+	front_end(band_of(gVfo.freq), false);
+	BK4819_SetFrequency(rx_freq());
+	BK4819_RxOn();
+	rx_lock_new();
+	s_lk_failed = failed;
+}
+
 void RADIO_Init(void)
 {
 	s_overlay = s_overlay_monitor = false;

@@ -924,7 +924,8 @@ An app's connectable advert can use a static random address (`addr` = 1) or the 
 ## WATCH MODE SCOPE VIEW (in place of SINGLE WATCH)
 
 Personal build (local branch personal/scope-view). Screen previews (`tests/ui_preview.py`, scope_*) and the emulator
-(`tests/scope_emu.mjs`) only; not yet on a radio.
+(`tests/scope_emu.mjs`). On a radio (NRFB, 2026-12-20) a modest repeater did not open the squelch in SCOPE VIEW until
+MONITOR was held; the sweep's timing was changed for that and has not been on a radio since.
 
 - [ ] F then 8 (or a BUTTON MAP key set to WATCH MODE) steps SCOPE VIEW, SINGLE VFO, DUAL WATCH; SCOPE VIEW is kept after a restart
 - [ ] SCOPE VIEW: side A as on SINGLE VFO; under the tags a line ("TX 146.07000" on a repeater, else "STEP 12.5K") and the panel; A/B exchanges the sides' channels as on SINGLE VFO
@@ -935,7 +936,7 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SCOPE SHOWS BARS: the same level as bars that jump in place, tallest in the middle, falling back in the pauses
 - [ ] WAVE while sending: the bars follow your voice (the microphone's level, REG_64)
 - [ ] SCOPE VIEW's spectrum (whatever SCOPE SHOWS says): about a second after the channel goes quiet, bars build up over about a second; a known nearby station stands up in yellow, the frequency's own column in blue; the span is at the right ("525K" at 12.5K)
-- [ ] SPECTRUM: a sweep about every half second; the height follows the strongest lately (a weak station nearby stands up, the noise stays low); a station that stands out shows as "PK 146.57000 S7" in yellow in the STEP row's place, STEP back when it goes
+- [ ] SPECTRUM: a sweep about every 1.3 s, a third of the columns across the whole width each 0.45 s (2026-12-20; before, a sweep every half second in 8-column pieces); the peak dots fall smoothly between; the height follows the strongest lately (a weak station nearby stands up, the noise stays low); a station that stands out shows as "PK 146.57000 S7" in yellow in the STEP row's place, STEP back when it goes
 - [ ] SPECTRUM and the scan map: the floor row stays put (it bobbed a pixel as the quietest column changed); it moves only when the noise moves 2 dB (spectrum) or 3 dB (map)
 - [ ] SPECTRUM: your own frequency (the middle) is a dotted blue line up to the top, its level solid
 - [ ] The tone on the VFO (FREQ COPY, then 0 while it says SEEKING; TONE SCAN's menu row and F then * are gone): the same screen with 1 FREQ done (the VFO's frequency large); with no signal WAITING FOR A SIGNAL; a station with a tone: LISTENING and SEEK..., then the tone large in yellow, 2 TONE green, 3 SAVE blue, NOW RX .. TX .. under it, and a short beep; nothing is saved until MENU
@@ -945,6 +946,10 @@ Personal build (local branch personal/scope-view). Screen previews (`tests/ui_pr
 - [ ] SPECTRUM: a gray dot over each column where it was highest lately, falling about a pixel every half second; a short call nearby stays shown for a few seconds
 - [ ] SPECTRUM keeps going after 10 s idle with BAT SAVE on (battery save waits while the spectrum is shown); the noise floor shows as a low uneven line
 - [ ] SPECTRUM: a call on the channel is still heard from its start, CTCSS and DCS channels too (the sweep stops for any carrier); key beeps are not cut short
+- [ ] SCOPE VIEW, a modest repeater with no receive tone (channel 005, 443.375 MHz, on the radio that showed it): it opens by itself on 10 transmissions of 10, with no MONITOR, also at SQUELCH 1; no slower to open than SINGLE VFO by ear (before 2026-12-20 only MONITOR opened it: the sweep left the frequency every 100 ms and set the receiver up again each time. Now 400 ms untouched between bursts, and no burst while the frequency's own level is 3 dB over what it has been, for up to 1 s; `tests/scope_emu.mjs` with the emulator's `SQDELAY`)
+- [ ] SCOPE VIEW: a strong signal (weather) still opens at once; a channel with a CTCSS or DCS receive tone opens as on SINGLE VFO; an AM airband channel and a USB one open as before (these still take the whole receive set-up after a burst)
+- [ ] SCOPE VIEW with a steady carrier on the frequency that is under the squelch's level: the spectrum stops for about a second once, then sweeps as before; in a noisy place (BLUETOOTH on, a charger near) it keeps sweeping, with no long stops
+- [ ] SCOPE VIEW: keys and PTT feel no slower (a burst is about 50 ms now, it was about 30); no RX UNLOCKED or RX RELOCKED note comes and goes while the spectrum runs
 - [ ] SCOPE VIEW: the RX row (frequency and tone) over the STEP row ("OFS -0.600" at its right on a repeater) as SINGLE VFO has them, no WAVE/BARS/SCAN/span text, the panel under them lower than before
 - [ ] SCOPE VIEW while scanning (VFO and channels): the panel shows the levels the scan read across the scan, where it is at the right edge as a blue line as wide as the others, solid to the top and bright up to its level, with a small white arrow under it (one row clear of the bars, its base in the line under the panel), what it read before trailing off to the left; on a stop WAVE and BARS show the voice; the scan is no slower than in SINGLE VFO
 - [ ] SCOPE VIEW scanning down (DOWN, or a channel scan started downward): where the scan is stays at the right edge and what it read just before is next to it, as scanning up (before, the picture ran the wrong way)

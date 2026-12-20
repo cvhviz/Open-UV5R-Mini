@@ -290,8 +290,14 @@ def main():
             if line.startswith('SWITCH '):
                 sw[0] = int(line[7:])
                 line = ''
-            if line.startswith('RX '):       # RX 1: a strong signal at the BK4819, RX 0: none, RX f: on f (10 Hz) only
-                signal[0] = int(line[3:])
+            if line.startswith('RX '):       # RX 1: a strong signal at the BK4819, RX 0: none, RX f: on f (10 Hz) only;
+                w = line[3:].split()         # RX f level: REG_67 reads level there (180 if not given; nothing is 60)
+                signal[0] = int(w[0])
+                level[0] = int(w[1]) if len(w) > 1 else 180
+                sq_at[0] = clock[0]
+                line = ''
+            if line.startswith('SQDELAY '):  # SQDELAY n: the squelch bit (REG_0C bit 1) opens only n ms after the last
+                sq_delay[0] = int(line[8:])  # receiver start (REG_30 written non-zero) and after the signal came; 0: at once
                 line = ''
             if line.startswith('CSS '):      # CSS C 1000: the signal's CTCSS in 0.1 Hz; CSS D 7FF8A3: its 23-bit DCS word; CSS 0: none
                 w = line[4:].split()
@@ -442,6 +448,9 @@ def main():
                 print('#mark %d' % u[0], flush=True)
         m.observe[sysm['sleep_tick' if 'sleep_tick' in sysm else 'BATTERY_Level']] = status
         signal = [0]
+        level = [180]
+        sq_delay = [0]
+        sq_at = [0]                              # the clock at the last receiver start or signal change
         noise = [0]
         css = []                             # what the chip's sub-audio scan reads (CSS): only with REG_51 = 0x0300
         count = [0]                          # what the frequency counter reads (COUNT): only while REG_32 = 0x4245
@@ -461,7 +470,9 @@ def main():
                 heard = bk.get(0x30, 0) and signal[0] in (1, f)
                 if not heard and c.R[0] == 0x67 and noise[0] and noise_rng.randrange(noise[0]) == 0:
                     return ret(noise_rng.randrange(150, 176))   # a spike of static: over the squelch's level, no squelch
-                return ret({0x0C: 2, 0x67: 180}[c.R[0]] if heard else {0x0C: 0, 0x67: 60}[c.R[0]])
+                if heard and c.R[0] == 0x0C and clock[0] - sq_at[0] < sq_delay[0]:
+                    return ret(0)                # SQDELAY: the level is there at once, the squelch's verdict is not
+                return ret({0x0C: 2, 0x67: level[0]}[c.R[0]] if heard else {0x0C: 0, 0x67: 60}[c.R[0]])
             if c.R[0] in (0x68, 0x69, 0x6A):   # the sub-audio scan's result: bit 15 set is nothing
                 f = bk.get(0x38, 0) | bk.get(0x39, 0) << 16
                 on = css and bk.get(0x51, 0) == 0x0300 and bk.get(0x30, 0) and signal[0] in (1, f)
@@ -487,6 +498,8 @@ def main():
         def bk_write(c):
             r, v = c.R[0], c.R[1]
             bk[r] = v
+            if r == 0x30 and v:
+                sq_at[0] = clock[0]
             if a.tones and r in (0x30, 0x70, 0x71, 0x72):   # then the tuned frequency (REG_38/39, 10 Hz, with the trim)
                 print('#tone %d %02X %04X %d' % (clock[0], r, v, bk.get(0x38, 0) | bk.get(0x39, 0) << 16), flush=True)
             if r == 0x59 and v & 0x8000:

@@ -127,6 +127,7 @@ bool         RADIO_RxAsleep(void);
 void         RADIO_ProbeBegin(void);
 uint16_t     RADIO_ProbeRssi(uint32_t freq, uint16_t settle_us);
 void         RADIO_ProbeEnd(void);
+void         RADIO_ProbeBack(void);      /* as RADIO_ProbeEnd after RADIO_ProbeRssi alone: only the frequency put back */
 void         RADIO_ProbeHold(bool on);   /* probing, the menu over the app: RADIO_Apply waits for RADIO_ProbeEnd */
 /* While an app probes: a short look at gVfo (tuned there, read, tuned back where the app was, listening again if it
  * was), true if its signal is above the squelch's open level. For the receive priority (app.c). */

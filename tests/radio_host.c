@@ -238,6 +238,17 @@ static int blind(bool seen_later)
 			CHECK(cal_n == 7 && RADIO_RxUnlocked(), "blind: the same frequency again (%s %d): tried and still said (%d, %d)",
 			      k & 1 ? "apply" : "beep", k / 2 + 1, cal_n, RADIO_RxUnlocked());
 		}
+		/* SCOPE VIEW's burst ends in RADIO_ProbeBack: one calibration to come back, and no new round of tries on the
+		 * frequency the watch gave up on (2026-12-20; a round after every burst would say RX UNLOCKED again each time) */
+		if (n == 1) {
+			RADIO_ProbeBegin();
+			(void)RADIO_ProbeRssi(14600000u, 100);
+			cal_n = 0;
+			RADIO_ProbeBack();
+			CHECK(!RADIO_Probing() && RADIO_RxUnlocked(), "blind: back from a burst, still said");
+			ticks(100);
+			CHECK(cal_n == 1 && RADIO_RxUnlocked(), "blind: back from a burst: one calibration, no tries (%d)", cal_n);
+		}
 #else
 		CHECK(cal_n == 0 && !RADIO_RxUnlocked(), "blind: not looked at on NRF (%d)", cal_n);
 #endif
@@ -417,6 +428,24 @@ int main(int argc, char **argv)
 	RADIO_ProbeEnd();
 	ticks(5);
 	CHECK(RADIO_State() == RADIO_RX_OPEN && amp && test_pins[PIN_RX_FRONT], "after the probe: back on the VFO, open");
+	rssi = 60;
+	ticks(30);
+	/* SCOPE VIEW's burst (app.c spec_tick): RADIO_ProbeBack puts the frequency alone back, with one calibration and
+	 * no other register written, and the squelch opens as after RADIO_ProbeEnd */
+	RADIO_ProbeBegin();
+	(void)RADIO_ProbeRssi(43950000u, 100);
+	{
+		int cal0 = cal_n;
+		unsigned w0 = reg_writes;
+		RADIO_ProbeBack();
+		CHECK(!RADIO_Probing() && cal_n == cal0 + 1 && reg_writes == w0 && tuned_freq == gVfo.freq && test_pins[PIN_RX_FRONT]
+		      && RADIO_State() == RADIO_RX,
+		      "back from a burst: the VFO's front end and frequency, one calibration, nothing else written (%d, %u)",
+		      cal_n - cal0, reg_writes - w0);
+	}
+	rssi = 200;
+	ticks(5);
+	CHECK(RADIO_State() == RADIO_RX_OPEN && amp, "and a signal opens it");
 	rssi = 60;
 	ticks(30);
 	gVfo.squelch = 0;
