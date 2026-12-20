@@ -249,6 +249,25 @@ static int single_scenes(const char *dir)
 			dump(path);
 			UI_MainDraw(&w, true);
 		}
+		/* the spectrum with a station marked (the PK row) gives way to the wave, then to the scan map, drawn by
+		 * changes: nothing of the PK frequency may stay in the STEP row (a digit stayed between STEP and its value) */
+		for (int k = 0; k < 2; k++) {
+			UiMain_t t = w;
+			t.pk_freq = 0;
+			t.scope = k ? UI_SCOPE_MAP : UI_SCOPE_WAVE;
+			memcpy(t.col, talk, sizeof talk);
+			t.col_mark = k ? UI_SCOPE_N - 1u : UI_SCOPE_N;
+			UI_MainDraw(&t, false);
+			memcpy(keep, fb, sizeof fb);
+			memset(fb, 0xAA, sizeof fb);
+			UI_MainDraw(&t, true);
+			if (memcmp(keep, fb, sizeof fb)) {
+				printf("FAIL: SCOPE VIEW from the spectrum's PK row to the %s drawn by changes differs from a full redraw\n",
+				       k ? "scan map" : "wave");
+				return 1;
+			}
+			UI_MainDraw(&w, true);
+		}
 		w.side[0].big[0] = 0;            /* a repeater, by frequency */
 		strcpy(w.side[0].head, "VFO");
 		w.side[0].freq = 14667000u;
@@ -323,7 +342,7 @@ static int single_scenes(const char *dir)
 		a.side[0].air833 = true;
 		a.side[0].tx_freq = 11801000u;
 		a.side[0].am = 1;
-		a.side[0].narrow = true;
+		a.side[0].narrow = false;        /* AM: the channel's filter, wide unless set narrow (app.c side_view) */
 		a.side[0].rx_only = true;
 		a.side[0].step = 833;
 		UI_MainDraw(&a, true);
@@ -872,7 +891,8 @@ int main(int argc, char **argv)
 
 	/* B active, typing a frequency, scanning, low battery, airband AM on A */
 	side(&v.side[0], 11850000u, "", UI_TONE_NONE, "");
-	v.side[0].am = v.side[0].narrow = true;
+	v.side[0].am = true;                 /* wide: AM takes the channel's filter (app.c side_view) */
+	v.side[0].narrow = false;
 	v.active = 1;
 	strcpy(v.entry, "145.5--  ");
 	v.scan = true;

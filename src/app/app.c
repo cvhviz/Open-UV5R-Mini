@@ -900,7 +900,9 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 		}
 	}
 	u->am = vf->mod == MOD_USB ? 2 : vf->mod == MOD_AM || (vf->mod == MOD_AUTO && vf->freq >= 10800000u && vf->freq < 13600000u);
-	u->narrow = vf->narrow || u->am;
+	/* N only where the filter is narrow: the channel's own setting, or USB (REG_43 0x3658). AM takes the channel's
+	 * filter, wide unless set narrow, so its tag says the same as BANDWIDTH (before: N on every AM side) */
+	u->narrow = vf->narrow || u->am == 2;
 	u->wfm = bc_mode(vf);
 	{
 		const char *m = mode_name(s_mode[n]);
@@ -3698,7 +3700,8 @@ static bool key_fn(KEY_Code_t k, bool held)
 	case KEY_5: app_open(MODULES_Find(MOD_SPECTRUM)); return true;
 	case KEY_6:
 		key_action(KA_POWER);
-		note(gVfo.power == POWER_LOW ? "POWER LOW" : "POWER HIGH", COLOR_INFO);
+		if (!gVfo.rx_only)               /* receive only: KA_POWER said TX OFF */
+			note(gVfo.power == POWER_LOW ? "POWER LOW" : "POWER HIGH", COLOR_INFO);
 		return true;
 	case KEY_7:                          /* VOX on / off (stock setting 0x3A): F then 7 only, never 7 held, which a
 	                                      * slow 7 typed first did by accident (Sean, 2026-11-27) */
@@ -5230,7 +5233,7 @@ static const char HELP_MAIN[] =
 	"4  FCOPY\n"
 	"5  SPECTRUM\n"
 	"6  POWER\n"
-	"7  VOX (HOLD)\n"
+	"7  VOX (F ONLY)\n"
 	"8  WATCH MODE\n"
 	"9  MONITOR\n"
 	"0  FM RADIO\n"
@@ -6151,7 +6154,15 @@ static void key_action(uint8_t a)
 	case KA_VM:    key_main(KEY_ACT_VM); break;
 	case KA_BW:    key_main(KEY_ACT_BW); break;
 	case KA_LAMP:  lamp_step(); break;
-	case KA_POWER: menu_change(M_POWER, 0); RADIO_Apply(); break;
+	case KA_POWER:
+		if (gVfo.rx_only) {              /* TX POWER OFF: no level to switch, and the hidden one stays as it is */
+			note("TX OFF", COLOR_WARN);
+			RADIO_Beep(400, 120);
+			break;
+		}
+		menu_change(M_POWER, 0);
+		RADIO_Apply();
+		break;
 	case KA_DW:    menu_change(M_DW, 0); break;
 	case KA_LOCK:
 		gStock.raw[SET_KEY_LOCK] = 1;

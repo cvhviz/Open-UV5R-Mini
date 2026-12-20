@@ -924,7 +924,7 @@ An app's connectable advert can use a static random address (`addr` = 1) or the 
 Personal build (local branch personal/scope-view). Screen previews (`tests/ui_preview.py`, scope_*) and the emulator
 (`tests/scope_emu.mjs`) only; not yet on a radio.
 
-- [ ] F then 8 (or a BUTTON MAP key set to dual watch) steps DUAL WATCH, SINGLE VFO, SCOPE VIEW; SCOPE VIEW is kept after a restart
+- [ ] F then 8 (or a BUTTON MAP key set to WATCH MODE) steps SCOPE VIEW, SINGLE VFO, DUAL WATCH; SCOPE VIEW is kept after a restart
 - [ ] SCOPE VIEW: side A as on SINGLE VFO; under the tags a line ("TX 146.07000" on a repeater, else "STEP 12.5K") and the panel; A/B exchanges the sides' channels as on SINGLE VFO
 - [x] Which BK4819 level follows the received voice: REG_6F moved with it, REG_64 did not (one NRFB radio, 2026-12-17, with a test line since removed)
 - [ ] SINGLE VFO and SCOPE VIEW: no speaker icon at the top right; idle, how long ago something was heard as before; empty while receiving or sending
@@ -1130,6 +1130,13 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       display window, a VFO's step there in gray; the badges, the tags with the tone, the TX row and the bottom line
       as before; readable at arm's length
 - [ ] WATCH MODE in the order SCOPE VIEW, SINGLE VFO, DUAL WATCH (the key and the menu); the view a radio had is kept
+- [ ] SCOPE VIEW with a station marked on the spectrum (the PK row): when a signal opens (the wave) or a scan starts
+      (the scan map), the row reads "STEP 12.5K" with nothing of the PK frequency left between STEP and its value
+- [ ] AM (the airband, or MODULATION AM): the tag is W on a wide channel and N only on a narrow one, the same as
+      BANDWIDTH says, and short * changes both; USB still shows N
+- [ ] Key help on the main screen: the row for 7 reads "VOX (F ONLY)"; F then 7 switches VOX, 7 held does nothing
+- [ ] A receive-only side (TX POWER OFF): F then 6, 6 held, and a BUTTON MAP key set to POWER say "TX OFF" with the
+      low beep; TX POWER still says OFF, and after setting it back the level is the one it had before
 - [ ] Scanning: the SCAN tag blue (the theme's accent) with dark text, green while stopped on a signal
 - [ ] One side: the bottom line going from the other side's badge to "RX 0:42" leaves no line of the badge behind
 - [ ] NRFB receive lock: a channel that used to go deaf (the bar flat until tuned away and back) hears; "RX RELOCKED"

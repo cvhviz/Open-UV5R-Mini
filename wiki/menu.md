@@ -42,7 +42,7 @@ main screen then shows the stations it hears.
 | --- | --- | --- |
 | A/B | A, B | Which side is selected, and which side the next keys act on |
 | MEMORY | VFO, MEMORY | Switches between the radio's own VFO and its memory channels |
-| WATCH MODE | SINGLE VFO, SINGLE WATCH, DUAL WATCH | SINGLE VFO shows only the selected side. DUAL WATCH also checks the other side while the selected one is quiet |
+| WATCH MODE | SCOPE VIEW, SINGLE VFO, DUAL WATCH | SCOPE VIEW shows the selected side with a panel under it: the spectrum, the wave of what is heard, or the scan map. SINGLE VFO shows only the selected side. DUAL WATCH shows both and also checks the other side while the selected one is quiet |
 | SCAN | | Starts scanning: the VFO over everything it receives (or between SCAN FROM and SCAN TO), or the channels marked for it |
 | SCAN MODE | TIME, CARRIER, SEARCH | How the scan resumes: 5 seconds after a signal, 2 seconds after it goes, or not at all |
 | SCAN FROM | ALL, or a frequency in MHz | The low end of the VFO scan. ALL scans the whole receive range. UP and DOWN change it by 1 MHz, three digits type it, 000 or going past an end of the receiver is ALL |
