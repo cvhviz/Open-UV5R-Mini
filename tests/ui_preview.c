@@ -694,6 +694,76 @@ static int dual_scenes(const char *dir)
 	return 0;
 }
 
+/* The signal bar paints only the segments whose color changed, and the big line of a typed entry only when the entry
+ * changes (2026-12-20). So a walk of made-up levels, states and typed digits through each layout (two sides, one
+ * side's rows, SCOPE VIEW, the large SINGLE VFO), each step drawn by changes and checked against a full redraw. */
+static int bar_walk(void)
+{
+	static const char *const LAY[] = { "two sides", "one side", "SCOPE VIEW", "large SINGLE VFO" };
+	static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+	uint32_t rng = 20261220u;
+
+	for (int lay = 0; lay < 4; lay++) {
+		UiMain_t v;
+		memset(&v, 0, sizeof v);
+		side(&v.side[0], 14652000u, "", UI_TONE_NONE, "");
+		side(&v.side[1], 44600625u, "CH-003 PMR3", UI_TONE_CTCSS, "88.5");
+		v.side[0].squelch = 3;
+		v.battery = 3;
+		v.bottom_color = COLOR_DIM;
+		v.single = lay > 0;
+		v.scope = lay == 2 ? UI_SCOPE_WAVE : UI_SCOPE_NONE;
+		v.simple = lay == 3;
+		UI_MainDraw(&v, true);
+		for (int step = 0; step < 3000; step++) {
+#define RND(n) (((rng = rng * 1103515245u + 12345u) >> 16) % (unsigned)(n))
+			UiSide_t *u = &v.side[RND(8) ? v.active : v.active ^ 1u];
+			switch (RND(12)) {
+			case 0: u->state = (uint8_t)RND(3); break;
+			case 1: u->dbm = RND(4) ? (int16_t)(-135 + (int)(RND(95))) : 0; break;
+			case 2: case 3: case 4: u->dbm_now = RND(6) ? (int16_t)(-135 + (int)(RND(95))) : 0; break;
+			case 5: u->pk = (uint8_t)RND(101); break;
+			case 6: u->mic = RND(3) ? (uint8_t)RND(UI_MIC_FULL + 2) : 0; break;
+			case 7: u->meter = (int8_t)((int)(RND(UI_METER_BARS + 2)) - 1); break;
+			case 8: u->fm_level = RND(3) ? 0 : (uint8_t)RND(61); break;
+			case 9: u->noise = RND(3) ? (int16_t)(-130 + (int)(RND(30))) : 0; break;
+			case 10:
+				if (RND(3)) {
+					unsigned d = RND(100);
+					snprintf(v.entry, sizeof v.entry, "14%u.%u--  ", d / 10u, d % 10u);
+				} else
+					v.entry[0] = 0;
+				break;
+			default:
+				if (!RND(6))
+					v.active ^= 1u;
+				else if (RND(2))
+					strcpy(u->big, RND(2) ? "REPEATER 7" : "");
+				else
+					u->freq = 14400000u + 1250u * (RND(300));
+				break;
+			}
+#undef RND
+			UI_MainDraw(&v, false);
+			if (step % 7 == 3)
+				UI_MainDraw(&v, false);      /* and the same again: nothing more to paint */
+			memcpy(keep, fb, sizeof fb);
+			memset(fb, 0xAA, sizeof fb);
+			UI_MainDraw(&v, true);
+			if (memcmp(keep, fb, sizeof fb)) {
+				for (int y = 0; y < LCD_HEIGHT; y++)
+					for (int x = 0; x < LCD_WIDTH; x++)
+						if (keep[y][x] != fb[y][x]) {
+							printf("FAIL: %s, step %d of the bar walk: drawn by changes differs from a full redraw first at x %d y %d\n",
+							       LAY[lay], step, x, y);
+							return 1;
+						}
+			}
+		}
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	gUiStatus.battery = 3;                   /* the apps' bars: battery icon, F on in the FM radio */
@@ -1482,6 +1552,8 @@ int main(int argc, char **argv)
 	if (simple_scenes(dir))
 		return 1;
 	if (single_scenes(dir))
+		return 1;
+	if (bar_walk())
 		return 1;
 
 	if (bad) {

@@ -510,8 +510,12 @@ void BK4819_CssOff(void)
 /* Which sub-audio is heard now, from REG_0C as stock sub_01E4DE5E reads it. */
 bool BK4819_CssHeard(BK4819_Tone_t kind)
 {
-	uint16_t r = BK4819_ReadRegister(BK4819_REG_0C);
+	return BK4819_CssIn(BK4819_ReadRegister(BK4819_REG_0C), kind);
+}
 
+/* The same from a REG_0C word the caller has already read (radio.c reads it once for each 10 ms step). */
+bool BK4819_CssIn(uint16_t r, BK4819_Tone_t kind)
+{
 	switch (kind) {
 	case BK4819_TONE_CTCSS:  return (r & 0x0400u) != 0;
 	case BK4819_TONE_DCS_N:  return (r & 0x4000u) != 0;
@@ -592,7 +596,7 @@ void BK4819_Beep(uint16_t hz)
  * while open. Stock sub_01E4DE3C reads it this way. */
 bool BK4819_SquelchOpen(void)
 {
-	return (BK4819_ReadRegister(BK4819_REG_0C) & 0x0002u) != 0;
+	return (BK4819_ReadRegister(BK4819_REG_0C) & BK4819_REG0C_SQUELCH) != 0;
 }
 
 uint8_t BK4819_GetNoise(void)
