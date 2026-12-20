@@ -6,10 +6,17 @@
 
 bool gPicOn;
 
-static uint8_t  s_bits[TILES][16];
-static uint16_t s_pal[TILES];            /* four bits for each of the pixel values 0-3 */
+#if defined(__PI32V2__)
+/* Outside .bss, in the low RAM (firmware.ld .lowram), not cleared at start: PIC_Start fills all three before gPicOn is
+ * set, and nothing reads or writes them while it is false. */
+#define PIC_RAM __attribute__((section(".lowram.pic")))
+#else
+#define PIC_RAM
+#endif
+static uint8_t  s_bits[TILES][16] PIC_RAM;
+static uint16_t s_pal[TILES] PIC_RAM;    /* four bits for each of the pixel values 0-3 */
 static uint8_t  s_dirty[TILES / 8u];
-static uint32_t s_sent[TILES];           /* checksum of each tile as sent; 0 = send it whatever it is */
+static uint32_t s_sent[TILES] PIC_RAM;   /* checksum of each tile as sent; 0 = send it whatever it is */
 static uint8_t  s_next;                  /* the tile to look at next, so a busy top doesn't keep the bottom waiting */
 static uint16_t s_color[COLORS];         /* RGB565 */
 static uint8_t  s_n, s_n_sent;           /* colours in use */

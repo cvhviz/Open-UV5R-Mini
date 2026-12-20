@@ -2820,14 +2820,16 @@ bool APP_ZoneSet(unsigned zone)
 bool APP_ZoneWrite(const uint8_t *sector)
 {
 #if SETTINGS_ENABLE_SAVE
-	uint8_t *sec = STORE_Sector();
+	uint8_t *sec;
 	bool ok;
 
 	if (!s_xf_ok || PROGRAM_Busy() || !sector)
 		return false;
+	sec = STORE_Sector();                /* no return from here to STORE_SectorDone() */
 	for (unsigned i = 0; i < ZONES_SECTOR; i++)
 		sec[i] = sector[i];
 	ok = ZONES_Write(sec);
+	STORE_SectorDone();
 	zones_reload();
 	return ok;
 #else

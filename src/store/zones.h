@@ -39,9 +39,11 @@ int  ZONES_Next(unsigned z, int n, int dir);
  * fields, each zone's member count and the CRC are filled in here, and the bits from channel 999 on cleared. A name
  * that is empty, not printable ASCII or not zero padded refuses the write, and the flash is left as it was. Otherwise
  * the sector is erased and written with the header last, so a write cut short leaves no table rather than a wrong
- * one, then checked with ZONES_Check. sec may be STORE_Sector() (store/channels.h). */
+ * one, then checked with ZONES_Check. sec may be STORE_Sector() (store/channels.h): the caller then calls
+ * STORE_SectorDone() when this returns, whatever it returns. */
 bool ZONES_Write(uint8_t *sec);
-/* Put channel n in zone z or take it out (both 0-based), through STORE_Sector(). True when the table says so after. */
+/* Put channel n in zone z or take it out (both 0-based), through STORE_Sector() and STORE_SectorDone(). True when the
+ * table says so after. */
 bool ZONES_Member(unsigned z, unsigned n, bool in);
 #endif
 

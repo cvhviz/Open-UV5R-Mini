@@ -1188,3 +1188,29 @@ win_frame). The menu's RESET? and DELETE? prompts show MENU YES and EXIT NO as k
 - [ ] A menu page: the value (and a name being typed, with its cursor) in the window
 - [ ] Deleting an app from the APPS menu: DELETE? with the key badges; MENU deletes, EXIT keeps
 - [ ] With another theme (NEON): the windows in its colors
+
+## RAM freed (personal build, 2026-12-20)
+
+The main RAM region went from 97 % to 79 % used. Three things moved; none has been tried on a radio.
+
+The DAC handle is 512 bytes, not 1,024:
+
+- [ ] Key beeps, FM RADIO sound, and an app's voice or tone sound (ROGER, a call tone) are as before
+
+The channel and zone sector buffer is the RDS sample ring while a sector is rewritten:
+
+- [ ] With FM RADIO playing and RDS shown: save a memory channel, overwrite it, delete it. The station name stays and the text goes on; note how much D rises at each save
+- [ ] The same with a channel put in a zone and taken out, a BUTTON MAP entry changed, and the radio's name changed
+- [ ] FM sound has no gap or click at those saves
+- [ ] Switch off and on: the channels, zones, BUTTON MAP and name are as saved; a CHIRP or CPS read-back matches what was written
+- [ ] The same saves with FM RADIO off work as before
+
+The remote's picture is in the low RAM at 0x12800 (not used by anything else as far as the linked images and the stock start-up show):
+
+- [ ] Web remote by cable for half an hour: the picture stays right, the radio does not restart
+- [ ] Web remote by Bluetooth: the same
+- [ ] With the remote watching: FM RADIO, a scan, SDR and other apps opened and left, a CHIRP read and write, an app installed from the page, sleep and wake
+- [ ] With the remote watching: a patch or app update from the page goes through
+- [ ] Start a full cable update (PTT-A + `=`) after a session with the remote: it works as before
+- [ ] TASK MANAGER, MEMORY: VARIABLES reads about 45 KB of 57 KB (it does not count the 5.6 KB of the picture in the low RAM)
+- [ ] Optional, on a debug build of the firmware before this change: `!rb 12800 100` and on to 0x13FFF at power-on and again after FM, Bluetooth, an app, a save and sleep. The same bytes each time mean nothing else writes there
