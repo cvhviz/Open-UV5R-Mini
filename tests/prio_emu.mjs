@@ -54,10 +54,10 @@ await r.wait(3000);
 await r.home();
 await r.set('WATCH MODE', 'SCOPE VIEW');
 const tune = async f => { for (const c of f) await r.key(c); await r.wait(1700); };
-const save = async () => {                  // MENU, CHANNEL, SAVE CH (13th), the first free one
+const save = async () => {                  // MENU, CHANNEL, SAVE CH (14th, after CH ZONES), the first free one
   await r.key('MENU');
   await r.key('MENU');
-  for (let i = 0; i < 12; i++) await r.key('DOWN');
+  for (let i = 0; i < 13; i++) await r.key('DOWN');
   await r.key('MENU');
   await r.key('MENU');
   await r.home();
@@ -67,11 +67,11 @@ await save();
 await tune('146000');
 check(/ VFO /.test(await r.state()) && (await r.freq()).startsWith('146.0'), 'VFO on 146.000: ' + await r.state());
 
-// MENU, SCAN, PRIORITY (10th): the first channel
+// MENU, RADIO (the second section since 2026-12-18), PRIORITY (5th): the first channel
 await r.key('MENU');
 await r.key('DOWN');
 await r.key('MENU');
-for (let i = 0; i < 9; i++) await r.key('DOWN');   // SCAN FROM and SCAN TO are gone (upstream, 2026-12-16); FREQ COPY in TONE SCAN's place (2026-12-18)
+for (let i = 0; i < 4; i++) await r.key('DOWN');   // A/B, MEMORY, WATCH MODE, ZONE, PRIORITY
 await r.key('MENU');
 await r.key('UP');
 await r.key('MENU');
@@ -98,11 +98,11 @@ let seen145 = 0;
 for (let i = 0; i < 20; i++) { if ((await r.freq()).startsWith('145.0')) seen145++; await r.wait(100); }
 check(seen145 < 20, `nothing heard: a look now and then, not held (${seen145} of 20 reads on 145.000)`);
 
-// PRIORITY OFF again (the menu's first page opens on SCAN, the section left last), then REPLY SIDE with dual watch:
+// PRIORITY OFF again (the menu's first page opens on RADIO, the section left last), then REPLY SIDE with dual watch:
 // B on 147.000
 await r.key('MENU');
 await r.key('MENU');
-for (let i = 0; i < 9; i++) await r.key('DOWN');   // SCAN FROM and SCAN TO are gone (upstream, 2026-12-16); FREQ COPY in TONE SCAN's place (2026-12-18)
+for (let i = 0; i < 4; i++) await r.key('DOWN');
 await r.key('MENU');
 await r.key('DOWN');
 await r.key('MENU');
