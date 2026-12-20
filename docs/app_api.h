@@ -509,7 +509,8 @@ extern Vfo_t gVfo;
 uint16_t RADIO_StepAt(uint8_t i);        /* for the app modules */   /* frozen */
 uint8_t  RADIO_StepN(void);   /* frozen */
 void         RADIO_Apply(void);            /* after any change to gVfo */
-bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches */
+bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches;
+                                            * as RADIO_Tick last read it, so up to 10 ms old */
 bool         RADIO_CwKey(bool tone, uint16_t level, uint16_t *raw);   /* CW keyed on receive (radio/morse.h) */   /* frozen */
 RadioState_t RADIO_State(void);   /* frozen */
 uint16_t     RADIO_Rssi(void);             /* last raw RSSI (dBm = raw / 2 - 160) */
