@@ -70,11 +70,11 @@ void UI_GameScore(const char *text);
 
 /* FM broadcast radio:
  *   y 0-10    title bar: "FM RADIO" and STEREO / MONO
- *   y 16-39   the frequency, large ("101.5"), "MHZ" beside it
- *   y 46-53   the level bar
- *   y 60      volume
- *   y 74-104  three lines of diagnostics (dim): how far the receiver got, interrupts, DAC; when they are empty,
- *             RDS: the station name (large, y 74) and the radio text (y 96)
+ *   y 13-45   a panel: the frequency, large ("101.5"), "MHZ" beside it, and under it (y 41-44) the signal bar
+ *   y 48-67   a panel: the sound as bars, or the dial (dial below)
+ *   y 70-78   tags: STEREO or MONO, the call sign, the programme type
+ *   y 82-113  a panel: three lines of diagnostics (dim): how far the receiver got, interrupts, DAC; when they are
+ *             empty, RDS: the station name (large) and the radio text
  *   y 116     typed digits, a message, or the keys */
 typedef struct {
 	char    freq[8];                     /* "101.5" */
@@ -92,6 +92,8 @@ typedef struct {
 	char    title[11];                   /* personal build: 10 characters shown large in the name's place, from the
 	                                      * left (the radio text scrolling there), "" for the name in ps */
 	uint8_t level_pk;                    /* personal build: the signal's peak hold, 0..100, as the SDR app's meter */
+	uint16_t dial;                       /* FM RADIO 2.8: 0 for the bars; else the frequency in 100 kHz (640..1080),
+	                                      * and the panel is a tuning dial with its needle there */
 } UiFm_t;
 
 void UI_FmDraw(const UiFm_t *f, bool full);

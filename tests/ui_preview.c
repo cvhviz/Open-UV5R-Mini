@@ -82,6 +82,23 @@ const uint8_t *APP_ScopeCols(bool bars)
 	return bars ? b : w;
 }
 bool APP_ScopeBars(void) { return s_pv_bars; }
+
+/* FM RADIO (personal build): the screen as the changes alone drew it must be what drawing it whole gives, under the
+ * bar (its F mark differs). 0 when it is */
+static int fm_whole(const UiFm_t *f, const char *what)
+{
+	static uint16_t inc[LCD_HEIGHT][LCD_WIDTH];
+
+	memcpy(inc, fb, sizeof fb);
+	UI_FmDraw(f, true);
+	for (int yy = UI_BAR_H; yy < LCD_HEIGHT; yy++)
+		for (int xx = 0; xx < LCD_WIDTH; xx++)
+			if (inc[yy][xx] != fb[yy][xx]) {
+				printf("FAIL: FM RADIO %s: drawn whole differs first at x %d y %d\n", what, xx, yy);
+				return 1;
+			}
+	return 0;
+}
 int      gAppsChannel;
 static uint32_t listening;
 void     RADIO_ProbeBegin(void) {}
@@ -1418,6 +1435,74 @@ int main(int argc, char **argv)
 		snprintf(path, sizeof path, "%s/app_fm_wave.ppm", dir);
 		dump(path);
 
+		/* FM RADIO 2.8 (personal build): the signal bar 4 rows high, and A/B's DIAL view: the bars' panel as an old
+		 * radio's scale with a needle. Every step is drawn as a change and compared with the screen drawn whole. */
+		s_pv_bars = true;
+		strcpy(fm.bottom, "=SEEK|A/B DIAL");
+		fm.level = 100;                  /* the bar full, its peak at the end */
+		fm.level_pk = 100;
+		UI_FmDraw(&fm, false);
+		if (fm_whole(&fm, "the bar full"))
+			return 1;
+		fm.level = 62;
+		fm.level_pk = 80;
+		UI_FmDraw(&fm, false);
+		if (fm_whole(&fm, "the bar falling"))
+			return 1;
+		snprintf(path, sizeof path, "%s/app_fm_bar.ppm", dir);
+		dump(path);
+		{
+			/* the frequency in 100 kHz, RDS or not: the band's ends, both halves of it, a needle on a number, small
+			 * moves (one pixel or none), and across 87.0 where the scale changes */
+			static const struct { uint16_t t; const char *f, *ps; const char *shot; } D[] = {
+				{ 1011, "101.1", "WOPN    ", 0 },             /* from the bars: A/B */
+				{ 1015, "101.5", "WOPN    ", "app_fm_dial_1015" },
+				{ 1016, "101.6", "", 0 },
+				{ 1017, "101.7", "", 0 },
+				{ 909, "90.9", "", "app_fm_dial_909" },
+				{ 920, "92.0", "KQAV    ", 0 },
+				{ 1000, "100.0", "", 0 },
+				{ 1079, "107.9", "WOPN    ", "app_fm_dial_1079" },
+				{ 1080, "108.0", "", "app_fm_dial_1080" },
+				{ 875, "87.5", "", "app_fm_dial_875" },
+				{ 870, "87.0", "", 0 },
+				{ 869, "86.9", "", "app_fm_dial_869" },
+				{ 640, "64.0", "", "app_fm_dial_640" },
+				{ 760, "76.0", "RADIO 1 ", "app_fm_dial_760" },
+				{ 880, "88.0", "", 0 },
+				{ 1080, "108.0", "", 0 },
+				{ 640, "64.0", "", 0 },              /* the band's end to its start, as UP does */
+				{ 1041, "104.1", "", 0 },
+			};
+			strcpy(fm.bottom, "=SEEK|A/B RDS");
+			for (unsigned i = 0; i < sizeof D / sizeof *D; i++) {
+				bool rds = D[i].ps[0] != 0;
+				char what[40];
+
+				fm.dial = D[i].t;
+				strcpy(fm.freq, D[i].f);
+				strcpy(fm.ps, D[i].ps);
+				strcpy(fm.rt, rds ? "NOW PLAYING: SOME SON" : "");
+				strcpy(fm.call, rds ? "KQAV" : "");
+				strcpy(fm.pty, rds ? "SOFT RCK" : "");
+				strcpy(fm.clock, rds ? "14:05" : "");
+				gAppsUptimeMs += 60u;
+				UI_FmDraw(&fm, false);
+				if (D[i].shot) {
+					snprintf(path, sizeof path, "%s/%s.ppm", dir, D[i].shot);
+					dump(path);
+				}
+				snprintf(what, sizeof what, "DIAL at %s", D[i].f);
+				if (fm_whole(&fm, what))
+					return 1;
+			}
+			fm.dial = 0;                 /* EXIT: the bars again, only the panel and the bottom line */
+			strcpy(fm.bottom, "=SEEK|A/B DIAL");
+			UI_FmDraw(&fm, false);
+			if (fm_whole(&fm, "DIAL to BARS"))
+				return 1;
+		}
+
 		/* the RDS page (A/B), as the FM app fills it */
 		static UiRds_t rp;
 		static const char *const RL[UI_RDS_LINES] = {
@@ -1431,6 +1516,23 @@ int main(int argc, char **argv)
 		UI_RdsDraw(&rp, true);
 		snprintf(path, sizeof path, "%s/app_rds.ppm", dir);
 		dump(path);
+		fm.dial = 1041;                  /* from the RDS page to the dial (the app draws whole; a change must do) */
+		strcpy(fm.bottom, "=SEEK|A/B RDS");
+		UI_FmDraw(&fm, false);
+		if (fm_whole(&fm, "RDS page to DIAL"))
+			return 1;
+		UI_RdsDraw(&rp, true);           /* and the dial to the RDS page: nothing of the FM screen stays */
+		{
+			static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+			memcpy(keep, fb, sizeof fb);
+			memset(fb, 0x55, sizeof fb);
+			UI_RdsDraw(&rp, true);
+			if (memcmp(keep[UI_BAR_H], fb[UI_BAR_H], sizeof fb - sizeof fb[0] * UI_BAR_H)) {
+				printf("FAIL: the RDS page after DIAL\n");
+				return 1;
+			}
+		}
+		fm.dial = 0;
 
 		/* the key help (ui/screen_help.c): the main screen's, its first page and further down, and an app's */
 		static const char MAIN_HELP[] =

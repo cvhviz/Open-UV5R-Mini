@@ -3,7 +3,8 @@
  * library from the public SDK.
  *
  * Keys: UP/DOWN 100 kHz; digits type a frequency (4 digits from 100 MHz up, "1015" = 101.5, else 3, "885" = 88.5;
- * MENU takes it early); = searches up to the next station; * and # volume; EXIT goes back. PTT closes it (the BK4819
+ * MENU takes it early); = searches up to the next station; A/B goes round the views (the bars, a tuning dial, all of
+ * RDS); EXIT goes back to the bars, then leaves. PTT closes it (the BK4819
  * has the speaker again) as for the other apps. The BK4819's receiver is held quiet while FM plays (RADIO_Probe*).
  *
  * It does not start by itself (Sean's first try, 2026-11-24, restarted the radio during the start): the screen first
@@ -66,7 +67,9 @@ static uint16_t s_rt_ms;
 static char     s_ps_last[9];
 static uint8_t  s_ps_flips, s_ps_quiet;
 static bool     s_ps_dyn;
-static bool     s_rds_view;              /* A/B: all of RDS instead of the FM screen */
+/* A/B goes round the views; EXIT from the other two goes to the first. Kept while the app is open only. */
+enum { VIEW_BARS, VIEW_DIAL, VIEW_RDS };
+static uint8_t  s_view;                  /* the FM screen with its bars, the same with a tuning dial, all of RDS */
 static UiRds_t  s_r;
 
 static void draw(bool full);
@@ -122,7 +125,7 @@ static void say(const char *t, bool warn)
 
 static void hint(void)
 {
-	copy(s_f.bottom, s_seek ? "SEARCHING..." : "=SEEK|A/B RDS", sizeof s_f.bottom);
+	copy(s_f.bottom, s_seek ? "SEARCHING..." : s_view == VIEW_BARS ? "=SEEK|A/B DIAL" : "=SEEK|A/B RDS", sizeof s_f.bottom);
 	s_f.bottom_warn = false;
 }
 
@@ -337,10 +340,12 @@ static void rds_page(bool full)
 
 static void draw(bool full)
 {
-	if (s_rds_view)
+	if (s_view == VIEW_RDS) {
 		rds_page(full);
-	else
-		UI_FmDraw(&s_f, full);
+		return;
+	}
+	s_f.dial = s_view == VIEW_DIAL ? (uint16_t)(s_khz / 100u) : 0u;   /* the needle follows every way of tuning */
+	UI_FmDraw(&s_f, full);
 }
 
 static void tune(uint32_t khz)
@@ -491,7 +496,7 @@ static void tx_on(bool on)
 		FMRX_Close();
 		s_ok = false;
 		s_seek = false;
-		s_rds_view = false;
+		s_view = VIEW_BARS;
 		s_tx_s = s_tx_ms = 0;
 		s_mo_ch = s_mo_el = 0;
 		s_mo_ms = 0;
@@ -551,7 +556,7 @@ static void enter(void)
 	s_f = (UiFm_t){ 0 };
 	s_f.vol = s_vol;
 	s_ok = s_started = false;
-	s_rds_view = false;
+	s_view = VIEW_BARS;
 	freq_text();
 	last_try();
 	copy(s_f.bottom, "STARTING...", sizeof s_f.bottom);
@@ -617,14 +622,15 @@ static AppsResult_t key(KEY_Code_t k)
 		}
 	}
 #endif
-	if (k == KEY_ACT_AB && (s_mode & FMRX_RX)) {   /* all of RDS, or the FM screen (its panel: SCOPE SHOWS) */
-		s_rds_view = !s_rds_view;
-		draw(true);
-		return APPS_STAY;
-	}
-	if (k == KEY_ACT_EXIT && s_rds_view) {   /* from the RDS page back to the FM screen */
-		s_rds_view = false;
-		draw(true);
+	if ((k == KEY_ACT_AB && (s_mode & FMRX_RX))   /* the next view: the bars, the dial, all of RDS */
+	    || (k == KEY_ACT_EXIT && (s_view == VIEW_RDS || (s_view == VIEW_DIAL && !s_typed)))) {   /* or back to the
+	                                          * first; typed digits on the dial are dropped first, below */
+		bool whole = s_view == VIEW_RDS || (k == KEY_ACT_AB && s_view == VIEW_DIAL);   /* from or to the RDS page */
+
+		s_view = k == KEY_ACT_AB ? (uint8_t)((s_view + 1u) % 3u) : VIEW_BARS;
+		if (!s_typed && !s_msg_ms)
+			hint();                      /* the A/B key's word says the next view */
+		draw(whole);                     /* between the bars and the dial only the panel and the bottom line change */
 		return APPS_STAY;
 	}
 	if (!(s_mode & FMRX_RX) && d >= 0 && !APP_FMTX_ON())
@@ -732,7 +738,7 @@ static AppsResult_t tick(bool full)
 			rt_window();
 			redraw = true;
 		}
-		if (redraw || !s_rds_view)
+		if (redraw || s_view != VIEW_RDS)
 			draw(false);                 /* BARS or WAVE move with the sound */
 	}
 	if ((s_ms = (uint16_t)(s_ms + APP_TICK_MS)) >= 1000u) {
@@ -753,5 +759,5 @@ static AppsResult_t tick(bool full)
 	return APPS_STAY;
 }
 
-const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     RDS PAGE\nEXIT    LEAVE", 0 };
+const AppDef_t APP_FM = { "FM RADIO", enter, key, tick, leave, false, false, "UP/DN   TUNE\n0-9     FREQUENCY\n=       SEEK ON/OFF\n" APP_FMTX_HELP "A/B     NEXT VIEW\nEXIT    BACK, LEAVE", 0 };
 #endif

@@ -408,8 +408,9 @@ static const bool s_fm_bars = true;     /* personal build (2026-12-19): FM RADIO
                                           * says for the main screen */
 
 #define FM_TOP_Y   13u                   /* the frequency's panel */
-#define FM_TOP_H   31u
-#define FM_VIS_Y   47u                   /* the level, the bars or the wave */
+#define FM_TOP_H   33u                   /* 2 more for the signal bar, 4 rows high (FM RADIO 2.8) */
+#define FM_LVL_H   4u                    /* the signal bar's segments: 3 wide, this high */
+#define FM_VIS_Y   48u                   /* the bars or the wave, or the dial */
 #define FM_VIS_H   20u
 #define FM_TAGS_Y  70u
 #define FM_RDS_Y   82u                   /* the station's panel */
@@ -445,11 +446,77 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 		uint16_t c = h * 6u >= UI_WAVE_MAX * 5u ? COLOR_TX : h * 3u >= UI_WAVE_MAX * 2u ? COLOR_WARN : COLOR_RX;
 		uint8_t x = (uint8_t)(1u + 3u * i);
 		if (s_fm_drawn[i] == 0xFF || px < s_fm_drawn[i])   /* lower than before: the rest of it cleared, all the
-		                                                     * 2 * FM_HALF + 1 rows a column can take (mid +-9: 48-66) */
+		                                                     * 2 * FM_HALF + 1 rows a column can take (mid +-9: 49-67) */
 			ST7735S_FillRect(x, (uint8_t)(mid - FM_HALF), 2, 2u * FM_HALF + 1u, tint);
 		ST7735S_FillRect(x, (uint8_t)(mid - px), 2, (uint8_t)(2u * px + 1u), px ? c : off);
 		s_fm_drawn[i] = (uint8_t)px;
 	}
+}
+
+/* DIAL (FM RADIO 2.8, personal build): the panel as an old radio's scale. The part of the band the station is in,
+ * 88-108 MHz (from 87.0 up) or 64-88 below, on 110 pixels from x 8: a line with a tick each MHz under it (long at
+ * the 4 MHz with a number, medium at the other even ones, short at the odd), the numbers under the ticks, and a
+ * needle in the transmit color over all of it with a 3-pixel head. t is the frequency in 100 kHz. */
+#define FM_DIAL_X0 8u
+#define FM_DIAL_W  110u
+
+static unsigned dial_lo(unsigned t) { return t < 870u ? 64u : 88u; }
+
+static uint8_t dial_x(unsigned lo, unsigned t)
+{
+	unsigned span = lo == 64u ? 240u : 200u;   /* the scale's 110 pixels in 100 kHz; a tenth of it is 11 pixels */
+
+	return (uint8_t)(((t + span / 10u - lo * 10u) * FM_DIAL_W + span / 2u) / span + FM_DIAL_X0 - FM_DIAL_W / 10u);
+}
+
+/* the scale's columns x0..x1 without the needle: the panel, the line, the ticks, and each number they touch */
+static void dial_scale(uint8_t x0, uint8_t x1, unsigned lo, uint16_t tint)
+{
+	unsigned hi = lo == 64u ? 88u : 108u;
+
+	ST7735S_FillRect(x0, (uint8_t)(FM_VIS_Y + 1u), (uint8_t)(x1 - x0 + 1u), 18, tint);
+	ST7735S_FillRect(x0, (uint8_t)(FM_VIS_Y + 2u), (uint8_t)(x1 - x0 + 1u), 1, COLOR_DIM);
+	for (unsigned m = lo; m <= hi; m++) {
+		uint8_t x = dial_x(lo, m * 10u);
+		bool num = (m - lo) % 4u == 0;
+
+		if (x >= x0 && x <= x1)
+			ST7735S_FillRect(x, (uint8_t)(FM_VIS_Y + 3u), 1, num ? 7 : m % 2u ? 3 : 5, num ? COLOR_TEXT : COLOR_DIM);
+		if (num) {
+			char t[4];
+			unsigned n = m >= 100u ? 3u : 2u;
+			uint8_t lx = (uint8_t)(x - (n == 3u ? 8u : 5u));   /* centered under its tick */
+
+			if (lx > x1 || lx + 6u * n <= x0)
+				continue;
+			t[0] = (char)('0' + m / 100u);
+			t[n - 2u] = (char)('0' + m / 10u % 10u);
+			t[n - 1u] = (char)('0' + m % 10u);
+			t[n] = 0;
+			UI_PrintString(t, lx, (uint8_t)(FM_VIS_Y + 11u), COLOR_TEXT, tint, 1);
+		}
+	}
+}
+
+/* fresh: the panel was just drawn empty. Else only the needle moves: the three columns it stood on are drawn again;
+ * the other half of the band draws the panel again */
+static void fm_dial(unsigned t, unsigned was, bool fresh, uint16_t tint)
+{
+	unsigned lo = dial_lo(t);
+	uint8_t x = dial_x(lo, t);
+
+	if (!fresh && dial_lo(was) != lo) {
+		fm_box(0, FM_VIS_Y, LCD_WIDTH, FM_VIS_H, tint);
+		fresh = true;
+	}
+	if (fresh)
+		dial_scale(2, 125, lo, tint);
+	else if (dial_x(lo, was) == x)
+		return;
+	else
+		dial_scale((uint8_t)(dial_x(lo, was) - 1u), (uint8_t)(dial_x(lo, was) + 1u), lo, tint);
+	ST7735S_FillRect(x, (uint8_t)(FM_VIS_Y + 1u), 1, 18, COLOR_TX);
+	ST7735S_FillRect((uint8_t)(x - 1u), (uint8_t)(FM_VIS_Y + 1u), 3, 2, COLOR_TX);
 }
 
 /* the bottom line: keys in tags with their words ("= SEEK|A/B RDS|* VOL"), the last at the right edge, or a line of text */
@@ -538,6 +605,11 @@ static void fm_draw(const UiFm_t *f, bool full)
 	bool diag = f->diag[0][0] || f->diag[1][0] || f->diag[2][0];
 	bool was_diag = o->diag[0][0] || o->diag[1][0] || o->diag[2][0];
 	bool rds = f->ps[0] != 0, was_rds = o->ps[0] != 0;
+	bool panel = full;                   /* the panel under the frequency from nothing: BARS to DIAL or back */
+	if (!full && (f->dial != 0) != (o->dial != 0)) {
+		fm_box(0, FM_VIS_Y, LCD_WIDTH, FM_VIS_H, tint);
+		panel = true;
+	}
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		title_bar("FM RADIO", f->clock[0] ? f->clock : 0);
@@ -555,11 +627,14 @@ static void fm_draw(const UiFm_t *f, bool full)
 		unsigned lit = f->level >= 100u ? 30u : f->level * 30u / 100u;
 		unsigned pk = f->level_pk >= 100u ? 30u : f->level_pk * 30u / 100u;   /* personal build: the peak hold, white */
 		for (unsigned i = 0; i < 30u; i++)
-			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(FM_TOP_Y + FM_TOP_H - 3u), 3, 2,
+			ST7735S_FillRect((uint8_t)(4u + 4u * i), (uint8_t)(FM_TOP_Y + FM_TOP_H - 1u - FM_LVL_H), 3, FM_LVL_H,
 			                 i < lit ? fm_step_color(i, 30u) : pk > lit && i + 1u == pk ? COLOR_TEXT
 			                 : fm_mix(tint, COLOR_DIM, 1, 4));
 	}
-	fm_vis(f, full, tint);
+	if (f->dial)
+		fm_dial(f->dial, o->dial, panel, tint);
+	else
+		fm_vis(f, panel, tint);
 	if (!full && differ(f->clock, o->clock))
 		UI_TitleRight(f->clock, COLOR_DIM);   /* the station's time, when RDS sends it */
 	if (full || f->stereo != o->stereo || rds != was_rds || differ(f->call, o->call) || differ(f->pty, o->pty)) {
