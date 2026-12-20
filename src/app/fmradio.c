@@ -256,6 +256,14 @@ static char *put_2(char *p, unsigned v)
 	return p;
 }
 
+/* A row of the RDS page with nothing to show yet: "NOT SENT" once the decoder says the station does not send it
+ * (RdsInfo_t's ct_state, ptyn_state, af_state), "RECEIVING" while its groups come and nothing is confirmed, else
+ * empty. A system before 2026-12-20 leaves the states 0: empty, as it was. */
+static void put_state(char *p, uint8_t st)
+{
+	put_str(p, st == RDS_OPT_NONE ? "NOT SENT" : st == RDS_OPT_COMING ? "RECEIVING" : "");
+}
+
 /* the RDS page: everything the decoder has, in the tiles UI_RdsDraw draws (ui/screen_apps.h) */
 static void rds_page(bool full)
 {
@@ -300,7 +308,10 @@ static void rds_page(bool full)
 		}
 	}
 	p = put_str(s_r.line[6], "PTYN|");
-	put_str(p, r->ptyn);
+	if (differ(r->ptyn, "        "))
+		put_str(p, r->ptyn);
+	else
+		put_state(p, r->ptyn_state);
 	p = put_str(s_r.line[7], "TIME|");               /* "TIME|02:45 11-27 -5H", the local time */
 	if (r->ct) {
 		unsigned h = (unsigned)(r->ct_offset < 0 ? -r->ct_offset : r->ct_offset);
@@ -314,13 +325,18 @@ static void rds_page(bool full)
 		*p++ = r->ct_offset < 0 ? '-' : '+';
 		p = APPS_PutInt(p, (int)(h / 2u));
 		put_str(p, h & 1u ? ".5H" : "H");
-	}
-	p = put_str(s_r.line[8], "AF|");                 /* as many as fit */
+	} else
+		put_state(p, r->ct_state);
+	p = put_str(s_r.line[8], "AF|");                 /* as many as fit; not the station's own (method B lists it) */
 	for (unsigned i = 0; i < r->naf && p - s_r.line[8] <= 14; i++) {
-		if (i)
+		if (875u + r->af[i] == s_khz / 100u)
+			continue;
+		if (p[-1] != '|')
 			*p++ = ' ';
 		p = put_mhz(p, 875u + r->af[i]);
 	}
+	if (p[-1] == '|')
+		put_state(p, r->af_state == RDS_OPT_HEARD ? RDS_OPT_WAIT : r->af_state);
 	/* personal build: "G108D S3 D420", the last 5 s: the longest wait for a read in ms (the main loop late; 108 is the
 	 * ring full) and where the FM app was when it fell 50 ms behind (gRdsAt, radio/rds.h), times sync was lost,
 	 * samples dropped */

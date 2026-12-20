@@ -51,10 +51,13 @@ int main(int argc, char **argv)
 	       r->ct_offset);
 	printf("pty %u %s tp %d ms %d ta %d di %u\n", r->pty, RDS_PtyName(r->pty), r->tp, r->ms, r->ta, r->di);
 	printf("ptyn [%s]\n", r->ptyn);
-	printf("af");
-	for (unsigned i = 0; i < r->naf; i++)
-		printf(" %u", r->af[i]);
-	printf("\ngroups seen %04X\n", r->group_seen);
+	printf("af");                        /* sorted: the order they were confirmed in depends on the noise */
+	for (unsigned c = 1; c <= 204u; c++)
+		for (unsigned i = 0; i < r->naf; i++)
+			if (r->af[i] == c)
+				printf(" %u", c);
+	printf(" \ngroups seen %04X\n", r->group_seen);
+	printf("states ct %u ptyn %u af %u good_s %u\n", r->ct_state, r->ptyn_state, r->af_state, r->good_s);
 	char cs[5];
 	RDS_CallSign(r->pi, cs);
 	printf("call %s\n", cs);

@@ -1138,6 +1138,17 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       DIAL and opened again it is on DIAL; after power off and on, or left from the RDS page, it opens on the bars
 - [ ] FM RADIO 2.8 needs the whole build (system and app): FM RADIO installed from the Apps page (built without the
       dial) on this system still shows the bars, A/B there goes to its RDS page, and nothing is drawn off the panel
+- [ ] FM RADIO 2.9, RDS page on a strong station: within about two minutes each of PTYN, TIME and AF shows a value
+      or NOT SENT (AF after about 20 s, PTYN after about a minute, TIME after about two); RECEIVING shows while one
+      is coming in. Note which stations send which
+- [ ] RDS page, a station that sends the time: it shows within a second of the full minute, is right against a
+      clock (if the station's is), and goes on a minute at a time; a weak station's time, once shown, goes on too
+- [ ] RDS page, AF: only frequencies that are real stations of the same network, never the station's own, and no
+      frequency that comes and stays from a weak station
+- [ ] RDS page, a strong station for ten minutes: S stays 0 with D 0 (the bit timing slipped about every 100 s
+      before, losing sync for a second or two). PC: `python tests/rds_fields_host.py`
+- [ ] FM RADIO 2.9 from this build on a system before it (or 2.8 on this system): the RDS page works as before, the
+      three rows empty until heard
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10

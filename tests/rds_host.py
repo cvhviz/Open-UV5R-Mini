@@ -34,8 +34,10 @@ def check(data16):
 
 PTY = 10                                         # COUNTRY in the RBDS list
 PTYN = 'COUNTRY!'
-AF = [(224 + 2) << 8 | 136, 158 << 8 | 158]     # 0A block C: "2 AFs follow", 101.1; 103.3, 103.3
+AF = [(224 + 3) << 8 | 136, 158 << 8 | 111]     # 0A block C, method A: "3 AFs follow", 101.1; 103.3, 98.6
 CT = (2026, 11, 27, 7, 45, -10)                  # UTC 2026-11-27 07:45, local offset -5 h (in half hours)
+# This station sends the clock in every round of its groups (1.3 s), so that a run of 6 s has it; a real one sends it
+# once a minute, on the minute. tests/rds_fields_host.py has that station, and how long each field takes.
 
 
 def mjd(y, m, d):
@@ -178,8 +180,8 @@ def main():
     names = sum(1 for l in r.splitlines() if l.startswith('~ps '))
     if DYNAMIC:
         print('names shown: %d (of %d words)' % (names, len(WORDS)))
-    ok = ('pi 7B33' in r) and (DYNAMIC and names >= len(WORDS) or 'ps [WOPN    ]' in r) and (RT in r) and ('ct 2026-11-27 07:45 off -10' in r) \
-        and ('pty 10 COUNTRY tp 1 ms 1' in r) and ('ptyn [COUNTRY!]' in r) and ('af 158 136' in r) \
+    ok = ('states ct 2 ptyn 2 af 2' in r) and ('pi 7B33' in r) and (DYNAMIC and names >= len(WORDS) or 'ps [WOPN    ]' in r) and (RT in r) and ('ct 2026-11-27 07:45 off -10' in r) \
+        and ('pty 10 COUNTRY tp 1 ms 1' in r) and ('ptyn [COUNTRY!]' in r) and ('af 111 136 158 \n' in r) \
         and ('call WOPN' in r) and not any(wrong.values()) and not any(wiped.values())
     print('PASS' if ok else 'FAIL')
     return 0 if ok else 1
