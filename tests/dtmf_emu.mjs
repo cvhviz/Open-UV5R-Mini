@@ -58,7 +58,7 @@ const colors = hex => {
 
 const r = new Emu();
 await r.cmd('ping');
-check(await r.mode(0) === 'SINGLE VFO', 'SINGLE VFO');
+check(await r.mode(1) === 'SCOPE VIEW', 'SCOPE VIEW (personal build: SINGLE VFO is the large view, without the RX time)');
 r.p.stdin.write('RX 1\n');
 await r.wait(3000);
 await r.shot('rx');                    // the squelch opens later in the emulator than the signal starts
