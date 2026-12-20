@@ -1189,6 +1189,17 @@ win_frame). The menu's RESET? and DELETE? prompts show MENU YES and EXIT NO as k
 - [ ] Deleting an app from the APPS menu: DELETE? with the key badges; MENU deletes, EXIT keeps
 - [ ] With another theme (NEON): the windows in its colors
 
+## First report from a radio (personal build ceb7b19, NRFB, 2026-12-20)
+
+The user ran the ceb7b19 image and answered "all" to these five. They are short checks; the detailed lines elsewhere
+in this file stay unticked until each is tried as written.
+
+- [x] MENU and EXIT register every time, also right after switching BLUETOOTH
+- [x] Channel 005 (RX 443.375, TX +5 MHz) after a transmission: it still hears, or a lock note appeared (which of the two was not said)
+- [x] A saved or edited memory channel is there after a power cycle
+- [x] The radio's screen shows correctly on the web page (the picture now in the low RAM)
+- [x] Receive and transmit audio sound the same as before
+
 ## RAM freed (personal build, 2026-12-20)
 
 The main RAM region went from 97 % to 79 % used. Three things moved; none has been tried on a radio.
