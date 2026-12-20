@@ -128,10 +128,6 @@ static uint16_t mix(uint16_t b, uint16_t a, int num, int den)
 	return out;
 }
 
-/* the scan icon while it scans: apart from the warnings and the selected side's accent. Personal build: made from the
- * theme (half way from the accent to TRANSMIT, a lavender on the default theme), so it follows THEME */
-#define COLOR_SCAN THEME_Mix(COLOR_ACCENT, COLOR_TX, 1u, 2u)
-
 /* The top bar: the theme's bar color as it is (THEME sets it; 2026-12-16, a blue one is picked there, not mixed here) */
 static uint16_t bar_color(void) { return COLOR_BAR; }
 
@@ -899,8 +895,8 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			ST7735S_FillRect(0, (uint8_t)(y + PANEL_H - 1), LCD_WIDTH, 1, active ? COLOR_ACCENT : COLOR_BAR);
 	}
 	const char *after = v->single ? s->head : s->sub, *was_after = v->single ? o->head : o->sub;
-	/* scanning: a SCAN tag at the right of the selected side's header, lavender, green while stopped on a signal (in
-	 * the place of the time since heard, or of the S reading on two sides) */
+	/* scanning: a SCAN tag at the right of the selected side's header, the accent (blue), green while stopped
+	 * on a signal (in the place of the time since heard, or of the S reading on two sides) */
 	bool sc = active && v->scan, sc_was = was && s_shown.scan;
 	bool a = ago(s) && !sc, changed = full || a != (ago(o) && !sc_was) || sc != sc_was
 	                                  || (sc && v->scan_hold != s_shown.scan_hold);
@@ -948,7 +944,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 	if (changed && (!txh || txend < LCD_WIDTH))   /* SCOPE VIEW: from where the TX frequency ends */
 		ST7735S_FillRect(txh ? txend : 91u, (uint8_t)(y + 1), (uint8_t)(LCD_WIDTH - (txh ? txend : 91u)), 9, s_bg);
 	if (sc && changed)
-		pill_on(LCD_WIDTH - 2u - 27u, (uint8_t)(y + 1), "SCAN", v->scan_hold ? COLOR_RX : COLOR_SCAN, s_bg);
+		pill_on(LCD_WIDTH - 2u - 27u, (uint8_t)(y + 1), "SCAN", v->scan_hold ? COLOR_RX : COLOR_ACCENT, s_bg);
 	if (a && (changed || differ(s->since, o->since) || s->since_new != o->since_new))
 		draw_ago(s, (uint8_t)(y + 2), txh ? 3u : 6u);
 	/* two sides: the side's own S reading at the right of its header, in the color of its strength ("S9+10"); "TX"
