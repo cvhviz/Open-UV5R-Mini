@@ -4,7 +4,8 @@
 This branch is [@cvhviz](https://github.com/cvhviz)'s personal build of Open UV-5R Mini. It is not the official
 firmware, whose README follows this note unchanged. It adds SCOPE VIEW and a large SINGLE VFO view, themed menus and
 key badges, a priority channel, zones written on the radio, and FM RADIO with a DIAL view and a fuller RDS page. It is
-tested mostly on the PC and in the emulator, and one NRFB radio runs it. No build is known to be safe to flash.
+tested mostly on the PC and in the emulator, and earlier builds of it have run on one NRFB radio. No build is known to
+be safe to flash.
 
 | SCOPE VIEW | SINGLE VFO | DUAL WATCH | Key help | FM RADIO, DIAL | RDS page |
 | --- | --- | --- | --- | --- | --- |

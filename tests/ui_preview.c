@@ -1203,9 +1203,17 @@ int main(int argc, char **argv)
 		}
 		strcpy(m.corner, "11/51");
 		m.value = "3";
+		{                                           /* each setting's value at the right of its row, as app.c's
+		                                             * row_value gives them (made-up values) */
+			static const char *const VAL[] = { "OFF", "+", "0.600", "HIGH", "WIDE", "FM", "12.5K", "3", "OFF" };
+
+			for (int r = 0; r < UI_MENU_LIST_ROWS; r++)
+				m.right[r] = VAL[r];
+		}
 		UI_MenuDrawSys(&m, true);
 		snprintf(path, sizeof path, "%s/menu_channel.ppm", dir);
 		dump(path);
+		memset(m.right, 0, sizeof m.right);         /* the scenes after this one are as they were */
 
 		m.sel = 1;                                  /* CH NAME, item 2, being edited */
 		m.top = 0;
@@ -1795,8 +1803,8 @@ int main(int argc, char **argv)
 		 * station, and the lines of a module before 2.10. */
 		{
 			static const struct { const char *shot, *right; const char *l[UI_RDS_LINES]; } P[] = {
-				{ "rds_full", "101.1", { "WOPN    ", "WOPN|COUNTRY|TP|M", "NOW PLAYING: SOME ", "SONG BY SOMEONE ON ",
-				  "WOPN 101.1", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|21:45 11-26 -5H", "AF|101.1 103.3",
+				{ "rds_full", "101.5", { "WOPN FM ", "WOPN|COUNTRY|TP|M", "NOW PLAYING: SOME ", "SONG BY SOMEONE ON ",
+				  "WOPN 101.5", "PI|7B33 ECC A0", "PTYN|COUNTRY!", "TIME|21:45 11-26 -5H", "AF|101.5 103.3",
 				  "G108D S3 D420", "11", "BAD 3%" } },
 				{ "rds_empty", "88.1", { "", "NO PI", "", "", "", "PI|", "PTYN|", "TIME|", "AF|", "G0 S0 D0", "00", "" } },
 				{ "rds_pilot", "88.1", { "", "NO PI", "", "", "", "PI|", "PTYN|", "TIME|", "AF|", "G12 S0 D0", "01",
