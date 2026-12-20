@@ -80,7 +80,7 @@ no picture of one here.
 | FREQ COPY and TONE SCAN | Built into the system as stock has them, with TONE SCAN as FREQ COPY's 0 key, and on BUTTON MAP | FREQ COPY is an app |
 | BUTTON MAP | FREQ COPY as an action. A radio whose keys were never saved starts with `=` SCAN, `=` twice FREQ COPY, A/B HOLD WATCH MODE and MENU HOLD the HEARD app, besides `=` HOLD MONITOR and LAMP | Only `=` HOLD (MONITOR) and LAMP are set |
 | Airband and broadcast FM | An 8.33 kHz airband step shown by channel names. Memory channels in 87.5 to 108 MHz open in WFM, and a channel keeps the width chosen on it. AM FIX is out of the menu and off, with airband received as stock does | AM FIX in the menu |
-| APP CALLS | Whether a call on a channel pauses an open app: ALL, NOT FM, OFF | A call pauses the app |
+| CALL BREAK-IN | Whether a call on a channel interrupts an open app: ALL APPS, NOT FM APP (the FM RADIO app plays on, other apps give way), NEVER. It does nothing on the main screen | A call interrupts the app |
 | FM RADIO views | The main screen's look. A/B goes from the BARS panel to DIAL to the RDS page. The signal bar is 4 rows high. Call sign, program type and stereo as tags, the station's clock in the title bar | A level bar, with a separate RDS page |
 | FM RADIO, DIAL | A slide-rule dial behind glass, 64 to 108 MHz, 1 pixel for each 100 kHz, with a tuning eye. Not tried on a radio | None |
 | FM RADIO, RDS page | PTYN, the clock and AF by the standard. A row says NOT SENT or RECEIVING, so an empty row is explained. Bad blocks, lost syncs and dropped samples are counted on the page | Text lines, with no word on what a station does not send |

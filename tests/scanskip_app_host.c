@@ -36,7 +36,7 @@ static uint8_t record[32];
 static uint8_t s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_BARS };
 #define SCOPE_REC_BARS 3u
-enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };   /* APP CALLS (personal build) */
+enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };   /* CALL BREAK-IN (personal build) */
 static uint8_t s_app_calls;
 static void copy_start(bool full) { (void)full; }   /* BUTTON MAP's FREQ COPY (personal build) */
 #define MOD_HEARD 2                      /* BUTTON MAP's defaults (personal build) */
