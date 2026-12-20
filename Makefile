@@ -305,6 +305,7 @@ check:
 	$(PYTHON) tests/zones_host.py
 	$(PYTHON) tests/theme_host.py
 	$(PYTHON) tests/userfont_host.py
+	$(PYTHON) tests/monitor_host.py
 	$(PYTHON) tests/trim_wire_host.py
 	$(PYTHON) tests/nrfb_regs_host.py
 	gcc -fsyntax-only -std=c11 -Wall -Wextra -Isrc $(FEATURE_FLAGS) $(SRC)

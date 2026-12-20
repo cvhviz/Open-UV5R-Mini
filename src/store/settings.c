@@ -49,7 +49,8 @@ bool SETTINGS_DecodeVfo(const uint8_t rec[32], StockVfo_t *v)
 	v->power = rec[16] ? 1 : 0;
 	v->narrow = (rec[17] & 0x40u) != 0;
 	v->step = rec[19] <= 8 ? rec[19] : 4;
-	v->squelch = (rec[31] & 0xF0u) == 0xA0u && (rec[31] & 0x0Fu) <= 9u ? rec[31] & 0x0Fu : SETTINGS_NO_SQUELCH;
+	v->rx_only = (rec[31] & 0xF0u) == 0xB0u && (rec[31] & 0x0Fu) <= 9u;
+	v->squelch = ((rec[31] & 0xF0u) == 0xA0u || v->rx_only) && (rec[31] & 0x0Fu) <= 9u ? rec[31] & 0x0Fu : SETTINGS_NO_SQUELCH;
 	return true;
 }
 
@@ -154,7 +155,7 @@ void SETTINGS_EncodeVfo(uint8_t rec[32], const StockVfo_t *v)
 	rec[17] = (uint8_t)((rec[17] & ~0x40u) | (v->narrow ? 0x40u : 0u));
 	rec[19] = v->step;
 	if (v->squelch <= 9u)                /* else the byte stays as it was (0xFF from stock) */
-		rec[31] = (uint8_t)(0xA0u | v->squelch);
+		rec[31] = (uint8_t)((v->rx_only ? 0xB0u : 0xA0u) | v->squelch);
 	put_digits(rec + 20, 7, v->offset / 10u);
 }
 
@@ -162,7 +163,8 @@ void SETTINGS_EncodeVfo(uint8_t rec[32], const StockVfo_t *v)
 /* ------------------------------------------------------------------------------------------- saving
  * As stock (settings sub_01E40620, VFOs at 0x01E40836): write the next slot after the current one, then clear the
  * current slot's header bit (table 0x01E5C06D: FE FC F8 F0 E0 C0 80 00, one byte of the header); past the last slot
- * erase the 4 KB sector and write slot 0. A slot the same as the current one is not written again. */
+ * erase the 4 KB sector and write slot 0. A slot the same as the current one is not written again. Ours alone: the
+ * next slot is read first, and one that is not blank starts the log again (stock's own check, if any, is not traced). */
 static int log_append(uint32_t header, uint32_t header_len, uint32_t first, uint32_t size, unsigned max,
                       const uint8_t *slot)
 {
@@ -177,9 +179,19 @@ static int log_append(uint32_t header, uint32_t header_len, uint32_t first, uint
 			;
 		if (k == size)
 			return 0;
-		if (EXTFLASH_Program(first + (i + 1u) * size, slot, size))
-			return -1;
-		return EXTFLASH_Program(header + (i >> 3), &CLEAR[i & 7u], 1);
+		/* The next slot must be blank. It is not when the power went between its write and the header's (or one of
+		 * the two failed): the header still names this slot, a write over the old one cannot read back, and every
+		 * later save failed the same way. Such a slot goes the way of a full log. A write that fails now is said and
+		 * nothing is erased for it, so the last good values still read; what it left of the slot is found here at the
+		 * next save. */
+		EXTFLASH_Read(first + (i + 1u) * size, cur, size);
+		for (k = 0; k < size && cur[k] == 0xFFu; k++)
+			;
+		if (k == size) {
+			if (EXTFLASH_Program(first + (i + 1u) * size, slot, size))
+				return -1;
+			return EXTFLASH_Program(header + (i >> 3), &CLEAR[i & 7u], 1);
+		}
 	}
 	EXTFLASH_Read(SETTINGS_TAIL, tail, sizeof tail);
 	if (tail[26] == 0xF1u)               /* the newer key in the first place, the second free again */

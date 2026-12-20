@@ -499,14 +499,21 @@ static uint32_t rx_freq(void)
  * until it was tuned away and back: a calibration that missed. So after each one, REG_0C bit 9 (CW_PLL_LOCK below)
  * is read every 10 ms; low two reads running, the calibration is done again, CAL alone pulsed (with the blocks on it
  * locked 100 in 100 for CW) and the whole of REG_30 in turn, RX_LOCK_TRIES times at most for each tuning. The bit
- * is only known from transmit: until it has once read locked in receive, a radio whose bit says nothing here
- * gets its tries at power-on and is then left alone (s_lk_dead). */
+ * is only known from transmit, so a radio whose bit says nothing in receive must be left alone in the end
+ * (s_lk_dead). One tuning does not decide that: the radio this was written for starts on the deaf channel, and the
+ * first tuning running out of tries switched the watch off for good, saying nothing. Until the bit has once read
+ * locked, RX_LOCK_BLIND tunings must run out of tries; the ones before the last say so like any other
+ * (s_lk_failed). A radio whose bit is always low here pays three rounds of tries and two false notes after
+ * power-on. */
 #define RX_LOCK_BIT   (1u << 9)
 #define RX_LOCK_WAIT  3u                 /* 10 ms steps after a calibration before the bit is believed */
 #define RX_LOCK_LOW   2u                 /* reads low in a row: not locked */
 #define RX_LOCK_TRIES 6u
+#define RX_LOCK_BLIND 3u                 /* tunings out of tries, the bit never seen locked: it says nothing here */
+#define RX_LOCK_SEEN  0xFFu
 static uint8_t  s_lk_wait, s_lk_low, s_lk_tries;
-static bool     s_lk_seen, s_lk_dead, s_lk_failed, s_lk_retried;
+static uint8_t  s_lk_blind;              /* such tunings so far; RX_LOCK_SEEN once the bit has read locked in receive */
+static bool     s_lk_dead, s_lk_failed, s_lk_retried;
 static uint16_t s_lk_fixed;              /* tunings a new calibration made hear */
 
 static void rx_lock_new(void)            /* just after BK4819_RxOn: a calibration */
@@ -525,7 +532,7 @@ static void rx_lock_tick(void)
 		return;
 	}
 	if (BK4819_ReadRegister(BK4819_REG_0C) & RX_LOCK_BIT) {
-		s_lk_seen = true;
+		s_lk_blind = RX_LOCK_SEEN;
 		s_lk_low = 0;
 		if (s_lk_retried) {
 			s_lk_retried = false;
@@ -537,10 +544,10 @@ static void rx_lock_tick(void)
 		return;
 	s_lk_low = 0;
 	if (s_lk_tries >= RX_LOCK_TRIES) {
-		if (s_lk_seen)
-			s_lk_failed = true;          /* until the next tuning */
-		else
+		if (s_lk_blind != RX_LOCK_SEEN && ++s_lk_blind >= RX_LOCK_BLIND)
 			s_lk_dead = true;            /* the bit has never read locked in receive: it says nothing here */
+		else
+			s_lk_failed = true;          /* until the next tuning */
 		s_lk_retried = false;
 		return;
 	}

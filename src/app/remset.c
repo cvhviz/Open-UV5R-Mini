@@ -11,6 +11,7 @@
 
 #define BOOT_LEN  0x8000u                /* the power-on picture, 128 x 128 RGB565 (app.c splash) */
 #define BOOT_LINE 96u
+#define BOOT_LINES_MAX 8                 /* lines one "boot r" answers: each waits for the link, and nothing else runs */
 #define HAVE_BOOT PROGRAM_ENABLE         /* its reading and writing is in program.c */
 #define FONT_SLOT_LEN 2048u              /* ui/userfont.h: two of them at 0xC8000 */
 #define FONT_LINE     96u
@@ -236,6 +237,8 @@ const char *REMSET_Boot(const char *s)
 		if (!dec(&s, &off))
 			return "boot r OFF";
 		(void)dec(&s, &lines);
+		if (lines > BOOT_LINES_MAX)      /* the page asks for 2 or 4 and goes on from what it got */
+			lines = BOOT_LINES_MAX;
 		for (; lines > 0 && off < (int)BOOT_LEN; lines--) {
 			unsigned n = BOOT_LEN - (unsigned)off < BOOT_LINE ? BOOT_LEN - (unsigned)off : BOOT_LINE;
 			PROGRAM_PictureRead((uint32_t)off, d, n);

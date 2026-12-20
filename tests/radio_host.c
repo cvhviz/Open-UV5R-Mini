@@ -187,8 +187,75 @@ static void make_cal(void)
 	}
 }
 
-int main(void)
+/* The lock watch (rx_lock_tick) on a radio that starts on a frequency that does not lock: REG_0C bit 9 has not yet
+ * read locked in receive. Its state lasts until power-off, so each case is a run of its own (tests/radio_host.py):
+ * "blind" = the bit never reads locked, "blind2" = it does after two tunings. Before 2026-12-20 the first tuning out
+ * of tries switched the watch off for good and said nothing. */
+static int blind(bool seen_later)
 {
+	RADIO_Init();
+	gVfo.squelch = 3;
+	rssi = 60;
+	pll_off = true;
+	for (int n = 0; n < 2; n++) {
+		at(14552000u + (uint32_t)n * 2500u);
+		cal_n = 0;
+		ticks(100);
+#ifdef KIND_NRFB
+		CHECK(cal_n == 6 && RADIO_RxUnlocked(), "blind: tuning %d, never seen locked: six tries, then said (%d, %d)",
+		      n + 1, cal_n, RADIO_RxUnlocked());
+		ticks(100);
+		CHECK(cal_n == 6 && RADIO_RxUnlocked(), "blind: no more tries on that tuning (%d)", cal_n);
+#else
+		CHECK(cal_n == 0 && !RADIO_RxUnlocked(), "blind: not looked at on NRF (%d)", cal_n);
+#endif
+	}
+	if (seen_later) {                        /* the bit works after all: the watch stays on for good */
+		pll_off = false;
+		at(14560000u);
+		ticks(10);
+		CHECK(!RADIO_RxUnlocked(), "blind2: locked, nothing said");
+		pll_off = true;
+		for (int n = 0; n < 4; n++) {
+			at(14570000u + (uint32_t)n * 2500u);
+			cal_n = 0;
+			ticks(100);
+#ifdef KIND_NRFB
+			CHECK(cal_n == 6 && RADIO_RxUnlocked(), "blind2: once seen locked, tuning %d out of tries is said (%d, %d)",
+			      n + 1, cal_n, RADIO_RxUnlocked());
+#else
+			CHECK(cal_n == 0 && !RADIO_RxUnlocked(), "blind2: not looked at on NRF (%d)", cal_n);
+#endif
+		}
+	} else {
+		at(14560000u);
+		cal_n = 0;
+		ticks(100);
+#ifdef KIND_NRFB
+		CHECK(cal_n == 6 && !RADIO_RxUnlocked(), "blind: the third tuning out of tries: the bit says nothing, no note (%d, %d)",
+		      cal_n, RADIO_RxUnlocked());
+		at(14570000u);
+		cal_n = 0;
+		ticks(100);
+		CHECK(cal_n == 0 && !RADIO_RxUnlocked(), "blind: and the radio is left alone from then on (%d)", cal_n);
+		pll_off = false;
+		at(14580000u);
+		cal_n = 0;
+		ticks(100);
+		CHECK(cal_n == 0 && !RADIO_RxUnlocked() && RADIO_RxRelocks() == 0, "blind: also when the bit reads locked later");
+#else
+		CHECK(cal_n == 0 && !RADIO_RxUnlocked(), "blind: not looked at on NRF (%d)", cal_n);
+#endif
+	}
+	printf(fails ? "radio_host (TX %d, %s): %d FAILED\n" : "radio_host (TX %d, %s): all passed\n", RADIO_ENABLE_TX,
+	       seen_later ? "blind2" : "blind", fails);
+	return fails != 0;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc > 1)
+		return blind(!strcmp(argv[1], "blind2"));
 	RADIO_Init();
 
 	/* band switch outputs on receive */

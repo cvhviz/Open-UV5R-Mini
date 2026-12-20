@@ -37,7 +37,8 @@ Settings are kept the stock way (`ENABLE_SAVE`, on): at power-on the app reads t
 squelch, key beep, each side's VFO (frequency, tones, power, width, step, shift) and channel, and our own extra bytes
 (volume, FM station, APRS settings). Each side keeps its own squelch (MENU → SQUELCH, the side's own settings, or
 F + UP/DOWN change the selected side's), kept in byte 31 of that side's VFO record; stock's one squelch byte holds the
-selected side's, and a side with nothing in byte 31 yet (a log stock wrote) starts with that.
+selected side's, and a side with nothing in byte 31 yet (a log stock wrote) starts with that. POWER OFF (receive
+only) set on a VFO is kept in the same byte (0xB0 + the squelch, 0xA0 + the squelch without it).
 
 Broadcast FM in the VFO (with `ENABLE_APP_FM`): tune the VFO into 87.5–108 MHz and it switches to the **WFM**
 bandwidth and plays the station through the MCU's own FM receiver, without opening FM RADIO; tune out of 64–108 MHz

@@ -39,6 +39,12 @@ int EXTFLASH_Program(uint32_t addr, const uint8_t *buf, uint32_t len)
 		outside++;
 		return -1;
 	}
+	if (fail_next == 2) {                      /* the power going in the middle: half of it written, and no answer */
+		fail_next = 0;
+		for (uint32_t i = 0; i < len / 2u; i++)
+			flash[addr + i] &= buf[i];
+		return -1;
+	}
 	if (fail_next) {
 		fail_next = 0;
 		return -1;
@@ -65,6 +71,7 @@ static void set_vfo(int side, uint32_t f, uint16_t rx, uint16_t tx, uint8_t powe
 	v->freq = f; v->rx_tone = rx; v->tx_tone = tx; v->power = power; v->narrow = narrow; v->step = step;
 	v->shift = side ? 0 : -1;
 	v->squelch = SETTINGS_NO_SQUELCH;
+	v->rx_only = false;
 	v->offset = side ? 0 : 60000u;
 }
 
@@ -170,6 +177,21 @@ int main(int argc, char **argv)
 		CHECK(rec[31] == 0xA0 && SETTINGS_DecodeVfo(rec, &v) && v.squelch == 0, "squelch 0 reads back");
 		rec[31] = 0xAC;
 		CHECK(SETTINGS_DecodeVfo(rec, &v) && v.squelch == SETTINGS_NO_SQUELCH, "squelch 12: not set");
+		/* POWER OFF (receive only) in the same byte: 0xB0 + level */
+		gStock.vfo[0].squelch = 4;
+		gStock.vfo[0].rx_only = true;
+		SETTINGS_EncodeVfo(rec, &gStock.vfo[0]);
+		CHECK(rec[31] == 0xB4 && SETTINGS_DecodeVfo(rec, &v) && v.squelch == 4 && v.rx_only,
+		      "receive only with squelch 4: byte 31 0xB4, both read back (%02X)", rec[31]);
+		gStock.vfo[0].rx_only = false;
+		SETTINGS_EncodeVfo(rec, &gStock.vfo[0]);
+		CHECK(rec[31] == 0xA4 && SETTINGS_DecodeVfo(rec, &v) && v.squelch == 4 && !v.rx_only,
+		      "and off again: byte 31 0xA4 (%02X)", rec[31]);
+		rec[31] = 0xBC;
+		CHECK(SETTINGS_DecodeVfo(rec, &v) && v.squelch == SETTINGS_NO_SQUELCH && !v.rx_only, "0xBC: neither is set");
+		rec[31] = 0xFF;
+		CHECK(SETTINGS_DecodeVfo(rec, &v) && !v.rx_only, "stock's 0xFF: not receive only");
+		gStock.vfo[0].squelch = SETTINGS_NO_SQUELCH;
 	}
 
 	/* saving on a blank log: slot 1 written, header bit 0 cleared (as stock: slot 0 is the blank current one) */
@@ -241,6 +263,63 @@ int main(int argc, char **argv)
 	CHECK(SETTINGS_SaveSettings() == -1, "failed write reported");
 	SETTINGS_Load();
 	CHECK(gStock.raw[SET_SQUELCH] == 9, "after a failed write the last good value reads");
+
+	/* The slot after the current one is not blank: the power went between its write and the header's, or its write
+	 * failed part way. Before 2026-12-20 the next save wrote over it, could not read it back, and every save after
+	 * that failed the same way. Now the log starts again, as a full one does, and FIND HUB's bytes are kept. */
+	{
+		uint8_t tail[SETTINGS_TAIL_LEN], h[8];
+		uint32_t i = 0;
+		int bad = 0;
+
+		/* settings: a whole slot written (another squelch), its header bit not */
+		while (!(flash[0x9000 + (i >> 3)] >> (i & 7) & 1))
+			i++;
+		CHECK(i < SETTINGS_SET_MAX, "settings: room for a next slot (%u)", (unsigned)i);
+		memcpy(flash + 0x9010 + (i + 1u) * 0x60, flash + 0x9010 + i * 0x60, 0x60);
+		flash[0x9010 + (i + 1u) * 0x60] = 1;
+		memcpy(tail, flash + SETTINGS_TAIL, sizeof tail);
+		SETTINGS_Load();
+		CHECK(gStock.raw[SET_SQUELCH] == 9, "a slot with no header bit: the one before it still reads");
+		erases = 0;
+		for (int n = 0; n < 3; n++) {
+			gStock.raw[SET_SQUELCH] = (uint8_t)(4 + n);
+			bad += SETTINGS_SaveSettings() != 0;
+			SETTINGS_Load();
+			bad += gStock.raw[SET_SQUELCH] != 4 + n;
+		}
+		CHECK(!bad && erases == 1, "settings: saved over a slot that is not blank, three times, one erase (%d bad, %d)",
+		      bad, erases);
+		CHECK(flash[0x9000] == 0xFC && !memcmp(tail, flash + SETTINGS_TAIL, sizeof tail),
+		      "settings: the log started again, FIND HUB's bytes kept (%02X)", flash[0x9000]);
+
+		/* the same with the write stopped half way, which is how the slot gets like that */
+		gStock.raw[SET_SQUELCH] = 1;
+		fail_next = 2;
+		CHECK(SETTINGS_SaveSettings() == -1, "settings: half a write is reported");
+		SETTINGS_Load();
+		CHECK(gStock.raw[SET_SQUELCH] == 6, "and the last good value reads");
+		gStock.raw[SET_SQUELCH] = 1;
+		erases = 0;
+		CHECK(SETTINGS_SaveSettings() == 0 && erases == 1 && SETTINGS_Load() && gStock.raw[SET_SQUELCH] == 1,
+		      "settings: the next save gets through (%d erases)", erases);
+
+		/* the VFO log */
+		EXTFLASH_Read(SETTINGS_VFO_HDR, h, SETTINGS_VFO_HDR_LEN);
+		for (i = 0; !(h[i >> 3] >> (i & 7) & 1); i++)
+			;
+		CHECK(i < SETTINGS_VFO_MAX, "VFOs: room for a next slot (%u)", (unsigned)i);
+		memset(flash + SETTINGS_VFO_LOG + (i + 1u) * SETTINGS_VFO_SLOT, 0x5A, 10);
+		SETTINGS_Load();
+		erases = 0;
+		gStock.vfo[0].freq = 14600000u;
+		CHECK(SETTINGS_SaveVfos() == 0 && erases == 1, "VFOs: saved over a slot that is not blank (%d erases)", erases);
+		gStock.vfo[0].freq = 0;
+		CHECK(SETTINGS_Load() && gStock.have_vfo && gStock.vfo[0].freq == 14600000u, "VFOs: and read back");
+		gStock.vfo[0].freq = 14601250u;
+		CHECK(SETTINGS_SaveVfos() == 0 && erases == 1 && SETTINGS_Load() && gStock.vfo[0].freq == 14601250u,
+		      "VFOs: the save after it is an ordinary one");
+	}
 
 	/* a bad CRC on the current slot: defaults, as stock */
 	{

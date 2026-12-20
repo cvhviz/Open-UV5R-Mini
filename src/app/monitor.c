@@ -16,6 +16,7 @@ bool (*gMonApp)(const char *args);
 typedef struct { char line[200]; uint8_t n; } Link_t;
 static Link_t  s_cable, s_bt;
 static const char *s_why;                 /* what a refused command answers, if it says */
+#define MON_WHY_MAX 106u                 /* its longest, in characters; a longer one is cut (feed) */
 static bool    s_on_bt;                  /* the command being run came over Bluetooth: its replies go back there */
 static bool    s_events = true;
 static uint32_t s_pic_ms;                /* when !pic last came */
@@ -392,8 +393,14 @@ static void feed(Link_t *k, bool bt, const uint8_t *in, int got)
 				s_why = 0;
 				ok = run(l);
 				if (!ok && s_why) {
-					char b[64];
-					put(put(b, "@err "), s_why);
+					/* the reason is as long as its writer made it (remset.c's longest is 90 characters): copied
+					 * up to the buffer's end and no further. tests/monitor_host.py checks that each one fits. */
+					char b[MON_WHY_MAX + 6u];
+					unsigned n = 5;
+					put(b, "@err ");
+					for (const char *p = s_why; *p && n < sizeof b - 1u; p++)
+						b[n++] = *p;
+					b[n] = 0;
 					MON_Line(b);
 				} else
 					MON_Line(ok ? "@ok" : DEBUGGING ? "@err ? (ping state screen pic r w rb bk bkdump key app events up set boot)"

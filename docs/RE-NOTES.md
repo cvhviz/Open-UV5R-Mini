@@ -316,7 +316,10 @@ Receive did not check the lock. On an NRFB (2026-12-19) a channel went deaf, the
 cycle, until it was tuned away and back. Since then `rx_lock_tick` (`src/radio/radio.c`) reads REG_0C bit 9 every 10 ms,
 30 ms after each receive calibration. Two low reads in a row start a new calibration, CAL alone pulsed and the whole of
 REG_30 in turn, six at most for one tuning. The bit is known from transmit only: until it has read locked once in
-receive, a radio whose bit means nothing there stops looking after the six tries at power-on. Not yet tried on a radio.
+receive, a radio whose bit means nothing there stops looking after three tunings have each used their six tries (the
+first two say RX NO LOCK). One tuning was the limit until 2026-12-20, which switched the watch off, silently, on a
+radio that starts on the deaf frequency. Whether the bit reads at all in receive is still not known. Not yet tried on
+a radio.
 
 A trace on that radio recorded a final PA falling step serviced at 4.517 ms. It was due at 4 ms and exceeded the
 old 0.501 ms overrun limit. The ramp uses the elapsed timer count to select the current bias step, allowing

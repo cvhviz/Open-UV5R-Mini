@@ -644,7 +644,9 @@ export function decodeVfo(rec) {
   v.power = rec[16] ? 1 : 0;
   v.narrow = (rec[17] & 0x40) !== 0;
   v.step = rec[19] <= 8 ? rec[19] : 4;
-  v.squelch = (rec[31] & 0xF0) === 0xA0 && (rec[31] & 0x0F) <= 9 ? rec[31] & 0x0F : 0xFF;
+  // byte 31 is Open's: 0xA0 + the side's squelch, or 0xB0 + squelch with POWER OFF (receive only) set on the VFO
+  v.rxOnly = (rec[31] & 0xF0) === 0xB0 && (rec[31] & 0x0F) <= 9;
+  v.squelch = ((rec[31] & 0xF0) === 0xA0 || v.rxOnly) && (rec[31] & 0x0F) <= 9 ? rec[31] & 0x0F : 0xFF;
   return v;
 }
 
@@ -664,7 +666,8 @@ export function encodeVfo(rec, v) {
   out[16] = v.power ? 1 : 0;
   out[17] = (out[17] & ~0x40) | (v.narrow ? 0x40 : 0);
   out[19] = v.step & 15;
-  if (v.squelch <= 9) out[31] = 0xA0 | v.squelch;
+  // receive only is not on the page: as the record had it, unless the caller says
+  if (v.squelch <= 9) out[31] = ((v.rxOnly ?? (old && old.rxOnly)) ? 0xB0 : 0xA0) | v.squelch;
   putDigits(out, 20, 7, Math.floor(v.offset / 10));
   return out;
 }
