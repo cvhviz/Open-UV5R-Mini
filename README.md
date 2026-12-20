@@ -1,3 +1,21 @@
+<!-- personal branch note: this part is the fork's; the official README starts at "Open-UV5R-Mini" below -->
+# Personal build (branch `personal/cvh`)
+
+This branch is [@cvhviz](https://github.com/cvhviz)'s personal build of Open UV-5R Mini. It is not the official
+firmware, whose README follows this note unchanged. It adds SCOPE VIEW and a large SINGLE VFO view, themed menus and
+key badges, a priority channel, zones written on the radio, and FM RADIO with a DIAL view and a fuller RDS page. It is
+tested mostly on the PC and in the emulator, and one NRFB radio runs it. No build is known to be safe to flash.
+
+| SCOPE VIEW | SINGLE VFO | DUAL WATCH | Key help | FM RADIO, DIAL | RDS page |
+| --- | --- | --- | --- | --- | --- |
+| <img src="docs/personal/scope-view-idle.png" width="128" alt="SCOPE VIEW"> | <img src="docs/personal/single-vfo-rx.png" width="128" alt="SINGLE VFO receiving"> | <img src="docs/personal/dual-watch-idle.png" width="128" alt="DUAL WATCH"> | <img src="docs/personal/key-help.png" width="128" alt="The key help"> | <img src="docs/personal/fm-radio-dial.png" width="128" alt="FM RADIO, DIAL"> | <img src="docs/personal/fm-radio-rds.png" width="128" alt="The RDS page"> |
+
+**[What is different, more pictures, and how to build it: docs/PERSONAL-BUILD.md](docs/PERSONAL-BUILD.md)**
+
+The official web flasher and Apps page linked below build the official code, not this branch.
+
+---
+
 # Open-UV5R-Mini
 
 Open-source firmware for the **Baofeng UV-5R Mini** (NRF kind, stock V0.27), written in C and built only with open
