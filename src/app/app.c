@@ -332,8 +332,10 @@ static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main scre
 static uint8_t  s_scope_kind;
 enum { SCOPE_WAVE, SCOPE_BARS };
 #define SCOPE_REC_BARS 3u                /* BARS as MODE_REC keeps it */
-/* APP CALLS (personal build, 2026-12-19): whether a call on a channel takes the receiver from an open app (receive
- * priority, incoming()): in every app, in all but FM RADIO, or never. MODE_REC byte 25 bits 3-4; 0 in older records. */
+/* CALL BREAK-IN (personal build, 2026-12-19; named APP CALLS with ALL, NOT FM, OFF until 2026-12-20, which read as
+ * if it were about FM channels): whether a call on a channel takes the receiver from an open app (receive priority,
+ * incoming()): in every app, in all but the FM RADIO app, or never. Nothing on the main screen reads it. MODE_REC
+ * byte 25 bits 3-4; 0 in older records. */
 enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };
 static uint8_t  s_app_calls;
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
@@ -1471,7 +1473,9 @@ static const char *const L_ROGER[] = { "OFF", "STOCK", "CHIRP 1", "CHIRP 2" };
  * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
  * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
 static const char *const L_WATCH[] = { "SCOPE VIEW", "SINGLE VFO", "DUAL WATCH" };   /* personal build: SCOPE VIEW first (2026-12-19) */
-static const char *const L_APP_CALLS[] = { "ALL", "NOT FM", "OFF" };   /* APP CALLS (s_app_calls) */
+/* CALL BREAK-IN (s_app_calls). At most 10 letters each, the most the value under the list shows large; NOT FM RADIO
+ * (12) would be the only choice of any setting in small letters */
+static const char *const L_APP_CALLS[] = { "ALL APPS", "NOT FM APP", "NEVER" };
 static const char *const L_SCOPE[] = { "WAVE", "BARS" };   /* SCOPE SHOWS (s_scope_kind): what a signal shows */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
@@ -1573,7 +1577,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
 	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
-	CHOICES("APP CALLS",  &s_app_calls,       3, L_APP_CALLS),       /* row 40: a call pauses an open app: all, not FM RADIO, none (RADIO) */
+	CHOICES("CALL BREAK-IN", &s_app_calls,    3, L_APP_CALLS),       /* row 40: a call pauses an open app: all, not FM RADIO, none (RADIO) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -6931,7 +6935,7 @@ static bool incoming(void)
 	}
 #if APP_FM_ENABLE
 	if (s_app && s_app == MODULES_Find(MOD_FMRADIO))
-		return s_app_calls == APP_CALLS_ALL && fm_watch();   /* APP CALLS NOT FM: FM RADIO plays on */
+		return s_app_calls == APP_CALLS_ALL && fm_watch();   /* CALL BREAK-IN NOT FM APP: FM RADIO plays on */
 #endif
 	if ((ms = (uint16_t)(ms + APP_TICK_MS)) < (dw ? 500u : 1000u))
 		return false;

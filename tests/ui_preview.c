@@ -1234,6 +1234,35 @@ int main(int argc, char **argv)
 		snprintf(path, sizeof path, "%s/menu_name.ppm", dir);
 		dump(path);
 
+		{                                           /* the RADIO page on CALL BREAK-IN (app.c SEC_RADIO, row 40), one picture
+		                                             * for each choice: the longest name of any setting whole in its row,
+		                                             * the choice large under the list, and no choice at the row's right
+		                                             * (13 letters leave room for 3) */
+			static const char *const RAD[] = { "A/B", "MEMORY", "WATCH MODE", "ZONE", "PRIORITY", "REPLY SIDE",
+			                                   "TONE SEEN", "CALL BREAK-IN" };
+			static const char *const VAL[] = { "A", "003", "SCOPE VIEW", "ALL", "OFF", "OFF", "ON", 0 };
+			static const char *const PICK[] = { "ALL APPS", "NOT FM APP", "NEVER" };
+
+			for (int k = 0; k < 3; k++) {
+				memset(&m, 0, sizeof m);
+				m.title = "RADIO";
+				m.count = 8;
+				m.sel = 7;
+				m.top = UI_MenuTopSys(m.sel, false);
+				m.cursor = -1;
+				for (int r = 0; r < UI_MENU_SET_ROWS; r++) {
+					m.name[r] = RAD[r];
+					m.num[r] = (uint8_t)(r + 1);
+					m.right[r] = r == 7 ? PICK[k] : VAL[r];
+				}
+				strcpy(m.corner, "08/53");
+				m.value = PICK[k];
+				UI_MenuDrawSys(&m, true);
+				snprintf(path, sizeof path, "%s/menu_breakin_%d.ppm", dir, k);
+				dump(path);
+			}
+		}
+
 		memset(&m, 0, sizeof m);
 		m.title = "SYSTEM";
 		m.count = 16;

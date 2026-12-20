@@ -1029,14 +1029,17 @@ The emulator (every page photographed, `keys_emu`, `text_emu`, `chset_emu`, `zon
 - [ ] Changing a value: the row's value goes while it is changed (it is under the rule), and comes back with the new one after MENU or EXIT; no flicker when moving up and down
 - [ ] A number typed in the menu still goes to its item, and BUTTON MAP's EXIT goes back to SYSTEM on its row
 
-## APP CALLS (personal build)
+## CALL BREAK-IN (personal build; named APP CALLS until 2026-12-20)
 
-MENU, RADIO, APP CALLS: ALL (as before: a call on a channel takes the receiver from an open app until it ends), NOT FM
-(FM RADIO plays on, other apps still give way), OFF (no app gives way). Emulator: `node tests/call_emu.mjs`.
+MENU, RADIO, CALL BREAK-IN: ALL APPS (as before: a call on a channel takes the receiver from an open app until it
+ends), NOT FM APP (the FM RADIO app plays on, other apps still give way), NEVER (no app gives way). They were ALL,
+NOT FM and OFF; what is stored and what each does are the same. It is only about open apps: on the main screen and
+in the menu a channel is heard whatever it says. Emulator: `node tests/call_emu.mjs`.
 
-- [ ] NOT FM: FM RADIO keeps playing while channel A receives; SPECTRUM or SDR still give way to the call
-- [ ] OFF: no app gives way; ALL: as before
-- [ ] The choice is kept over power-off
+- [ ] NOT FM APP: FM RADIO keeps playing while channel A receives; SPECTRUM or SDR still give way to the call
+- [ ] NEVER: no app gives way; ALL APPS: as before
+- [ ] The choice is kept over power-off, and a radio that had NOT FM or OFF shows NOT FM APP or NEVER
+- [ ] The row reads CALL BREAK-IN whole in the RADIO page; its choice shows large under the list when the row is selected (not at the row's right: the name leaves no room, as WATCH MODE's)
 
 ## FM RADIO look, views and RDS (personal build)
 
@@ -1151,7 +1154,7 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       theme's colors, the numbers are in the system font and stay under their ticks
 - [ ] EXIT on DIAL or the RDS page goes to the bars, a second EXIT leaves; EXIT with digits typed on DIAL drops the
       digits first
-- [ ] DIAL, a call comes in (APP CALLS ALL): after the call FM RADIO is on DIAL again; the same after sleep. Left on
+- [ ] DIAL, a call comes in (CALL BREAK-IN ALL APPS): after the call FM RADIO is on DIAL again; the same after sleep. Left on
       DIAL and opened again it is on DIAL; after power off and on, or left from the RDS page, it opens on the bars
 - [ ] FM RADIO 2.8 needs the whole build (system and app): FM RADIO installed from the Apps page (built without the
       dial) on this system still shows the bars, A/B there goes to its RDS page, and nothing is drawn off the panel
@@ -1213,8 +1216,8 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] The menu over FM RADIO, another app opened (APPS, TASKS, ABOUT then 1), SCAN, or FREQ COPY: the station stops
       first, then the app or scan runs as from the main screen; EXIT from that app comes to the menu, and EXIT from
       there to the main screen. FM RADIO's own row in APPS goes back to it with the station still playing
-- [ ] The menu over FM RADIO, a call on the selected side (APP CALLS ALL): the menu goes, the call is heard and shown
-      over FM RADIO's bar, and FM RADIO plays again 5 s after it. With APP CALLS NOT FM the station plays through it
+- [ ] The menu over FM RADIO, a call on the selected side (CALL BREAK-IN ALL APPS): the menu goes, the call is heard and shown
+      over FM RADIO's bar, and FM RADIO plays again 5 s after it. With CALL BREAK-IN NOT FM APP the station plays through it
 - [ ] The menu over FM RADIO, PTT: the station stops and the radio transmits from the main screen, as PTT inside
       FM RADIO
 - [ ] The menu over FM RADIO left alone until the radio sleeps, and SLEEP NOW from it: the station plays on with the
