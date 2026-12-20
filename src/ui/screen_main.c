@@ -769,7 +769,8 @@ static void draw_scope(const UiMain_t *v, bool full)
 			print_right(t, LCD_WIDTH - 2u, SCOPE_TEXT_Y, COLOR_TEXT, 6);
 		}
 	} else {
-		if (o->pk_freq && !full)         /* the PK row goes */
+		if (o->pk_freq)                  /* the PK row goes; also when only the panel's kind changed (spectrum to
+		                                  * wave or scan map): that widens full above, but nothing cleared the screen */
 			ST7735S_FillRect(0, SCOPE_TEXT_Y, LCD_WIDTH, 8, s_bg);
 		draw_step_row(s, os, SCOPE_TEXT_Y, full || o->pk_freq);
 	}

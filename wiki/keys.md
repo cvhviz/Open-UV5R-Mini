@@ -47,7 +47,7 @@ These work on the main screen. A key with a held job acts when it is let go.
 | `5` | spectrum |
 | `6` | transmit power |
 | `7` | VOX on and off (F then `7` only) |
-| `8` | watch mode: single VFO, single watch, dual watch |
+| `8` | watch mode: scope view, single VFO, dual watch |
 | `9` | monitor |
 | `0` | FM radio |
 | `*` | key lock |

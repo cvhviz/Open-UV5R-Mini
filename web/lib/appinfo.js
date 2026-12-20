@@ -67,7 +67,7 @@ export const APPS = [
     text: 'Memory, storage, what is running and the apps. In the SYSTEM menu.',
     news: { '1.1': 'MEMORY and STORAGE in panels; RUNNING as an info page and APPS as the menu\'s list, with the size and where it is stored; keys as badges' } },
   { moved: true, id: 19, sw: 'ENABLE_APP_WATERFALL', name: 'WATERFALL', title: 'Waterfall', cat: 'Tools', img: 'app_waterfall',
-    text: 'The band over time as colours, so you can see what was sent a moment ago. Put the marker on it and tune there.',
+    text: 'The band over time as colors, so you can see what was sent a moment ago. Put the marker on it and tune there.',
     news: { '1.1': 'Keeps its rows when a call comes in', '1.2': 'Up to 1300 MHz' } },
   { moved: true, id: 20, sw: 'ENABLE_APP_FREQLIST', name: 'FREQ LIST', title: 'Frequency list', cat: 'Tools', img: 'app_freqlist',
     text: 'Calling frequencies, APRS, the ISS, marine, air and licence-free channels. Pick one and the VFO goes there.' },
