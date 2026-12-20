@@ -344,7 +344,7 @@ static uint16_t s_spec[UI_SCOPE_N];      /* raw RSSI, 0 = not measured (outside 
 static uint32_t s_spec_f, s_spec_step;
 static uint8_t  s_spec_pk[UI_SCOPE_N];   /* the peak hold, 16ths of a pixel */
 static uint8_t  s_spec_h[UI_SCOPE_N];    /* the spectrum's columns, as drawn (UI_SPEC_MAX high) */
-#define SPEC_PK_FALL       3u            /* the peak hold's fall: 16ths of a pixel each SPEC_EVERY_MS */
+#define SPEC_PK_FALL       3u            /* the peak hold's fall: 16ths of a pixel each SPEC_FALL_MS */
 #define SPEC_SPAN_RAW     80u            /* the spectrum's height at most: 40 dB (raw RSSI is in 0.5 dB) */
 #define SPEC_SPAN_MIN     24u            /* and at least 12 dB, with nothing over the noise */
 static uint8_t s_smap[UI_SCOPE_N];
@@ -7143,8 +7143,17 @@ static void app_result(AppsResult_t r)
 #define WAVE_LO_H         16             /* the lower level's height, 16ths of a pixel of UI_WAVE_MAX's (80) */
 #define WAVE_HI_H         72             /* the upper level's: red from here (rounded to 5 of 5 pixels) */
 #define WAVE_SPAN_LEAST  128             /* the two at least 2 steps (3 dB) apart, 64ths of a step */
-#define SPEC_EVERY_MS    100u            /* a burst of the spectrum this often while nothing is heard */
-#define SPEC_BURST         8u            /* its columns: about 26 ms off the frequency (4 made a sweep 1 s long) */
+/* personal build (2026-12-20): a burst of 8 columns every 100 ms left the frequency about 70 ms at a time, each
+ * ending in a new calibration, and on a radio a modest repeater (443.375 MHz, no tone) never opened the squelch in
+ * SCOPE VIEW; MONITOR held opened it, and SINGLE VFO and DUAL WATCH (300 and 200 ms a side) heard it by themselves.
+ * So the frequency now gets SPEC_DWELL_MS unbroken after each burst, and no burst starts while its own level stands
+ * over what it has been (SPEC_OVER), for up to SPEC_HOLD_MS. */
+#define SPEC_DWELL_MS    400u            /* on the frequency, untouched, after each burst of the spectrum */
+#define SPEC_BURST        14u            /* a burst's columns, every third one: about 50 ms off the frequency */
+#define SPEC_FIELDS (UI_SCOPE_N / SPEC_BURST)   /* bursts to a sweep (3: about 1.35 s) */
+#define SPEC_OVER          6u            /* the frequency's level 3 dB over its own floor: no burst yet */
+#define SPEC_HOLD_MS    1000u            /* for this long at most; then that level is the floor */
+#define SPEC_FALL_MS     100u            /* the peak hold falls this often, between bursts too */
 #define SPEC_SETTLE_US  3200u            /* as the spectrum app (F4HWN's scan delay) */
 #define SPEC_QUIET_MS   1000u            /* and only once nothing has been heard for this long */
 
@@ -7257,16 +7266,30 @@ static void wave_tick(bool fmapp)
 static uint8_t  s_spec_pos;
 static bool     s_spec_swept;
 static uint16_t s_spec_ms, s_spec_quiet, s_spec_lo, s_spec_top;   /* s_spec_top: the strongest lately (auto scale) */
+static uint16_t s_spec_own;              /* the frequency's own level between bursts, 8ths of raw RSSI; 0 = not known */
 
-/* The spectrum: UI_SCOPE_N frequencies one step apart, the active side's in the middle, measured SPEC_BURST at a time
- * every SPEC_EVERY_MS through the spectrum app's probe, back on the frequency after each burst (about 30 % of the time
- * away). Only while nothing at all is heard there (no carrier, tone or not, for SPEC_QUIET_MS: a burst restarts the
- * sub-tone decoder), and not while anything else has the receiver. The floor is the typical column, moved only past SPEC_FLOOR_HYST (2026-12-17: it
- * bobbed a pixel as the quietest column changed). */
+_Static_assert(SPEC_BURST * SPEC_FIELDS == UI_SCOPE_N, "a sweep is a whole number of bursts");
+
+/* the peak hold: up at once, down fall 16ths of a pixel */
+static void spec_peaks(unsigned fall)
+{
+	for (unsigned j = 0; j < UI_SCOPE_N; j++)
+		s_spec_pk[j] = s_spec_pk[j] > s_spec_h[j] * 16u + fall ? (uint8_t)(s_spec_pk[j] - fall) : (uint8_t)(s_spec_h[j] * 16u);
+}
+
+/* The spectrum: UI_SCOPE_N frequencies one step apart, the active side's in the middle, measured through the spectrum
+ * app's probe SPEC_BURST at a time, every third column so each burst moves the whole width. Only while nothing at all
+ * is heard on the frequency (no carrier, tone or not, for SPEC_QUIET_MS), and not while anything else has the
+ * receiver. Between two bursts the frequency is listened to for SPEC_DWELL_MS with nothing written to the chip (about
+ * 89 % of the time on it; the first version was away 30 % in 70 ms pieces and a modest signal never opened), and the
+ * next burst waits while the frequency's own level is over its floor: a signal on its way to opening the squelch.
+ * The spectrum's floor is the typical column, moved only past SPEC_FLOOR_HYST (2026-12-17: it bobbed a pixel as the
+ * quietest column changed). */
 static void spec_tick(bool want)
 {
 	uint32_t step = RADIO_Air833(&gVfo) ? 833u : RADIO_StepAt(gVfo.step);
 	bool busy = RADIO_State() != RADIO_RX || RADIO_Carrier() || RADIO_MonitorOn();
+	uint16_t was = s_spec_ms, own;
 
 	if (gVfo.freq != s_spec_f || step != s_spec_step) {
 		s_spec_f = gVfo.freq;
@@ -7274,25 +7297,49 @@ static void spec_tick(bool want)
 		s_spec_pos = 0;
 		s_spec_swept = false;
 		s_spec_lo = s_spec_top = 0;
+		s_spec_own = 0;
 		s_spec_mark = UI_SCOPE_N;
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
 			s_spec[i] = 0, s_spec_h[i] = 0, s_spec_pk[i] = 0;
 	}
 	s_spec_quiet = busy || s_peek ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
-	if (!want || busy || !s_light_on || s_spec_quiet < SPEC_QUIET_MS || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
+	if (!want || busy || !s_light_on || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
 	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_peek || s_prio_on || s_entry_len || s_mode[s_active]
-	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app)
+	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app) {
+		s_spec_ms = 0;                   /* the receiver was not listening there: the whole time again */
 		return;
-	if ((s_spec_ms += APP_TICK_MS) < SPEC_EVERY_MS)
+	}
+	/* s_spec_ms: how long the frequency has been listened to since the last burst or anything else */
+	if (s_spec_ms < SPEC_DWELL_MS + SPEC_HOLD_MS)
+		s_spec_ms = (uint16_t)(s_spec_ms + APP_TICK_MS);
+	if (s_spec_quiet < SPEC_QUIET_MS) {
+		if (s_spec_ms > SPEC_DWELL_MS)
+			s_spec_ms = SPEC_DWELL_MS;   /* the wait for a level over the floor starts when the sweep may */
 		return;
-	s_spec_ms = 0;
+	}
+	if (s_spec_ms / SPEC_FALL_MS != was / SPEC_FALL_MS)
+		spec_peaks(SPEC_PK_FALL);        /* a pixel in about half a second, the sweep waiting or not */
+	if (s_spec_ms < SPEC_DWELL_MS)
+		return;
+	/* the frequency's own level, read by RADIO_Tick this tick and settled long ago: over what it has been, something
+	 * is there that the chip's squelch has not opened for yet, and going away now would start that again */
+	own = RADIO_Rssi();
+	if (s_spec_own && own >= s_spec_own / 8u + SPEC_OVER && s_spec_ms < SPEC_DWELL_MS + SPEC_HOLD_MS)
+		return;
+	if (!s_spec_own || s_spec_ms >= SPEC_DWELL_MS + SPEC_HOLD_MS)
+		s_spec_own = (uint16_t)(own * 8u);   /* the first, or a carrier that never opens: the floor from here on */
+	else if (own * 8u < s_spec_own)
+		s_spec_own = (uint16_t)((s_spec_own + own * 8u) / 2u);   /* down fast, up an eighth of the way */
+	else
+		s_spec_own = (uint16_t)(s_spec_own - s_spec_own / 8u + own);
 	RADIO_ProbeBegin();
 	for (unsigned n = 0; n < SPEC_BURST; n++) {
-		uint8_t i = s_spec_pos;
+		/* every third column: 0, 3, .. 39, then 1, 4, .. 40, then 2, 5, .. 41 */
+		uint8_t i = (uint8_t)(s_spec_pos % SPEC_BURST * SPEC_FIELDS + s_spec_pos / SPEC_BURST);
 		int32_t f = (int32_t)s_spec_f + ((int32_t)i - (int32_t)(UI_SCOPE_N / 2u)) * (int32_t)step;
 		uint16_t r = f > 0 && FREQ_OK((uint32_t)f) ? RADIO_ProbeRssi((uint32_t)f, SPEC_SETTLE_US) : 0u;
-		/* as the app: a rise shows at once, a fall halves the gap each sweep */
-		s_spec[i] = r >= s_spec[i] || !s_spec_swept ? r : (uint16_t)((s_spec[i] + r) / 2u);
+		/* a rise shows at once, a fall leaves a quarter of the gap each sweep (the app halves it, twice as often) */
+		s_spec[i] = r >= s_spec[i] || !s_spec_swept ? r : (uint16_t)((s_spec[i] + 3u * r) / 4u);
 		if (++s_spec_pos >= UI_SCOPE_N) {
 			uint16_t best = 0;
 			uint32_t sum = 0;
@@ -7310,12 +7357,13 @@ static void spec_tick(bool want)
 				/* the floor: the typical column (the middle one), moved only past SPEC_FLOOR_HYST */
 				s_spec_lo = floor_follow(s_spec_lo, scope_rank(s_spec, 0, 2u), SPEC_FLOOR_HYST);
 				s_spec_mark = best >= sum / k + 20u ? (uint8_t)m : UI_SCOPE_N;   /* 10 dB over the average */
-				/* auto scale: the strongest at once, then down an eighth of the way each sweep */
-				s_spec_top = best >= s_spec_top ? best : (uint16_t)(s_spec_top - (s_spec_top - best + 7u) / 8u);
+				/* auto scale: the strongest at once, then down a quarter of the way each sweep */
+				s_spec_top = best >= s_spec_top ? best : (uint16_t)(s_spec_top - (s_spec_top - best + 3u) / 4u);
 			}
 		}
 	}
-	RADIO_ProbeEnd();
+	RADIO_ProbeBack();                   /* the frequency alone put back: one calibration, nothing else written */
+	s_spec_ms = 0;
 	/* the height: from the floor to the strongest lately, at least SPEC_SPAN_MIN (the noise not blown up) and at most
 	 * SPEC_SPAN_RAW (a strong station does not flatten the rest) */
 	int span = s_spec_top > s_spec_lo ? (int)(s_spec_top - s_spec_lo) : 0;
@@ -7323,10 +7371,8 @@ static void spec_tick(bool want)
 	for (unsigned j = 0; j < UI_SCOPE_N; j++) {
 		int h = s_spec[j] && s_spec_lo ? ((int)s_spec[j] - (int)s_spec_lo - (int)SPEC_NOISE_RAW) * UI_SPEC_MAX / span : 0;
 		s_spec_h[j] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
-		/* the peak hold: up at once, down SPEC_PK_FALL 16ths of a pixel a burst (a pixel in about half a second) */
-		s_spec_pk[j] = s_spec_pk[j] > s_spec_h[j] * 16u + SPEC_PK_FALL ? (uint8_t)(s_spec_pk[j] - SPEC_PK_FALL)
-		                                                               : (uint8_t)(s_spec_h[j] * 16u);
 	}
+	spec_peaks(0);
 }
 
 /* every tick: what SCOPE VIEW's panel shows, while it is on the main screen; and FM RADIO's wave and bars, the same

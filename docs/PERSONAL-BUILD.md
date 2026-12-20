@@ -61,7 +61,7 @@ no picture of one here.
 | Area | The personal build | The official firmware |
 | --- | --- | --- |
 | WATCH MODE | SCOPE VIEW, SINGLE VFO, DUAL WATCH, in that order. SCOPE VIEW takes SINGLE WATCH's place | SINGLE VFO, SINGLE WATCH, DUAL WATCH |
-| SCOPE VIEW | One side, with a panel under its tags: the spectrum around the frequency while quiet (peak hold, auto scale, a steady floor, the strongest signal's frequency), the voice as WAVE or BARS while a signal is heard (SCOPE SHOWS in the menu), and a scan map while scanning | None |
+| SCOPE VIEW | One side, with a panel under its tags: the spectrum around the frequency while quiet (peak hold, auto scale, a steady floor, the strongest signal's frequency; the frequency itself is listened to 400 ms at a time between the spectrum's 50 ms bursts, and the spectrum waits while something is on it), the voice as WAVE or BARS while a signal is heard (SCOPE SHOWS in the menu), and a scan map while scanning | None |
 | SINGLE VFO | A large view: the name and the frequency in one large window, with the badges kept | One side shown at the normal size |
 | DUAL WATCH while scanning | The other side is still looked at while one side scans, and the scan goes on 0.5 s after the other side's signal ends | The other side is not checked while a side scans |
 | Signal bar | Falls smoothly, holds a white peak segment, shows broadcast FM's level in color, and is painted only where it changes | No smooth fall or peak hold |
@@ -102,6 +102,8 @@ All on one NRFB radio. These are the ticked lines of [testing.md](../testing.md)
 
 - UP and DOWN while scanning, in VFO and in channels (2026-12-16).
 - The level that SCOPE VIEW's wave reads (REG_6F) follows the received voice (2026-12-17).
+- SCOPE VIEW did not open the squelch for a modest repeater until MONITOR was held, while SINGLE VFO and DUAL WATCH
+  heard it (2026-12-20). The spectrum's timing was changed for that; the change has not been on a radio yet.
 - The main screen's signal bar shows broadcast FM's level, and it matched the reading at the bottom right (2026-12-15).
 - FM RADIO 2.1's level meter fills on a station (2026-12-15).
 - A first report on build `ceb7b19` (2026-12-20, section "First report from a radio"): MENU and EXIT register every
