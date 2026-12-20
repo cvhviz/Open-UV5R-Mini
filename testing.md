@@ -1128,11 +1128,16 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] FM RADIO 2.8, A/B: the bars, then DIAL (the bars' panel is a scale 88 to 108 with a red needle at the station;
       the rest of the screen stays, without a flash), then the RDS page, then the bars. The bottom line says A/B DIAL
       on the bars and A/B RDS on the dial
-- [ ] DIAL: the needle moves with UP/DOWN, a typed frequency and = SEEK, leaves no trace on the ticks and numbers,
-      and RDS fills in as on the bars view
+- [ ] DIAL: the needle (a red pointer 5 wide at the top, its shaft ending over the numbers) moves with UP/DOWN, a
+      typed frequency and = SEEK, leaves no trace on the ticks, never covers a digit of the numbers, and RDS fills in
+      as on the bars view
 - [ ] DIAL below 87.0 MHz (type 760): the scale is 64 to 88; back above (type 1015) it is 88 to 108 again
 - [ ] EXIT on DIAL or the RDS page goes to the bars, a second EXIT leaves; EXIT with digits typed on DIAL drops the
-      digits first; the app opens on the bars each time
+      digits first
+- [ ] DIAL, a call comes in (APP CALLS ALL): after the call FM RADIO is on DIAL again; the same after sleep. Left on
+      DIAL and opened again it is on DIAL; after power off and on, or left from the RDS page, it opens on the bars
+- [ ] FM RADIO 2.8 needs the whole build (system and app): FM RADIO installed from the Apps page (built without the
+      dial) on this system still shows the bars, A/B there goes to its RDS page, and nothing is drawn off the panel
 - [ ] Main screen signal bar (one side and two): rises at once, falls back smoothly, a white peak segment for a
       second; receiving in the S zones (yellow from S9, red from S9+20); WFM read 10 times a second, green, yellow from
       7/10, red from 9/10

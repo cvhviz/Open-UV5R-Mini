@@ -1501,6 +1501,22 @@ int main(int argc, char **argv)
 			UI_FmDraw(&fm, false);
 			if (fm_whole(&fm, "DIAL to BARS"))
 				return 1;
+			{
+				/* a module from before 2.8 has no dial: whatever lies there (not a frequency of the band) is the bars */
+				static uint16_t bars[LCD_HEIGHT][LCD_WIDTH];
+				static const uint16_t BAD[] = { 35164, 639, 1081, 65535 };
+				memcpy(bars, fb, sizeof fb);
+				for (unsigned i = 0; i < sizeof BAD / sizeof *BAD; i++) {
+					fm.dial = BAD[i];
+					UI_FmDraw(&fm, false);
+					if (memcmp(bars, fb, sizeof fb)) {
+						printf("FAIL: dial %u is not the bars\n", BAD[i]);
+						return 1;
+					}
+				}
+				fm.dial = 0;
+				UI_FmDraw(&fm, false);
+			}
 		}
 
 		/* the RDS page (A/B), as the FM app fills it */

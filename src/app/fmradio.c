@@ -67,7 +67,8 @@ static uint16_t s_rt_ms;
 static char     s_ps_last[9];
 static uint8_t  s_ps_flips, s_ps_quiet;
 static bool     s_ps_dyn;
-/* A/B goes round the views; EXIT from the other two goes to the first. Kept while the app is open only. */
+/* A/B goes round the views; EXIT from the other two goes to the first. The dial is kept when the app is entered
+ * again (after a call or sleep paused it, or opened again) while the module's RAM lives; the RDS page is not. */
 enum { VIEW_BARS, VIEW_DIAL, VIEW_RDS };
 static uint8_t  s_view;                  /* the FM screen with its bars, the same with a tuning dial, all of RDS */
 static UiRds_t  s_r;
@@ -556,7 +557,8 @@ static void enter(void)
 	s_f = (UiFm_t){ 0 };
 	s_f.vol = s_vol;
 	s_ok = s_started = false;
-	s_view = VIEW_BARS;
+	if (s_view != VIEW_DIAL)             /* the dial stays over a call or sleep (leave, then enter again) */
+		s_view = VIEW_BARS;
 	freq_text();
 	last_try();
 	copy(s_f.bottom, "STARTING...", sizeof s_f.bottom);
