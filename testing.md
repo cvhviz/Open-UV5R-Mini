@@ -1136,8 +1136,9 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
       numbers get darker toward both ends of the panel
 - [ ] DIAL, UP/DOWN held and = SEEK: the scale moves without flicker or tearing, and the keys and the sound stay as
       quick as on the bars view (the panel is sent whole each step, about 3 ms)
-- [ ] DIAL at the band's ends (type 640, then 1080): the scale stops at 64 and at 108 and the panel beyond it is
-      dark; UP from 108.0 goes to 64.0 with the dark part on the other side
+- [ ] DIAL at the band's ends (type 640, then 1080): the scale stops at 64 and at 108, the glass ends 1 MHz past
+      the last tick (so the end number and the tuning eye are whole on it) and the panel beyond it is dark; UP from
+      108.0 goes to 64.0 with the dark part on the other side
 - [ ] DIAL, the tuning eye: on a strong stereo station a green glow stands behind the needle; on a mono station it is
       yellow, weaker with a weaker signal, and off between stations. It changes without the rest of the panel
       flashing, and RDS still decodes on a station whose level moves around

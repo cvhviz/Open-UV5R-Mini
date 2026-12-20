@@ -1518,7 +1518,7 @@ int main(int argc, char **argv)
 				static const struct { uint16_t t; const char *f; } E[] = {
 					{ 640, "64.0" }, { 760, "76.0" }, { 875, "87.5" }, { 881, "88.1" }, { 909, "90.9" },
 					{ 981, "98.1" }, { 1015, "101.5" }, { 1043, "104.3" }, { 1079, "107.9" }, { 1080, "108.0" },
-					{ 1011, "101.1" }, { 1012, "101.2" }, { 1013, "101.3" }, { 947, "94.7" } };
+					{ 1011, "101.1" }, { 1012, "101.2" }, { 1013, "101.3" }, { 1071, "107.1" }, { 947, "94.7" } };
 				static const struct { uint8_t level; bool stereo; const char *shot; } EYE[] = {
 					{ 0, false, 0 }, { 30, false, "dial2_eye_1" }, { 60, false, "dial2_eye_2" },
 					{ 90, false, "dial2_eye_3" }, { 10, true, "dial2_eye_st1" }, { 60, true, "dial2_eye_st2" },

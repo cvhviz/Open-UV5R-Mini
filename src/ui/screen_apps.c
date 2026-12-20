@@ -562,9 +562,10 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
  *   rows 9-16  a number under each even MHz, the brightest near the needle
  *   row 17     the needle's lower mark, 3 wide
  * The glass is the accent's tint, a fifth at the most, darker toward both ends in 8 steps of 3 columns, and scale
- * and numbers fade with it. Beyond 64 and 108 MHz there is no scale: the dial's dark end. Behind the needle a lamp
- * glows 10 columns to each side as a tuning eye: green with the stereo pilot, else the warning color, in 3
- * strengths by the level, off under a quarter of it.
+ * and numbers fade with it. The scale ends at 64 and at 108 MHz and the glass 1 MHz past each, with no ticks on
+ * that part, so the last tick, its number and the eye are whole on glass at the band's ends; beyond it is the
+ * dial's dark end. Behind the needle a lamp glows 10 columns to each side as a tuning eye: green with the stereo
+ * pilot, else the warning color, in 3 strengths by the level, off under a quarter of it.
  * Every pixel of the 126 x 18 is sent once, in one window, so nothing flashes: 4536 bytes, 3 ms at SPI1's 12 MHz
  * (a step of SEEK each tick too); the eye alone is its 21 columns, 0.5 ms. t is the frequency in 100 kHz. */
 #define FM_DIAL_X   1u                   /* the glass: x 1-126, y 71-88 */
@@ -572,11 +573,13 @@ static void fm_vis(const UiFm_t *f, bool full, uint16_t tint)
 #define FM_DIAL_ROWS 18u
 #define FM_DIAL_MID 62u                  /* the needle's column of the glass */
 #define FM_DIAL_EYE 10u                  /* the lamp's columns to each side */
+#define FM_DIAL_END 10u                  /* the glass past the scale's ends: the eye's width, and an end number's */
 #define FM_DIAL_SHAFT 8u                 /* the needle's last row */
 #define FM_DIAL_NUM 9u                   /* the numbers' first row */
 
 /* a column of the glass: bits 0-7 the number's pixels on rows 9-16, 8-9 the tick (0 none, 1 half a MHz, 2 odd,
- * 3 even), 10-11 the number's brightness (0 the brightest), 12-14 the fade (0-7, 7 full), 15 inside the band */
+ * 3 even), 10-11 the number's brightness (0 the brightest), 12-14 the fade (0-7, 7 full), 15 on the glass (the
+ * band and 1 MHz past each end) */
 static uint16_t s_dial_col[FM_DIAL_N];
 
 static void dial_build(unsigned t)
@@ -586,8 +589,10 @@ static void dial_build(unsigned t)
 		unsigned e = c < FM_DIAL_N - 1u - c ? c : FM_DIAL_N - 1u - c;
 		uint16_t v = (uint16_t)((e >= 21u ? 7u : e / 3u) << 12);
 
+		if (f + FM_DIAL_END >= 640u && f <= 1080u + FM_DIAL_END)
+			v |= 0x8000u;
 		if (f >= 640u && f <= 1080u)
-			v |= (uint16_t)(0x8000u | (f % 10u == 0 ? (f / 10u % 2u ? 2u : 3u) : f % 5u == 0 ? 1u : 0u) << 8);
+			v |= (uint16_t)((f % 10u == 0 ? (f / 10u % 2u ? 2u : 3u) : f % 5u == 0 ? 1u : 0u) << 8);
 		s_dial_col[c] = v;
 	}
 	for (unsigned m = 64u; m <= 108u; m += 2u) {
@@ -596,7 +601,7 @@ static void dial_build(unsigned t)
 		uint16_t cls = (uint16_t)((d < 15u ? 0u : d < 35u ? 1u : 2u) << 10);
 		char txt[3];
 
-		if (at < -8 || at > (int)FM_DIAL_N + 8)
+		if (at < -9 || at > (int)FM_DIAL_N + 8)   /* its columns are at-8 to at+9 with a font 6 wide */
 			continue;
 		txt[0] = (char)('0' + m / 100u);
 		txt[n - 2u] = (char)('0' + m / 10u % 10u);
