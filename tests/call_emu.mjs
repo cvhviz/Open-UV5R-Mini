@@ -66,7 +66,8 @@ await open('TIMER');
 await key('MENU');
 await rx(1);
 check(await until(() => call, 2000), 'a call: ' + call);
-check(/^A: \d+\.\d+$/.test(call), 'side and frequency');
+// both sides are on 145.520 with dual watch on, so which one hears it first is a matter of a few ms
+check(/^[AB]: 145\.520$/.test(call), 'side and frequency: ' + call);
 check((await state()).includes('app TIMER'), 'the app stays');
 await key('5');
 check((await state()).includes('app TIMER') && !!call, 'a key goes to the app');
