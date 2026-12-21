@@ -655,6 +655,31 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 - [ ] A memory scan and a frequency scan stopped on a signal: UP goes on upwards, DOWN downwards (issue 105); the signal stops it again the next time round
 - [ ] A frequency scan goes on from where it is through 660 MHz to 840, through 1300 to 18 MHz, both ways, without looping in a part; EXIT stops it where it is (personal build: it came back)
 
+## Scan audit fixes (2026-12-21, personal build)
+
+From the code, the PC tests and the emulator (`tests/scan_next_host.py`, `tests/scan_candidate_host.py`,
+`tests/scanskip_app_host.py`, `tests/radio_host.py`, `tests/scanfix_emu.mjs`). None of it has been on a radio.
+
+- [ ] A channel scan with several busy channels in a row, then a weak one that just opens the squelch by hand: the scan stops on the weak one too, lap after lap (the level look's noise average no longer counts signals)
+- [ ] A scan list where most channels are busy at a modest level: after a minute of scanning each of them still stops the scan
+- [ ] Issue 23 again: a VFO scan on VHF at the default squelch, and a channel scan over VHF and UHF channels mixed, run as fast as before and do not wait on each quiet step
+- [ ] A scan started right after the band was changed (VFO on 70 cm after a scan on 2 m): the first weak signal is stopped on
+- [ ] `=` (SCAN) tapped and PTT pressed right after it, and a scan started from MENU, SCAN during the end of a transmission (roger beep on): either no scan starts or it stops on signals; it never runs round without stopping on anything
+- [ ] BUTTON MAP with `=` PRESS, `=` DOUBLE or LAMP PRESS on SQUELCH +, SQUELCH -, REVERSE or CH TO VFO, pressed while a channel scan runs: the scan stops (SCAN STOPPED), no channel's squelch is changed, and it stays in channel mode; pressed again with no scan it does its work
+- [ ] MONITOR on a mapped button while a scan moves: nothing happens; on a scan stopped on a signal it opens the squelch as before
+- [ ] VFO scan, 12.5 kHz step, started on a frequency between two steps (146.523 typed) with a signal there, then DOWN: the next frequency looked at is 146.5125, not 146.500
+- [ ] VFO scan down across 118 MHz with the 2.5 kHz step (8.33 kHz in the airband): 118.000, then 117.9975, 117.995 and on down, none passed
+- [ ] In a zone, key 0 on each SCAN ADD channel the scan stops on: the zone's channels with SCAN ADD off are not scanned in their place
+- [ ] Key 0 on every channel of the scan: the bottom line says ALL SKIPPED: UNDONE, and the scan goes on over all of them (it ended with a beep and could not be started again until power-off)
+- [ ] SKIPPED (1 UNDOES) is on the bottom line only while the scan runs; stopping the scan takes it away
+- [ ] A channel skipped with key 0, the scan stopped, that channel dialed with UP or DOWN: a SKIP tag in the note color where a SCAN ADD OFF channel has its gray SKIP tag; key 1 during a scan, or power-off, takes it away
+- [ ] SCAN MODE SEARCH, stopped on a signal that stays on: a new scan start goes one step or channel on and scans from there (it ended at once on the same signal)
+- [ ] Squelch 0, a VFO scan and a channel scan, CARRIER, TIME and SEARCH: the scan moves, stops on a real signal and goes on after it. Say how it sounds: noise is heard for a moment on each candidate
+- [ ] A channel with its own squelch 0 in a scan list of squelch 3 channels: the channel after it is not passed when it has a signal
+- [ ] A strong local signal (another handheld nearby) on a scan channel: stopped on at the first pass, every time
+- [ ] Scan speed over about 100 memory channels with nothing on the air: the same as before these changes
+- [ ] SCAN ADD switched in the menu over an app that scans (NXDN48's 1), a channel deleted there, CH ZONES changed there: the running scan takes the change at once
+
 ## Scan display and progress
 
 Matched SDK builds against upstream `216d599` used the same compiler, options and build identifier

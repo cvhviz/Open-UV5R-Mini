@@ -450,6 +450,61 @@ int main(int argc, char **argv)
 	CHECK(RADIO_State() == RADIO_RX_OPEN && amp, "and a signal opens it");
 	rssi = 60;
 	ticks(30);
+	/* The fast scan's level look (RADIO_ProbeHit) and its noise average (scan audit 2026-12-21: L2, INT-2, M2,
+	 * FREQ-5). Hits stay out of the average, each band has its own, and a scan's start clears them. */
+	{
+		unsigned o, n, hits;
+		uint32_t f0 = gVfo.freq;
+		uint8_t sq0 = gVfo.squelch;
+#define LOOK(f, lv) (gVfo.freq = (f), rssi = (uint16_t)(lv), RADIO_ProbeHit())
+		gVfo.squelch = 3;
+		at(14552000u);
+		o = reg78 >> 8;
+		RADIO_ProbeBegin();
+		RADIO_ProbeFresh();
+		for (n = 0; n < 10; n++)
+			(void)LOOK(14500000u + n * 1250u, o - 28u);
+		for (n = 0, hits = 0; n < 4; n++)                /* four busy channels in a row */
+			hits += LOOK(14520000u + n * 1250u, o + 72u);
+		CHECK(hits == 4 && RADIO_ProbeSure(), "look: strong signals are hits, and far over the open level");
+		CHECK(LOOK(14530000u, o + 8u), "look: a signal 4 dB over the open level right after four busy channels is a hit");
+		CHECK(!RADIO_ProbeSure(), "look: and it is not far over the open level");
+		CHECK(LOOK(14530000u, o + 23u) && !RADIO_ProbeSure() && LOOK(14530000u, o + 24u) && RADIO_ProbeSure(),
+		      "look: far over starts 12 dB over the open level");
+		for (n = 0, hits = 0; n < 60; n++)               /* most of the list busy at a modest level */
+			hits += LOOK(14540000u + n * 1250u, o + 4u);
+		CHECK(hits == 60, "look: channels busy at a modest level stay hits lap after lap (%u of 60)", hits);
+		CHECK(!LOOK(14500000u, o - 28u) && !LOOK(14500000u, o - 5u), "look: the noise, and a level more than 2 dB under the open level, are no hits");
+		/* a band where the noise stands over the open level (issue 23): the hits there are left with no carrier
+		 * (RADIO_ProbeMiss), a few of them teach the average, and the other band's average is not moved by it */
+		for (n = 0; n < 40 && LOOK(44600000u + n * 1250u, o + 14u); n++)
+			RADIO_ProbeMiss();
+		CHECK(n > 0 && n < 12, "look: noise over the open level is learned from hits the squelch did not take (%u)", n);
+		CHECK(!LOOK(44650000u, o + 14u) && LOOK(44650000u, o + 14u + 9u), "look: there a hit must stand out of that noise");
+		CHECK(LOOK(14530000u, o + 4u), "look: the other band keeps its own noise (a weak VHF signal after noisy UHF is a hit)");
+		RADIO_ProbeFresh();
+		CHECK(LOOK(44650000u, o + 14u), "look: a scan's start forgets the noise");
+		/* one strong reading the squelch did not take (a spur, static) moves the average by a step, not by its level */
+		gVfo.squelch = 1;
+		at(14552000u);
+		o = reg78 >> 8;
+		RADIO_ProbeBegin();
+		RADIO_ProbeFresh();
+		for (n = 0; n < 10; n++)
+			(void)LOOK(14500000u + n * 1250u, o - 6u);
+		CHECK(LOOK(14520000u, o + 100u), "look: a spike is a hit");
+		RADIO_ProbeMiss();
+		CHECK(LOOK(14521250u, o + 6u), "look: after a spike left as noise, a signal 6 dB over the noise is still a hit");
+		RADIO_ProbeMiss();
+		RADIO_ProbeMiss();                               /* a second call for the same look counts nothing */
+		CHECK(LOOK(14522500u, o + 6u), "look: and so after that one");
+#undef LOOK
+		RADIO_ProbeEnd();
+		gVfo.squelch = sq0;
+		at(f0);
+		rssi = 60;
+		ticks(30);
+	}
 	gVfo.squelch = 0;
 	at(14552000u);
 	CHECK(RADIO_State() == RADIO_RX_OPEN && amp, "squelch 0 is open");
@@ -1729,11 +1784,14 @@ int main(int argc, char **argv)
 		gVfo.squelch = 1;
 		CALIB_Squelch(gVfo.freq, 1, &o, &c);
 		RADIO_ProbeBegin();
+		RADIO_ProbeFresh();                          /* as app.c's scan_start */
 		for (int i = 0; i < 40; i++) {
+			bool hit;
 			rssi = (uint16_t)(o + (i * 5) % 7);      /* noise, a few counts either way, above the level */
-			hits += i >= 8 && RADIO_ProbeHit();
-			if (i < 8)
-				(void)RADIO_ProbeHit();
+			hit = RADIO_ProbeHit();
+			hits += i >= 8 && hit;
+			if (hit)
+				RADIO_ProbeMiss();                   /* as app.c's scan_tick when the squelch never opened on a hit */
 		}
 		CHECK(!hits, "fast scan: steady noise above the squelch level is not a hit (%d hits)", hits);
 		rssi = (uint16_t)(o + 16);

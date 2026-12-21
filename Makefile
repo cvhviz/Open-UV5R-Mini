@@ -265,6 +265,7 @@ flashimg: ufw
 check:
 	$(PYTHON) tests/battery_full_host.py
 	$(PYTHON) tests/scan_candidate_host.py
+	$(PYTHON) tests/scan_next_host.py
 	$(PYTHON) tests/scanskip_host.py
 	$(PYTHON) tools/mkassets.py --check
 	$(PYTHON) tools/mkapi.py --check

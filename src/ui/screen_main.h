@@ -86,7 +86,8 @@ typedef struct {
 	char     since[5];      /* how long ago something was heard there: "42S", "5M", "2H"; "" = not since power-on */
 	bool     since_new;     /* less than a minute */
 	int8_t   meter;         /* 0..UI_METER_BARS bars lit; -1 = this side isn't tuned now, no meter */
-	bool     scan_skip;     /* a channel left out of the scan list: a SKIP tag (both views, where it fits) */
+	uint8_t  scan_skip;     /* a SKIP tag (both views, where it fits): 1 = a channel left out of the scan list (SCAN
+	                         * ADD off), 2 = in the list but skipped for now (key 0 on a scan stop), in another color */
 	bool     ptt_id;        /* a PTT-ID will be sent on this side: an ID tag (both views, where it fits) */
 	char     heard[7];      /* no receive tone set: the CTCSS or DCS heard on the signal now ("100.0", "D023N"), in green
 	                         * where the receive tone goes; "" = none */

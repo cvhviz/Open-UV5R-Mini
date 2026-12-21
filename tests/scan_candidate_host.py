@@ -12,12 +12,12 @@ OUT.mkdir(parents=True, exist_ok=True)
 app = (ROOT / 'src/app/app.c').read_text()
 
 def function(name):
-    match = re.search(r'^static void ' + name + r'\(void\)\n\{', app, re.M)
+    match = re.search(r'^static void ' + name + r'\((?:void|int dir)\)\n\{', app, re.M)
     assert match, name
     return app[match.start():app.index('\n}', match.end()) + 2]
 
 # Exercise production hop eligibility and tone-delay integration, not a second model of them.
-(OUT / 'app_scan.inc').write_text('\n'.join(function(n) for n in ('scan_hop', 'scan_tick')) + '\n')
+(OUT / 'app_scan.inc').write_text('\n'.join(function(n) for n in ('scan_hop', 'scan_tick', 'scan_start')) + '\n')
 flags = ['-fsanitize=address,undefined'] if '--sanitize' in sys.argv else []
 for fast in (0, 1):
     exe = OUT / ('scan%d' % fast + ('.exe' if os.name == 'nt' else ''))

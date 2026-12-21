@@ -3,24 +3,39 @@
 #include <stdio.h>
 #include "radio/radio.h"
 #include "radio/scan.h"
+#include "radio/scanskip.h"
+#include "store/settings.h"
 
-#define APP_TICK_MS 10u
+static unsigned tick_ms = 10u;           /* the length of an app tick: they vary on a radio */
+#define APP_TICK_MS tick_ms
 #define SWEEP_N 4
+#define UI_SCOPE_N 4u
 Vfo_t gVfo;
-static bool s_sweep, carrier, overlay, broadcast, probe_hit, have_next;
+StockSettings_t gStock;
+static bool s_sweep, carrier, overlay, broadcast, probe_hit, probe_sure, have_next, probing, s_mr;
 static uint16_t s_scan_wait;
-static unsigned hops, probes, applies, carrier_reads;
+static unsigned hops, probes, applies, carrier_reads, begins, misses, fresh;
 static RadioState_t state;
+static ScanSkip_t s_skip;
+static uint8_t s_smap[UI_SCOPE_N], s_smap_col, s_smap_lo, s_entry_len;
 
 bool RADIO_Carrier(void) { carrier_reads++; return carrier; }
 bool RADIO_OverlayOn(void) { return overlay; }
 RadioState_t RADIO_State(void) { return state; }
 bool RADIO_IsAm(void) { return gVfo.mod == MOD_AM || (gVfo.mod == MOD_AUTO && gVfo.freq == 12500000u); }
-void RADIO_ProbeBegin(void) {}
-bool RADIO_ProbeHit(void) { probes++; return probe_hit; }
+/* as radio.c: it refuses while transmitting, and a transmission takes the receiver from a sweep */
+void RADIO_ProbeBegin(void) { if (state != RADIO_TX) { probing = true; begins++; } }
+bool RADIO_Probing(void) { return probing; }
+bool RADIO_ProbeHit(void) { assert(probing && state != RADIO_TX); probes++; return probe_hit; }
+bool RADIO_ProbeSure(void) { return probe_sure; }
+void RADIO_ProbeMiss(void) { misses++; }
+void RADIO_ProbeFresh(void) { fresh++; }
 void RADIO_Apply(void) { applies++; }
+uint32_t SYSTEM_Ms(void) { return 0; }
+void SCANSKIP_Tick(ScanSkip_t *s, uint32_t now) { (void)s; (void)now; }
+static void scan_map(void) {}
 static bool bc_mode(const Vfo_t *v) { (void)v; return broadcast; }
-static void sweep_end(void) { s_sweep = false; }
+static void sweep_end(void) { s_sweep = probing = false; }
 /* personal build: the scan map and dual watch's look at B during a scan (not part of what is tested here) */
 static bool s_dw_runs;
 static bool DW_Due(void) { return false; }
@@ -37,10 +52,11 @@ static bool scan_next(void)
 static void start(unsigned mod, bool tone, ScanResume_t mode)
 {
 	gVfo = (Vfo_t){ .freq = 14652000u, .mod = mod, .squelch = 3, .rx_tone = tone ? 1 : 0 };
-	s_sweep = carrier = overlay = broadcast = false;
+	s_sweep = carrier = overlay = broadcast = probe_sure = probing = false;
 	probe_hit = have_next = true;
 	state = RADIO_RX;
-	hops = probes = applies = carrier_reads = s_scan_wait = 0;
+	tick_ms = 10u;
+	hops = probes = applies = carrier_reads = s_scan_wait = begins = misses = 0;
 	SCAN_Start(1, mode, APP_TICK_MS);
 }
 
@@ -57,12 +73,70 @@ static void wait_until_hop(unsigned ms)
 
 int main(void)
 {
-	/* Normal dwell, including a build without the fast sweep, stays 60 ms. */
+	/* Normal dwell stays 60 ms. Squelch 0 takes the fast look like any other squelch (it was tuned in full at
+	 * each hop); a build without the fast sweep tunes in full as before. */
 	start(MOD_FM, false, SCAN_RESUME_CARRIER);
 	gVfo.squelch = 0;
+	probe_hit = false;
 	scan_hop();
+#if FAST_SCAN
+	assert(applies == 0 && probes == SWEEP_N && s_sweep);
+	SCAN_Stop(); sweep_end();
+#else
 	assert(applies == 1 && probes == 0);
 	wait_until_hop(60);
+#endif
+	/* Squelch 0 (scan audit L5, FREQ-6): the receiver is always open there, and the scan must not take that for
+	 * a signal. It stayed for good on the channel it was started on (CARRIER) and ended at once (SEARCH). */
+	for (unsigned mode = SCAN_RESUME_CARRIER; mode <= SCAN_RESUME_SEARCH; mode++) {
+		start(MOD_FM, false, (ScanResume_t)mode);
+		gVfo.squelch = 0; state = RADIO_RX_OPEN; probe_hit = false;
+		for (unsigned i = 0; i < 7; i++) scan_tick();
+		assert(SCAN_Active() && !SCAN_Holding() && hops >= 1);
+		/* a carrier (the chip's own squelch) is what stops it there */
+		probe_hit = true;
+		for (unsigned i = 0; i < 8 && !SCAN_Checking(); i++) scan_tick();
+		carrier = true; scan_tick();
+		assert(mode == SCAN_RESUME_SEARCH ? !SCAN_Active() : SCAN_Holding());
+		if (mode == SCAN_RESUME_CARRIER) {           /* and 2 s without it lets the scan go on */
+			carrier = false;
+			wait_until_hop(2000);
+		}
+	}
+	/* Not while transmitting (scan audit INT-1): no start, no hop, no look; a sweep the transmitter took the
+	 * receiver from begins again. RADIO_ProbeHit above asserts that no look is taken without the receiver. */
+	gStock.raw[SET_SCAN_MODE] = SCAN_RESUME_CARRIER;
+	start(MOD_FM, false, SCAN_RESUME_CARRIER); SCAN_Stop();
+	state = RADIO_TX; scan_start(+1);
+	assert(!SCAN_Active());
+	state = RADIO_RX; scan_start(+1);
+	assert(SCAN_Active() && fresh == 1 && hops == 0);   /* and a new scan forgets the last one's noise */
+	state = RADIO_TX; probe_hit = false;
+	scan_hop();
+	for (unsigned i = 0; i < 20; i++) scan_tick();
+	assert(hops == 0 && probes == 0 && applies == 0 && !s_sweep);
+	state = RADIO_RX;
+	for (unsigned i = 0; i < 7; i++) scan_tick();
+	assert(hops > 0);
+#if FAST_SCAN
+	assert(probes == hops && s_sweep && begins == 1);
+	state = RADIO_TX; probing = false;               /* RADIO_StartTx in the middle of a sweep */
+	scan_tick();
+	state = RADIO_RX; scan_tick();
+	assert(s_sweep && probing && begins == 2);
+#endif
+	/* SEARCH started again on a signal that stays (FREQ-2): it hops once first. The other modes do not. */
+	for (unsigned mode = SCAN_RESUME_TIME; mode <= SCAN_RESUME_SEARCH; mode++) {
+		start(MOD_FM, false, SCAN_RESUME_CARRIER); SCAN_Stop(); sweep_end();
+		gStock.raw[SET_SCAN_MODE] = (uint8_t)mode;
+		state = RADIO_RX_OPEN; carrier = true; probe_hit = false;
+		scan_start(+1);
+		assert(SCAN_Active() && (hops > 0) == (mode == SCAN_RESUME_SEARCH));
+	}
+	start(MOD_FM, false, SCAN_RESUME_CARRIER); SCAN_Stop(); sweep_end();
+	gStock.raw[SET_SCAN_MODE] = SCAN_RESUME_SEARCH;      /* nothing heard: no hop of its own at the start */
+	scan_start(+1);
+	assert(SCAN_Active() && hops == 0);
 #if FAST_SCAN
 	/* A tone setting by itself must not make a noise-only check longer. */
 	for (unsigned tone = 0; tone < 2; tone++) {
@@ -83,6 +157,36 @@ int main(void)
 		scan_hop();
 		wait_until_hop(300);
 	}
+	/* A hit far over the open level is not noise: the whole 300 ms although no carrier shows (L3, FREQ-1, M1). */
+	start(MOD_FM, false, SCAN_RESUME_CARRIER);
+	probe_sure = true;
+	scan_hop();
+	wait_until_hop(300);
+	/* A hit left with no carrier ever seen was noise, and the level look is told; one with a carrier is not. */
+	start(MOD_FM, false, SCAN_RESUME_CARRIER);
+	scan_hop();
+	wait_until_hop(120);
+	assert(misses == 1);
+	for (unsigned i = 0; i < 3; i++) scan_tick();
+	carrier = true; scan_tick(); carrier = false;
+	wait_until_hop(300 - 40);
+	assert(misses == 1 && hops == 3);
+	/* Slow ticks (L4): the receiver opens on three squelch readings in a row and a tick takes one reading. Two
+	 * ticks of 150 ms used up the 300 ms with two readings and the scan left a steady signal. */
+	start(MOD_FM, false, SCAN_RESUME_CARRIER);
+	scan_hop();
+	tick_ms = 150u; carrier = true;
+	scan_tick(); scan_tick();
+	assert(hops == 1 && !SCAN_Holding());            /* 300 ms gone, two readings: it waits for the third */
+	state = RADIO_RX_OPEN; scan_tick();              /* which opens the receiver */
+	assert(hops == 1 && SCAN_Holding());
+	start(MOD_FM, false, SCAN_RESUME_CARRIER);       /* and with no opening on the third it goes on */
+	scan_hop();
+	tick_ms = 150u; carrier = true;
+	scan_tick(); scan_tick(); carrier = false;
+	assert(hops == 1);
+	scan_tick();
+	assert(hops == 2 && misses == 0);
 	/* A carrier on the last short-window tick keeps 300 ms even if it immediately fades. */
 	start(MOD_FM, false, SCAN_RESUME_CARRIER);
 	scan_hop();
@@ -135,6 +239,7 @@ int main(void)
 	wait_until_hop(60);
 	assert(applies == 2 && probes == 0);
 #endif
-	printf("scan candidates (FAST_SCAN=%d): timing, mode guards, tone waits, resume and sweep checks passed\n", FAST_SCAN);
+	(void)s_smap_col; (void)s_smap_lo; (void)s_entry_len; (void)s_skip;
+	printf("scan candidates (FAST_SCAN=%d): timing, mode guards, tone waits, resume, sweep, squelch 0, transmit and slow-tick checks passed\n", FAST_SCAN);
 	return 0;
 }
