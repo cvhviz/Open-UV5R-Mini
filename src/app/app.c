@@ -1180,7 +1180,8 @@ static void main_view(UiMain_t *v)
 		}
 		if (!s_peek)
 			s_meter_kept = u->meter;
-		/* the noise floor while nothing is heard (the one-side view), steadied as the signal is */
+		/* the noise floor while nothing is heard (the number on the one-side view's bottom line; the bar there is
+		 * empty then, personal build 2026-12-20), steadied as the signal is */
 		static Level_t noise;
 		if (st == RADIO_RX && !u->wfm && RADIO_Rssi()) {
 			int n = (int)RADIO_Rssi() / 2 - 160;
@@ -1397,7 +1398,7 @@ static void main_view(UiMain_t *v)
 		          (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
 		v->bottom_color = COLOR_DIM;
 		/* and the noise floor of the side shown at the right, where it fits ("(B) PMR3 -121DBM"): the bar
-		 * above has no number */
+		 * above is empty while nothing is received */
 		int nf = v->side[v->active].noise;
 		if (nf) {
 			char t[12], *q = t;
