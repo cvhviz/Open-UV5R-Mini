@@ -1055,6 +1055,28 @@ and the header's S reading, RX or TX already says what it is.
 - [ ] A/B, a channel step and a theme from an app: the label is redrawn with the rest, in the theme's gray
 - [ ] The colors still cut at S9 (yellow) and S9+20 (red) on the shorter bar: a signal the bottom line reads as S9 lights the first yellow segment
 
+## RX LIGHT (personal build, 2026-12-20)
+
+MENU, DISPLAY/SOUND, RX LIGHT (under BRIGHTNESS): ON (the default, as the factory firmware: a reception lights the
+screen and the keys and wakes a sleeping radio) or STAY DARK (a screen that is dark when the reception starts stays
+dark until a key or PTT; the sound and the green LED are as always). In the emulator: `node tests/rxlight_emu.mjs`.
+
+- [ ] ON, BACKLIGHT 5S: the screen goes dark, a station comes in: the screen and the keys light, as before
+- [ ] STAY DARK, BACKLIGHT 5S, the screen dark: a station comes in: it is heard at once at full volume, the green LED is on, the screen and the keys stay dark for the whole reception and after it
+- [ ] STAY DARK: a key during that reception lights the screen, and it then stays lit until 5 s after the station ends; the key also does its job
+- [ ] STAY DARK: the screen is lit when the station comes in: it stays lit through the reception, however long, and goes dark 5 s after it
+- [ ] STAY DARK, the radio asleep (SLEEP 1 MIN, or SLEEP NOW): a station comes in: heard, the green LED on in place of the red flash, the screen stays off. Its first syllable may be cut as before (the receiver's listen windows)
+- [ ] After it the red flash comes back, the screen is still off, and an answer within 15 s is heard from its start (the receiver stays on that long); then battery save as before
+- [ ] A key during or after that reception wakes the radio as always: the screen is whole and shows the present state, and that key does nothing else
+- [ ] PTT in the dark (backlight timed out, or asleep): the screen lights and the radio sends, as before
+- [ ] STAY DARK with END BEEP on: the beep is heard after a reception in the dark, asleep too
+- [ ] STAY DARK, the last 10 s before the sleep (the backlight blinks): a station comes in: the screen stays lit if it was lit before the blinking, and goes dark if the backlight had already timed out
+- [ ] STAY DARK with DUAL WATCH, a PRIORITY CH and a scan that stops on a station: the same rule, dark stays dark and lit stays lit
+- [ ] STAY DARK, asleep with FM RADIO playing and CALL BREAK-IN ALL APPS: a call is heard with the screen off, and FM RADIO plays again 5 s after it, the screen still off
+- [ ] An app's news (BITCHAT, TEXT), the timer's end, the charger and a call code that opens an app (DTMF) still light and wake the screen with STAY DARK
+- [ ] The setting is still there after a restart; SCOPE SHOWS, CALL BREAK-IN, WATCH MODE and END BEEP's sound are unchanged by it (one stored byte)
+- [ ] The row reads RX LIGHT with ON or STAY DARK large under the list
+
 ## CALL BREAK-IN (personal build; named APP CALLS until 2026-12-20)
 
 MENU, RADIO, CALL BREAK-IN: ALL APPS (as before: a call on a channel takes the receiver from an open app until it
