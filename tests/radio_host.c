@@ -185,6 +185,8 @@ static void at(uint32_t f) { gVfo.freq = f; RADIO_Apply(); }
 static uint32_t rxband_f, rxband_n;
 void BK4819_RxBand(uint32_t f) { rxband_f = f; rxband_n++; }
 static void ticks(int n) { while (n--) RADIO_Tick(); }
+/* one slow tick as app.c's loop gives it: n steps owed at once, only the last one reads the chip */
+static void slow(int n) { while (--n > 0) RADIO_TickLate(); RADIO_Tick(); }
 
 /* A made-up calibration with the shape of a real one (no radio's own data is kept in the repo). */
 static uint8_t cal[CALIB_LEN];
@@ -674,6 +676,52 @@ int main(int argc, char **argv)
 		rssi = 20;
 		ticks(15);
 		CHECK(RADIO_State() == RADIO_RX && af == BK4819_AF_MUTE, "then the squelch closes");
+
+		/* a slow tick (the menu drawn after a key): the steps it owes are one reading of the chip, not 3 or 25 */
+		rssi = 180;
+		ticks(10);
+		rssi = 20;                           /* the squelch bit closed and the level low, for that one instant */
+		slow(5);
+		CHECK(RADIO_State() == RADIO_RX_OPEN && af == BK4819_AF_FM, "a 50 ms tick on one closed reading: still heard");
+		rssi = 180;
+		ticks(2);
+		rssi = 20;
+		slow(25);
+		CHECK(RADIO_State() == RADIO_RX_OPEN && af == BK4819_AF_FM && amp && led_rx,
+		      "a 250 ms tick on one closed reading: the squelch stays open");
+		rssi = 180;
+		ticks(2);
+		RADIO_MuteRx(100);                   /* the lengths still keep real time over a slow tick */
+		slow(5);
+		CHECK(af == BK4819_AF_MUTE, "a mute of 100 ms is still on 50 ms later");
+		slow(5);
+		CHECK(af == BK4819_AF_FM, "and over after one more tick of 50 ms");
+		{
+			unsigned b = beeps;
+			bool (*hook)(uint16_t, uint16_t) = gRadioBeepHook;
+
+			gRadioBeepHook = 0;              /* the DAC not free: only the BK4819 could play a beep */
+			RADIO_KeyBeep();
+			CHECK(beeps == b && !RADIO_Beeping() && af == BK4819_AF_FM, "a key beep on the chip: not over a station heard");
+			RADIO_Beep(400, 120);
+			CHECK(beeps == b + 1u && RADIO_Beeping(), "a warning beep still plays over it");
+			slow(12);
+			CHECK(!RADIO_Beeping(), "and is 120 ms long over a slow tick");
+			ticks(5);
+			CHECK(RADIO_State() == RADIO_RX_OPEN && af == BK4819_AF_FM, "the station is heard again after it");
+			gRadioBeepHook = cw_beep;
+			beep_hook_calls = 0;
+			RADIO_KeyBeep();
+			CHECK(beep_hook_calls == 1 && beeps == b + 1u, "the key beep on the DAC plays over a station");
+			gRadioBeepHook = 0;
+			rssi = 20;
+			ticks(20);
+			RADIO_KeyBeep();
+			CHECK(beeps == b + 2u && RADIO_Beeping(), "with nothing received the chip plays the key beep as before");
+			slow(4);
+			CHECK(!RADIO_Beeping(), "40 ms long");
+			gRadioBeepHook = hook;
+		}
 		rssi = 180;
 		ticks(10);
 		rssi = (uint16_t)(reg78 & 0xFFu);    /* a dip: under the open level, the chip's squelch still open */
@@ -1739,6 +1787,12 @@ int main(int argc, char **argv)
 		CHECK(cal_n == 1 && !RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed + 1u,
 		      "lock: back from a burst, the bit low for the first three steps: no new calibration, no note (%d, %u)",
 		      cal_n, RADIO_RxRelocks() - fixed);
+		cal_n = 0;                           /* a slow tick with the bit low at that instant: one low read, not two */
+		pll_off = true;
+		slow(5);
+		pll_off = false;
+		ticks(5);
+		CHECK(cal_n == 0 && RADIO_RxRelocks() == fixed + 1u, "lock: a 50 ms tick on one low read: no new calibration (%d)", cal_n);
 #else
 		ticks(100);
 		CHECK(cal_n == 0 && !RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed, "lock: not looked at on NRF (%d)", cal_n);
