@@ -217,7 +217,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] DTMF: hold PTT and press a digit, * or #: the tone goes out while the key is down (1.0.20 sent none)
 - [ ] Signal colors: the one-side bar and the both-sides bar are green below S9, yellow from S9, red from S9+20, with hard cuts; sending is all red
 - [ ] Receiving a steady station: the signal value (the dBm and S reading on the bottom line and in the header) holds still, changing only when the level really moves (averaged over 0.6 s, then a 1 dB dead band), while the bars follow the signal at once; a new or ended signal shows at once; the idle noise floor is as steady
-- [ ] One side: the signal bar is the whole row; receiving, the bottom line has the time at the left and the signal at the right in its strength color, "RX 0:42  S9+10 -79DBM" (both sides: "A 0:42 ..."), from the start; idle, the other side's line has the noise floor at its right where it fits; MONITOR held reads "MONITOR  S2 -121DBM"; on a channel with a receive tone that matches, the time and signal show instead of TONE OK; a tone that does not match still shows NO TONE MATCH
+- [ ] One side: the signal bar is the whole row (personal build: after its label); receiving, the bottom line has the time at the left and the signal at the right in its strength color, "RX 0:42  S9+10 -79DBM" (both sides: "A 0:42 ..."), from the start; idle, the other side's line has the noise floor at its right where it fits; MONITOR held reads "MONITOR  S2 -121DBM"; on a channel with a receive tone that matches, the time and signal show instead of TONE OK; a tone that does not match still shows NO TONE MATCH
 - [ ] MONITOR held on an empty channel: the bar and the S reading show the noise level (one side and both); a weak signal under the squelch shows its level; let go, the meter is empty again
 - [ ] Both sides: a side receiving shows a thin bar across its panel under the name, and its S reading at the right of its header in the same color; sending shows a red bar and "TX"; an idle side shows no bar
 - [ ] DTMF heard: a code of 3 or more digits (a second radio's PTT-ID) shows at the right of the bottom line in yellow, with the RX time still at the left; a single digit (one key tapped on the second radio) is not shown
@@ -1040,6 +1040,20 @@ or 6 segments on a quiet band. It is empty now, as the factory firmware's.
 - [ ] MONITOR held on an empty channel: the bar shows the noise level; let go, it is empty
 - [ ] The gray number at the bottom line's right ("-121") is still there while idle
 - [ ] DUAL WATCH: as before, no bar on an idle side
+
+## Signal bar: its label (personal build, 2026-12-20)
+
+SINGLE VFO, its large-name view and SCOPE VIEW name what the bar shows, in gray at its left. The bar is 33 segments
+from x 29 (42 from x 2 before). DUAL WATCH has no label: its bar is 3 rows high between the big line and the tags,
+and the header's S reading, RX or TX already says what it is.
+
+- [ ] Idle and receiving: RSSI, level with the RX and TX rows' names at the left edge, a small gap before the bar; the bar still ends at the screen's right edge
+- [ ] PTT with MIC METER on: the label changes to MIC and the bar follows the voice; let go, RSSI again with nothing left of the other word
+- [ ] PTT with MIC METER off: TX and the bar all red
+- [ ] A broadcast FM frequency playing in the VFO: FM, and the bar in FM's colors
+- [ ] MONITOR held: RSSI, the bar at the noise level
+- [ ] A/B, a channel step and a theme from an app: the label is redrawn with the rest, in the theme's gray
+- [ ] The colors still cut at S9 (yellow) and S9+20 (red) on the shorter bar: a signal the bottom line reads as S9 lights the first yellow segment
 
 ## CALL BREAK-IN (personal build; named APP CALLS until 2026-12-20)
 

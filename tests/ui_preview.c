@@ -596,6 +596,140 @@ static int simple_scenes(const char *dir)
 	return bad;
 }
 
+/* Personal build (2026-12-20): the one-side signal bar's label, and the bar empty while nothing is received. Each
+ * view (SINGLE VFO's rows, its large view, SCOPE VIEW, and DUAL WATCH, which has no label) idle, receiving, with
+ * MONITOR held on an empty channel, sending with the microphone's meter and without it, and on broadcast FM; each
+ * drawn by changes from the one before and checked against a full redraw. label_<view>_<state>. */
+static int label_scenes(const char *dir)
+{
+	static const char *const VIEW[] = { "single", "big", "scope", "dual" };
+	static const uint8_t band[UI_SCOPE_N] = { 1, 2, 1, 1, 2, 2, 1, 1, 2, 1, 1, 2, 1, 2, 5, 8, 5, 2, 1, 1, 1, 2, 3, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 2, 1, 1, 2 };
+	static const uint8_t talk[UI_SCOPE_N] = { 0, 0, 1, 2, 3, 4, 3, 5, 2, 1, 0, 0, 1, 3, 4, 5, 3, 2, 4, 2, 1, 0, 0, 1, 2, 3, 2, 4, 5, 3, 1, 3, 2, 1, 0, 0, 0, 2, 3, 4, 2, 1 };
+	static uint16_t keep[LCD_HEIGHT][LCD_WIDTH];
+	char path[512];
+
+	for (int view = 0; view < 4; view++) {
+		UiMain_t s;
+		UiSide_t *u = &s.side[0];
+
+		memset(&s, 0, sizeof s);
+		side(u, 14655000u, "005 146.55", UI_TONE_CTCSS, "100.0");
+		strcpy(u->big, "SIMPLEX");
+		u->num = 5;
+		u->head[0] = 0;
+		u->tx_freq = 14655000u;
+		strcpy(u->rx_tone, "100.0");
+		strcpy(u->tx_tone, "100.0");
+		u->step = 1250;
+		u->high_power = true;
+		u->squelch = 3;
+		side(&s.side[1], 44600625u, "CH-003 PMR3", UI_TONE_CTCSS, "88.5");
+		s.side[1].num = 3;
+		s.single = view < 3;
+		s.simple = view == 1;
+		s.battery = 4;
+		strcpy(s.name, "BLUE FOX 42");
+		UI_MainDraw(&s, true);
+		for (int st = 0; st < 6; st++) {
+			static const char *const ST[] = { "idle", "rx", "monitor", "tx_mic", "tx", "fm" };
+			u->state = UI_STATE_IDLE;
+			u->meter = 0;
+			u->dbm = u->dbm_now = 0;
+			u->pk = u->mic = u->fm_level = 0;
+			u->fm_on = u->wfm = false;
+			u->noise = -121;
+			u->freq = 14655000u;
+			strcpy(u->big, "SIMPLEX");
+			s.bottom_split = 0;
+			s.bottom_side = s.single ? 2 : 0;
+			s.bottom_num = 3;
+			s.bottom_color = COLOR_DIM;
+			strcpy(s.bottom, s.single ? "      PMR3       -121" : "");
+			s.scope = view == 2 ? UI_SCOPE_SPEC : UI_SCOPE_NONE;
+			memcpy(s.col, band, sizeof band);
+			s.col_mark = 15;
+			switch (st) {
+			case 1:                      /* a station, S9+10 */
+				u->state = UI_STATE_RX;
+				u->meter = 5;
+				u->dbm = u->dbm_now = -79;
+				u->pk = 70;
+				strcpy(s.bottom, s.single ? "RX 0:42  S9+10 -79DBM" : "A 0:42   S9+10 -79DBM");
+				s.bottom_side = 0;
+				s.bottom_color = COLOR_RX;
+				s.bottom_split = 9;
+				s.bottom_color2 = COLOR_WARN;
+				break;
+			case 2:                      /* MONITOR held, nothing there: the noise */
+				u->state = UI_STATE_RX;
+				u->meter = 1;
+				u->dbm = u->dbm_now = -121;
+				u->pk = 13;
+				strcpy(s.bottom, "MONITOR  S4 -121DBM");
+				s.bottom_side = 0;
+				s.bottom_color = COLOR_RX;
+				break;
+			case 3:
+			case 4:                      /* sending: MIC METER on, then off */
+				u->state = UI_STATE_TX;
+				u->meter = UI_METER_BARS;
+				u->mic = st == 3 ? 1 + 30 : 0;
+				strcpy(s.bottom, "TX 0:12");
+				s.bottom_side = 0;
+				s.bottom_color = COLOR_TX;
+				break;
+			case 5:                      /* broadcast FM playing */
+				u->state = UI_STATE_RX;
+				u->wfm = u->fm_on = true;
+				u->freq = 10110000u;
+				strcpy(u->big, "WOPN-FM");
+				u->meter = 5;
+				u->fm_level = 44;
+				u->pk = 85;
+				strcpy(s.bottom, "               FM -41");
+				s.bottom_side = 0;
+				s.bottom_color = COLOR_INFO;
+				break;
+			default:
+				break;
+			}
+			if (view == 2 && st && st < 5) {   /* SCOPE VIEW: the voice while a signal is heard or sent */
+				s.scope = UI_SCOPE_WAVE;
+				memcpy(s.col, talk, sizeof talk);
+				s.col_mark = UI_SCOPE_N;
+			}
+			UI_MainDraw(&s, false);
+			snprintf(path, sizeof path, "%s/label_%s_%s.ppm", dir, VIEW[view], ST[st]);
+			dump(path);
+			memcpy(keep, fb, sizeof fb);
+			memset(fb, 0xAA, sizeof fb);
+			UI_MainDraw(&s, true);
+			if (memcmp(keep, fb, sizeof fb)) {
+				printf("FAIL: the bar's label, %s %s: drawn by changes differs from a full redraw\n", VIEW[view], ST[st]);
+				return 1;
+			}
+			if (s.single) {
+				/* the label's letters are in x 2-25, the bar starts at x 29: the columns between are the background;
+				 * idle, no segment of the bar is lit (only the unlit track's color and the background in its rows) */
+				int y0 = s.simple ? 79 : 58, h = s.simple ? 9 : 7;
+				for (int y = y0; y < y0 + h; y++) {
+					for (int x = 26; x < 29; x++)
+						if (fb[y][x] != COLOR_BG) {
+							printf("FAIL: %s %s: the gap between the label and the bar is not clear at x %d y %d\n", VIEW[view], ST[st], x, y);
+							return 1;
+						}
+					for (int x = 29; st == 0 && x < LCD_WIDTH; x++)
+						if (fb[y][x] != COLOR_BG && fb[y][x] != COLOR_FAINT) {
+							printf("FAIL: %s idle: the bar has a lit segment at x %d y %d\n", VIEW[view], x, y);
+							return 1;
+						}
+				}
+			}
+		}
+	}
+	return 0;
+}
+
 /* Both sides: B heard while A is selected (its bar and S reading, the signal on the bottom line), A sending (a red bar),
  * ID and SKIP tags, a 10-character name large, the selected side's tint moved by A/B; the 10-character name then a frequency, drawn by changes and checked
  * against a full redraw. */
@@ -777,7 +911,7 @@ static int bar_walk(void)
 			case 6: u->mic = RND(3) ? (uint8_t)RND(UI_MIC_FULL + 2) : 0; break;
 			case 7: u->meter = (int8_t)((int)(RND(UI_METER_BARS + 2)) - 1); break;
 			case 8: u->fm_level = RND(3) ? 0 : (uint8_t)RND(61); break;
-			case 9: u->noise = RND(3) ? (int16_t)(-130 + (int)(RND(30))) : 0; break;
+			case 9: u->fm_on = !RND(3); break;   /* the bar's label: FM */
 			case 10:
 				if (RND(3)) {
 					unsigned d = RND(100);
@@ -2025,6 +2159,8 @@ int main(int argc, char **argv)
 	if (simple_scenes(dir))
 		return 1;
 	if (single_scenes(dir))
+		return 1;
+	if (label_scenes(dir))
 		return 1;
 	if (bar_walk())
 		return 1;
