@@ -140,7 +140,8 @@ bool         RADIO_ProbeWatch(void);     /* probing, every 10 ms: the receiver s
 bool         RADIO_ProbeWatchBusy(void); /* a signal is being looked at: not the time to go to the other side */
 bool         RADIO_ProbeHit(void);       /* probing: a signal on gVfo.freq, near the squelch's level and over the noise */
 uint16_t     RADIO_ProbeLast(void);      /* the raw RSSI RADIO_ProbeHit read last */
-bool         RADIO_ProbeSure(void);      /* that hit is far over the squelch's open level: not noise */
+bool         RADIO_ProbeSure(void);      /* that hit is far over the squelch's open level and over the noise */
+bool         RADIO_ProbeStill(void);     /* tuned in full on it since: the level RADIO_Tick read last is still a signal's */
 void         RADIO_ProbeMiss(void);      /* that hit was left with no carrier seen on it: it was noise */
 void         RADIO_ProbeFresh(void);     /* a scan starts: what RADIO_ProbeHit knows of the noise is forgotten */
 bool         RADIO_Probing(void);

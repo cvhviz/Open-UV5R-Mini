@@ -12,7 +12,10 @@ static UiMain_t s_view;
 Vfo_t gVfo;
 static bool s_scan_fallback, s_mr = true, s_redraw;
 static int s_ch;
-static unsigned s_active, zone, flash_reads, tunes, beeps;
+static unsigned s_active, zone, flash_reads, tunes, beeps, notes;
+static const char NOTE_UNSKIP[] = "ALL SKIPPED: UNDONE";
+#define COLOR_INFO 0
+static void note(const char *text, uint16_t color) { assert(text == NOTE_UNSKIP); (void)color; notes++; }
 static uint32_t now;
 static RadioState_t state = RADIO_RX;
 static bool filled[CHANNEL_COUNT], added[CHANNEL_COUNT], member[CHANNEL_COUNT];
@@ -31,15 +34,19 @@ uint32_t SYSTEM_Ms(void) { return now; }
 RadioState_t RADIO_State(void) { return state; }
 #include "app_scan_view.inc"
 
-/* Independent direct-record reference to the pre-cache scan selection rules. */
+/* Independent direct-record reference to the pre-cache scan selection rules. A zone's channels without SCAN ADD
+ * are scanned only when the zone has no SCAN ADD channel at all, skipped for now or not (scan audit, 2026-12-21). */
 static int reference(int start, int dir) {
-    for (unsigned pass = 0; pass < (zone ? 2u : 1u); pass++) {
-        int n = start;
-        for (unsigned i = 0; i < CHANNEL_COUNT; i++) {
-            n = (n + CHANNEL_COUNT + dir) % CHANNEL_COUNT;
-            if (filled[n] && (added[n] || pass) && (!zone || member[n])
-                && !(s_skip.map[n >> 3] & (1u << (n & 7)))) return n;
-        }
+    bool all = false;
+    int n = start;
+    if (zone) {
+        all = true;
+        for (unsigned i = 0; i < CHANNEL_COUNT; i++) if (filled[i] && added[i] && member[i]) all = false;
+    }
+    for (unsigned i = 0; i < CHANNEL_COUNT; i++) {
+        n = (n + CHANNEL_COUNT + dir) % CHANNEL_COUNT;
+        if (filled[n] && (added[n] || all) && (!zone || member[n])
+            && !(s_skip.map[n >> 3] & (1u << (n & 7)))) return n;
     }
     return -1;
 }
@@ -64,22 +71,32 @@ int main(void) {
         }
         assert(flash_reads == reads); /* hot selection/progress never consult zone/record flash */
     }
-    /* Fallback only when all SCAN ADD members are skipped; timer expiry returns to preferred list. */
+    /* A zone with no SCAN ADD channel at all falls back to all of its channels, and a skip there is kept. */
     memset(filled, 0, sizeof filled); memset(added, 0, sizeof added); memset(member, 0, sizeof member);
     zone = 1; filled[2] = filled[210] = filled[998] = true;
-    member[2] = member[210] = member[998] = true; added[210] = true;
+    member[2] = member[210] = member[998] = true;
     SCANSKIP_Clear(&s_skip, 0); scan_map(); s_ch = 0; SCAN_Start(1, SCAN_RESUME_CARRIER, 10);
+    assert(scan_next() && s_ch == 2 && s_scan_fallback); progress();
+    assert(SCANSKIP_Channel(&s_skip, 210, 5, 0));
+    assert(scan_next() && s_ch == 998 && s_scan_fallback && scan_next() && s_ch == 2); progress();
+    /* With SCAN ADD channels, the others are not scanned when those are skipped for now (they were); timer expiry
+     * brings a skipped one back without rebuilding. */
+    added[210] = added[998] = true;
+    SCANSKIP_Clear(&s_skip, 0); scan_map(); s_ch = 0;
     assert(scan_next() && s_ch == 210 && !s_scan_fallback); progress();
     assert(SCANSKIP_Channel(&s_skip, 210, 5, 0));
-    assert(scan_next() && s_ch == 998 && s_scan_fallback); progress();
+    assert(scan_next() && s_ch == 998 && !s_scan_fallback && scan_next() && s_ch == 998); progress();
     SCANSKIP_Tick(&s_skip, 301000);
     assert(scan_next() && s_ch == 210 && !s_scan_fallback); progress();
-    /* All skipped/empty stops; removing skips takes effect without rebuilding. */
+    /* The only SCAN ADD channels all skipped: the skips are dropped with a note and the scan goes on with them, not
+     * with the zone's other channels and not to an end (it beeped and stopped, and key 1 was a digit by then). */
+    assert(SCANSKIP_Channel(&s_skip, 210, 0, 301000) && SCANSKIP_Channel(&s_skip, 998, 0, 301000));
+    assert(scan_next() && s_ch == 998 && !s_scan_fallback && SCAN_Active() && beeps == 0 && notes == 1);
+    assert(!map_any(s_skip.map));
     for (unsigned n = 0; n < CHANNEL_COUNT; n++) assert(SCANSKIP_Channel(&s_skip, n, 0, 301000));
-    assert(!scan_next() && !SCAN_Active() && beeps == 1);
-    SCANSKIP_Clear(&s_skip, 301000); SCAN_Start(1, SCAN_RESUME_CARRIER, 10);
-    assert(scan_next() && s_ch == 210); progress();
-    memset(filled, 0, sizeof filled); scan_map(); assert(!scan_next());
+    assert(scan_next() && s_ch == 210 && SCAN_Active() && beeps == 0 && notes == 2); progress();
+    /* An empty list stops, with no note about skips. */
+    memset(filled, 0, sizeof filled); scan_map(); assert(!scan_next() && !SCAN_Active() && beeps == 1 && notes == 2);
     /* 999/999 and singleton, then VFO with no invented channel total. */
     zone = 0; memset(filled, 1, sizeof filled); memset(added, 1, sizeof added); scan_map();
     s_mr = false; gVfo.freq = FREQ_MAX; SCAN_Start(1, SCAN_RESUME_CARRIER, 10);

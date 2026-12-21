@@ -3399,6 +3399,7 @@ static uint8_t s_scan_map[CHANNEL_COUNT / 8u + 1u] __attribute__((section(".ram2
 static uint8_t s_scan_zone[CHANNEL_COUNT / 8u + 1u];
 static bool s_scan_fallback;
 static uint16_t s_scan_wait;             /* ms waited for a tone on a carrier */
+static uint8_t s_scan_sq0;               /* squelch 0: the ticks in a row the chip's squelch has read a signal */
 /* Session channel bitmap and a shared 10-slot pool for VFO skips / timed channels.
  * Keep map/f/n in the scan's hot path; timer work runs separately once a second. */
 static ScanSkip_t s_skip __attribute__((section(".ram2.scanskip")));
@@ -3592,6 +3593,7 @@ static void smap_put(uint16_t raw)
 static void scan_hop(void)
 {
 	s_scan_wait = 0;
+	s_scan_sq0 = 0;
 	if (RADIO_State() == RADIO_TX)       /* not under a transmission: scan_tick comes back here after it */
 		return;
 	/* Squelch 0 is looked at as squelch 1 (RADIO_ProbeHit), as any other: it was tuned in full at each hop instead,
@@ -3615,9 +3617,14 @@ static void scan_hop(void)
 			smap_put(RADIO_ProbeLast());
 		}
 		if (stop) {
+			bool fm = !bc_mode(&gVfo) && gVfo.mod != MOD_USB && !RADIO_IsAm();
 			sweep_end();                 /* tuned in full: the squelch decides */
-			/* the short check only for an FM hit that may be noise; one far over the open level gets the whole time */
-			SCAN_Found(!sure && !bc_mode(&gVfo) && gVfo.mod != MOD_USB && !RADIO_IsAm());
+			/* the short check only for an FM hit that may be noise; one far over the open level and the noise gets the
+			 * whole time, as long as its level is still there when the short check would end (scan_tick) */
+			if (fm && sure)
+				SCAN_FoundSure();
+			else
+				SCAN_Found(fm);
 		}
 	}
 }
@@ -3638,13 +3645,27 @@ static void scan_tick(void)
 	if (!SCAN_Holding() && RADIO_State() == RADIO_RX && gVfo.rx_tone && s_scan_wait < 400u && carrier)
 		s_scan_wait = (uint16_t)(s_scan_wait + APP_TICK_MS);
 	else {
-		bool noise = SCAN_Checking() && !SCAN_CarrierSeen();   /* a level hit the chip's squelch has not agreed with */
+		/* A level hit the receiver does not open on is noise to the looks to come (RADIO_ProbeMiss, a small step).
+		 * Also one the chip's squelch bit showed on: by the time it is left three readings were taken and a carrier
+		 * would have opened the receiver. Counted only with no carrier seen, a bit that flickered on noise kept every
+		 * such look a candidate for the whole scan (scan review, 2026-12-21). Not a carrier on a tone channel: that
+		 * is a signal, shut out by its tone, and must not teach the average (scan audit M2). */
+		bool noise = SCAN_Checking() && (!SCAN_CarrierSeen() || !gVfo.rx_tone);
+		bool open = RADIO_State() == RADIO_RX_OPEN;
 		SCAN_SetTick(APP_TICK_MS);
+		if (SCAN_SureDue() && !RADIO_ProbeStill())
+			SCAN_Unsure();               /* the strong reading was static: gone, so no longer wait than for any hit */
 		/* Squelch 0 is always open, so there the chip's own squelch says whether a signal is there (as squelch 1
-		 * would): the scan stopped for good on the channel it was started on (CARRIER), or ended there (SEARCH).
+		 * would, with squelch 1's thresholds in the chip: radio.c squelch_levels): the scan stopped for good on the
+		 * channel it was started on (CARRIER), or ended there (SEARCH). To stop the scan it takes three readings in
+		 * a row, as the receiver takes to open at any other squelch; one reading keeps a stop that was made.
 		 * A look at the other side is due: the next hop waits for it, else a hop's sweep can find the next level hit
 		 * at once and its check would put the look off again, for as long as noise gives hits (on a radio) */
-		if (SCAN_Tick(RADIO_State() == RADIO_RX_OPEN && (gVfo.squelch || carrier)) == SCAN_HOP) {
+		if (!gVfo.squelch) {
+			s_scan_sq0 = !carrier ? 0 : s_scan_sq0 < 3u ? (uint8_t)(s_scan_sq0 + 1u) : 3u;
+			open = open && (SCAN_Holding() ? carrier : s_scan_sq0 >= 3u);
+		}
+		if (SCAN_Tick(open) == SCAN_HOP) {
 			if (noise)
 				RADIO_ProbeMiss();       /* left as noise: the looks to come take it as that */
 			if (!(s_dw_runs && DW_Due()))
@@ -3691,6 +3712,7 @@ static void scan_start(int dir)
 	}
 
 	SCAN_Start(dir, (ScanResume_t)(m <= 2 ? m : 1), APP_TICK_MS);
+	s_scan_sq0 = 0;
 	s_entry_len = 0;
 	/* SEARCH ends on the first signal, so started again on one that stays it ended there at once and never got
 	 * past it: with the squelch open where it starts, it hops once first (as UP does on a stop) */

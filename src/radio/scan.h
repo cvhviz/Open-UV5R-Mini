@@ -18,7 +18,7 @@ typedef enum { SCAN_RESUME_TIME = 0, SCAN_RESUME_CARRIER = 1, SCAN_RESUME_SEARCH
 typedef enum { SCAN_IDLE = 0, SCAN_NONE, SCAN_HOP } ScanAction_t;
 
 #define SCAN_DWELL_MS     60u
-#define SCAN_PROBE_MS     120u   /* FM level hit, not a strong one, with no hardware squelch opening yet; RF validation pending */
+#define SCAN_PROBE_MS     120u   /* FM level hit, not a strong one that stays, with no hardware squelch opening yet; RF validation pending */
 #define SCAN_CHECK_MS     300u   /* on a level hit: the chip's squelch and our debounce need more than a dwell to open */
 #define SCAN_TIME_HOLD_MS 5000u
 #define SCAN_CARRIER_MS   2000u
@@ -32,7 +32,14 @@ bool         SCAN_Checking(void);         /* moving, but a level hit is being ch
 int          SCAN_Dir(void);
 void SCAN_SetDir(int dir);     /* the way it goes, without a new start: a stop on a signal stays until SCAN_Skip */
 void         SCAN_Skip(void);             /* not holding any more: the caller hops */
-void         SCAN_Found(bool fm);         /* FM starts at SCAN_PROBE_MS; other modes (and a strong FM hit) SCAN_CHECK_MS */
+void         SCAN_Found(bool fm);         /* FM starts at SCAN_PROBE_MS; other modes SCAN_CHECK_MS */
+/* A strong FM hit: SCAN_CHECK_MS, the squelch's verdict may come late. But one strong reading may have been static,
+ * so at the time an ordinary hit would be left, with no carrier seen, SCAN_SureDue is true once (after SCAN_SetTick,
+ * before SCAN_Tick): the caller looks at the level again and, if it is gone, SCAN_Unsure leaves the candidate at
+ * SCAN_PROBE_MS as any other. It was 300 ms for every crack of static (scan review, 2026-12-21). */
+void         SCAN_FoundSure(void);
+bool         SCAN_SureDue(void);
+void         SCAN_Unsure(void);
 /* Each tick the chip's squelch is read open, before SCAN_Tick. Any opening keeps the full check, even if it fades,
  * and from the first one the scan does not hop until three readings (three ticks) have been taken. */
 void         SCAN_Carrier(void);

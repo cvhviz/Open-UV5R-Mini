@@ -1047,13 +1047,28 @@ bool RADIO_ProbeHit(void)
 	return s_hit_cand;
 }
 
-/* The last hit is far over the open level: no noise reads that, so its check is worth the whole time (app.c). */
+/* The last hit is far over the open level and stands out of the band's noise: its check is worth the whole time
+ * (app.c). Not the level alone: where the open level is far under the noise (issue 23) every look reads that high,
+ * and each cost the whole time for as long as the scan ran. RADIO_ProbeMiss walks the average up to such noise, a
+ * step for each look left, and from there those looks get the short check again. */
 bool RADIO_ProbeSure(void)
+{
+	uint8_t o, c;
+	uint16_t noise = s_hit_noise[band_of(gVfo.freq)] / 8u;
+
+	sq_levels(&o, &c);
+	return s_hit_last >= o + HIT_SURE && (!noise || s_hit_last >= noise + HIT_OVER_NOISE);
+}
+
+/* A sure hit, tuned in full since: the level is still there. One reading far over the open level may have been a
+ * crack of static, gone by the next reading, and not worth the whole check. True when this tick did not read the
+ * chip (nothing is known, so nothing is given up). */
+bool RADIO_ProbeStill(void)
 {
 	uint8_t o, c;
 
 	sq_levels(&o, &c);
-	return s_hit_last >= o + HIT_SURE;
+	return !s_sq_seen || s_rssi >= o;
 }
 
 /* The last hit was left with the chip's squelch never open on it: noise. With gVfo still on it. */
@@ -1139,12 +1154,11 @@ static void squelch_levels(void)
 {
 	uint8_t o, c;
 
-	if (CALIB_Present())
-		CALIB_Squelch(gVfo.freq, gVfo.squelch, &o, &c);
-	else {
-		o = (uint8_t)((-127 + 5 * gVfo.squelch + 160) * 2);
-		c = (uint8_t)(o - 6u);
-	}
+	/* Squelch 0 with level 1's thresholds: the audio is open whatever the chip says, but RADIO_Carrier still asks the
+	 * chip whether a signal is there (a scan, dual watch, BUSY LOCK). Level 0's own thresholds are 0 or under the
+	 * noise, and with them only the chip's noise gates stood between plain noise and "a signal" (scan review,
+	 * 2026-12-21; not seen on a radio either way, docs/TESTING.md). */
+	sq_levels(&o, &c);
 	BK4819_WriteRegister(BK4819_REG_78, (uint16_t)(o << 8 | c));
 	BK4819_RxBand(gVfo.freq);            /* REG_4F by band (stock V0.04 writes it with REG_78; NRF none) */
 }

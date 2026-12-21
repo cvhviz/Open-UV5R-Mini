@@ -14,10 +14,10 @@ Changes of 2026-12-21 (scan audit):
 
 | What | Before | Now |
 | --- | --- | --- |
-| A hit at least 12 dB over the squelch's open level (`HIT_SURE`, `RADIO_ProbeSure`) | 120 ms like any FM hit | The whole 300 ms: no noise reads that high, and the chip's squelch bit may show late. A hit under that level keeps 120 ms |
+| A hit at least 12 dB over the squelch's open level (`HIT_SURE`) and at least 4 dB over the band's noise average (`RADIO_ProbeSure`) | 120 ms like any FM hit | Up to the whole 300 ms, since the chip's squelch bit may show late. At 120 ms, with no carrier seen, the level is looked at once more (`SCAN_SureDue`, `RADIO_ProbeStill`): under the open level it was a crack of static and the candidate is left there. Where the noise itself stands that far over the open level (issue 23) such looks stop being sure once the average has learned it, about two looks for each dB. Any other hit keeps 120 ms |
 | A candidate on which a carrier was seen | Left when the time was up | Also not left before three squelch readings were taken, counted from the one that saw the carrier (`SCAN_READS` in `src/radio/scan.c`). The receiver opens on three readings in a row and a tick takes one reading, so two ticks of 150 ms used up the 300 ms with two readings |
-| A hit left with no carrier ever seen | Counted in the noise average like every look | Reported as noise (`RADIO_ProbeMiss`): it raises the band's noise average by one step. Hits with a carrier stay out of the average |
-| Squelch 0 | Tuned in full at each hop with a 60 ms listen, and the scan took the always open audio for a signal | The level look as for squelch 1, then the same check; the chip's own squelch says whether a signal is there |
+| A hit left without the receiver opening | Counted in the noise average like every look | Reported as noise (`RADIO_ProbeMiss`): it raises the band's noise average by one step. Also when the chip's squelch bit showed on it for a tick or two. Only a carrier on a channel with a receive tone stays out of the average: that is a signal shut out by its tone |
+| Squelch 0 | Tuned in full at each hop with a 60 ms listen, and the scan took the always open audio for a signal | The level look as for squelch 1, then the same check; the chip's own squelch says whether a signal is there, with squelch 1's thresholds in `REG_78` (`squelch_levels`) and three readings in a row to stop a moving scan. Not seen on a radio: see `testing.md` |
 | A build without the fast sweep (`FAST_SCAN=0`) | 60 ms a hop | The same |
 
 This follows the quick-probe/longer-confirmation approach used by
