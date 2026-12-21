@@ -24,12 +24,23 @@ assert re.search(r'SEC_SCAN\[\].*SI\(34\)', app)
 assert re.search(r'else if \(k == KEY_0\).*?temp_skip\(\);', app, re.S)
 assert 'case KA_TEMP_SKIP: temp_skip(); break;' in app
 assert 'SCANSKIP_Tick' not in function('scan_next') + function('scan_hop') + function('skipped')
-assert 's_skip.map[n >> 3]' in function('scan_next')
+assert 'skip_has((unsigned)n)' in function('scan_next') and 's_skip.map[ch >> 3]' in function('skip_has')
 
 start = app.index('enum { KA_NONE')
 end = app.index('static const char *const L_BATT', start)
 key_defs = app[start:end]
-parts = [key_defs] + [function(n) for n in ('mode_save', 'keys_load', 'mode_load', 'skip_clear', 'skipped', 'skip_this', 'temp_skip', 'key_action', 'key_do', 'eq_tick')]
+notes = '\n'.join(re.findall(r'^static const char NOTE_\w+\[\] = .*$', app, re.M)) + '\n'
+assert 'NOTE_SKIPPED' in notes and 'NOTE_UNSKIP' in notes
+for text in re.findall(r'"([^"]*)"', notes):
+    assert len(text) <= 19, text                 # the note line: no longer than the longest note there was
+# the SKIP tag also marks a channel skipped for now, in another color
+assert 'skip[i] ? 1u : skip_has((unsigned)ch) ? 2u : 0u' in app
+assert 's->scan_skip == 2u ? COLOR_INFO : COLOR_DIM' in (ROOT / 'src/ui/screen_main.c').read_text()
+# the note that names key 1 ends with the scan (APP_Tick), whatever ended it
+assert re.search(r'if \(!SCAN_Active\(\)\) \{\n\t\tsweep_end\(\);\n\t\tif \(s_note == NOTE_SKIPPED\)[^\n]*\n\t\t\ts_note_ms = 0;', app)
+parts = [key_defs, notes] + [function(n) for n in ('mode_save', 'keys_load', 'mode_load', 'skip_clear', 'map_any', 'skipped', 'skip_this',
+                                             'temp_skip', 'scan_moving', 'scan_end', 'APP_Step', 'APP_TuneChannel', 'APP_TuneFreq',
+                                             'key_action', 'key_do', 'eq_tick')]
 (OUT / 'app_scanskip.inc').write_text('\n'.join(parts))
 exe = OUT / ('scanskip_app.exe' if os.name == 'nt' else 'scanskip_app')
 flags = ['-fsanitize=address,undefined'] if '--sanitize' in sys.argv else []

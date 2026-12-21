@@ -18,7 +18,7 @@ typedef enum { SCAN_RESUME_TIME = 0, SCAN_RESUME_CARRIER = 1, SCAN_RESUME_SEARCH
 typedef enum { SCAN_IDLE = 0, SCAN_NONE, SCAN_HOP } ScanAction_t;
 
 #define SCAN_DWELL_MS     60u
-#define SCAN_PROBE_MS     120u   /* FM level hit with no hardware squelch opening yet; RF validation pending */
+#define SCAN_PROBE_MS     120u   /* FM level hit, not a strong one, with no hardware squelch opening yet; RF validation pending */
 #define SCAN_CHECK_MS     300u   /* on a level hit: the chip's squelch and our debounce need more than a dwell to open */
 #define SCAN_TIME_HOLD_MS 5000u
 #define SCAN_CARRIER_MS   2000u
@@ -32,8 +32,11 @@ bool         SCAN_Checking(void);         /* moving, but a level hit is being ch
 int          SCAN_Dir(void);
 void SCAN_SetDir(int dir);     /* the way it goes, without a new start: a stop on a signal stays until SCAN_Skip */
 void         SCAN_Skip(void);             /* not holding any more: the caller hops */
-void         SCAN_Found(bool fm);         /* FM starts at SCAN_PROBE_MS; other modes keep SCAN_CHECK_MS */
-void         SCAN_Carrier(void);          /* any hardware squelch opening preserves the full check, even if it fades */
+void         SCAN_Found(bool fm);         /* FM starts at SCAN_PROBE_MS; other modes (and a strong FM hit) SCAN_CHECK_MS */
+/* Each tick the chip's squelch is read open, before SCAN_Tick. Any opening keeps the full check, even if it fades,
+ * and from the first one the scan does not hop until three readings (three ticks) have been taken. */
+void         SCAN_Carrier(void);
+bool         SCAN_CarrierSeen(void);      /* since the last hop or SCAN_Found */
 /* Every tick, with the squelch state after the last hop: SCAN_HOP = move to the next frequency or channel now;
  * SCAN_IDLE = not scanning (also right after a SEARCH stop). */
 ScanAction_t SCAN_Tick(bool open);

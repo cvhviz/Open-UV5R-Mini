@@ -725,11 +725,13 @@ bool RADIO_RxAsleep(void) { return s_rx_asleep; }
  * On a radio (2026-11-24) our first version (1.5 ms, one read) read about 0 everywhere. RADIO_ProbeEnd tunes back
  * to gVfo. */
 static Band_t   s_probe_band = (Band_t)0xFF;   /* the front end ProbeRssi last set */
+static bool     s_hit_cand;                    /* RADIO_ProbeHit's last look was a hit that nothing has judged yet */
 
 void RADIO_ProbeBegin(void)
 {
 	if (s_state == RADIO_TX)
 		return;
+	s_hit_cand = false;
 	if (s_beep_ms)
 		beep_end();
 	s_monitor = false;
@@ -1001,25 +1003,71 @@ bool RADIO_ProbeWatch(void)
 }
 
 /* Fast scan's look. The squelch's open level alone is not enough: where it is under the noise (VHF with stock's formula,
- * 1.0.22), every step was a hit and the scan waited on each (issue 23). So a hit must also stand out of what the looks
- * before it read, unless it is far over the open level anyway. */
+ * 1.0.22), every step was a hit and the scan waited on each (issue 23). So a hit must also stand out of the noise the
+ * looks before it read, unless it is far over the open level anyway.
+ *
+ * The noise is an average of the looks that were not hits, one for each band (the bands' noise differs, and a channel
+ * scan goes from one band to another and back), cleared when a scan starts (RADIO_ProbeFresh). A hit is kept out of
+ * it: with every look counted, a few busy channels raised it until the signals after them, and in the end the busy
+ * channels themselves, were passed (scan audit, 2026-12-21). A hit the squelch then never agreed with was noise
+ * after all (RADIO_ProbeMiss): it counts, but as no more than a small step up, so a place where the noise stands
+ * over the open level is still learned (issue 23) and one strong reading does not deafen the looks after it. */
 #define HIT_OVER_NOISE 8u                 /* 4 dB */
 #define HIT_SURE       24u                /* 12 dB over the open level */
-static uint16_t s_hit_noise;              /* the average of the looks lately, 8ths; 0 = none yet */
+static uint16_t s_hit_noise[BAND_AIR + 1u];   /* by band: the average of the looks that were noise, 8ths; 0 = none yet */
 static uint16_t s_hit_last;               /* the last look's raw RSSI (SCOPE VIEW's scan map) */
 
 uint16_t RADIO_ProbeLast(void) { return s_hit_last; }
 
+static void hit_noise_put(uint16_t r)
+{
+	uint16_t *n = &s_hit_noise[band_of(gVfo.freq)];
+
+	*n = *n ? (uint16_t)(*n - *n / 8u + r) : (uint16_t)(r * 8u);
+}
+
+void RADIO_ProbeFresh(void)
+{
+	for (unsigned i = 0; i <= BAND_AIR; i++)
+		s_hit_noise[i] = 0;
+	s_hit_cand = false;
+}
+
 bool RADIO_ProbeHit(void)
 {
 	uint8_t o, c;
-	uint16_t r, noise = s_hit_noise / 8u;
+	uint16_t r, noise = s_hit_noise[band_of(gVfo.freq)] / 8u;
 
 	sq_levels(&o, &c);
 	r = RADIO_ProbeRssi(gVfo.freq, 3200);
 	s_hit_last = r;
-	s_hit_noise = s_hit_noise ? (uint16_t)(s_hit_noise - noise + r) : (uint16_t)(r * 8u);
-	return r + 4u >= o && (!noise || r >= noise + HIT_OVER_NOISE || r >= o + HIT_SURE);
+	s_hit_cand = r + 4u >= o && (!noise || r >= noise + HIT_OVER_NOISE || r >= o + HIT_SURE);
+	if (!s_hit_cand)
+		hit_noise_put(r);
+	return s_hit_cand;
+}
+
+/* The last hit is far over the open level: no noise reads that, so its check is worth the whole time (app.c). */
+bool RADIO_ProbeSure(void)
+{
+	uint8_t o, c;
+
+	sq_levels(&o, &c);
+	return s_hit_last >= o + HIT_SURE;
+}
+
+/* The last hit was left with the chip's squelch never open on it: noise. With gVfo still on it. */
+void RADIO_ProbeMiss(void)
+{
+	uint8_t o, c;
+	uint16_t noise = s_hit_noise[band_of(gVfo.freq)] / 8u, top;
+
+	if (!s_hit_cand)
+		return;
+	s_hit_cand = false;
+	sq_levels(&o, &c);
+	top = noise ? (uint16_t)(noise + HIT_OVER_NOISE) : o;
+	hit_noise_put(s_hit_last < top ? s_hit_last : top);
 }
 
 void RADIO_ProbeEnd(void)

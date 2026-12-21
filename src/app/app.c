@@ -1107,6 +1107,7 @@ static void status_fill(void)
 }
 
 static void scan_map(void);
+static bool skip_has(unsigned ch);
 
 static void main_view(UiMain_t *v)
 {
@@ -1217,7 +1218,8 @@ static void main_view(UiMain_t *v)
 				skip_ch[i] = (int16_t)ch;
 				skip_at[i] = gAppsUptimeMs;
 			}
-			u->scan_skip = skip[i];
+			/* 2: in the scan list but skipped for now (key 0 on a stop, SKIP TIME): the tag in another color */
+			u->scan_skip = skip[i] ? 1u : skip_has((unsigned)ch) ? 2u : 0u;
 		}
 		u->ptt_id = !u->rx_only && !u->wfm
 		            && ptt_id_bits(live ? (s_prio_on && !s_prio_held ? &s_side[s_active].vfo : &gVfo) : &sd->vfo, mr) != 0;
@@ -2881,6 +2883,7 @@ bool APP_ZoneWrite(const uint8_t *sector)
 	ok = ZONES_Write(sec);
 	STORE_SectorDone();
 	zones_reload();
+	if (s_mr && SCAN_Active()) scan_map();
 	return ok;
 #else
 	(void)sector;
@@ -3405,6 +3408,21 @@ static void skip_clear(void)
 	SCANSKIP_Clear(&s_skip, SYSTEM_Ms());
 }
 
+static bool skip_has(unsigned ch)        /* a channel skipped for now */
+{
+	return (s_skip.map[ch >> 3] >> (ch & 7u) & 1u) != 0;
+}
+
+/* a channel bitmap with any channel in it. Not the bits past the last channel: scan_map never writes them, and the
+ * maps' RAM is not cleared at power-on */
+static bool map_any(const uint8_t *map)
+{
+	for (unsigned n = 0; n < CHANNEL_COUNT; n += 8u)
+		if (map[n >> 3] & (CHANNEL_COUNT - n >= 8u ? 0xFFu : (1u << (CHANNEL_COUNT - n)) - 1u))
+			return true;
+	return false;
+}
+
 static bool skipped(uint32_t f)
 {
 	for (unsigned i = 0; i < s_skip.n; i++)
@@ -3448,24 +3466,33 @@ static void scan_map(void)
 	}
 }
 
+static const char NOTE_SKIPPED[] = "SKIPPED (1 UNDOES)";   /* shown only while key 1 does that (APP_Tick) */
+static const char NOTE_UNSKIP[] = "ALL SKIPPED: UNDONE";
+
 /* the next frequency or channel into gVfo; false: there is none (the scan is over) */
 static bool scan_next(void)
 {
 	if (s_mr) {
-		unsigned z = zone_of(s_active);
-		/* in a zone: its SCAN ADD channels, or, when it has none, all of its channels */
-		for (unsigned pass = 0; pass < (z ? 2u : 1u); pass++) {
+		/* in a zone: its SCAN ADD channels, or, when it has none, all of its channels. Decided from the lists as they
+		 * are without the skips: with its SCAN ADD channels all skipped for now, a zone's other channels were scanned */
+		const uint8_t *want = zone_of(s_active) && !map_any(s_scan_map) ? s_scan_zone : s_scan_map;
+		for (unsigned again = 0; again < 2u; again++) {
 			int n = s_ch;
 			for (unsigned i = 0; i < CHANNEL_COUNT; i++) {
 				n = (n + (int)CHANNEL_COUNT + SCAN_Dir()) % (int)CHANNEL_COUNT;
-				uint8_t want = pass ? s_scan_zone[n >> 3] : s_scan_map[n >> 3];
-				if (!((want & ~s_skip.map[n >> 3]) >> (n & 7) & 1u))
+				if (!(want[n >> 3] >> (n & 7) & 1u) || skip_has((unsigned)n))
 					continue;
 				if (channel_set(n)) {
-					s_scan_fallback = pass != 0;
+					s_scan_fallback = want == s_scan_zone;
 					return true;
 				}
 			}
+			/* nothing left, and channels are skipped for now: the skips are dropped and the scan goes on with them all.
+			 * It ended here with a beep, and key 1 (which clears them) is a digit once no scan runs */
+			if (!map_any(s_skip.map))
+				break;
+			skip_clear();
+			note(NOTE_UNSKIP, COLOR_INFO);
 		}
 		SCAN_Stop();                     /* no channel to scan */
 		RADIO_Beep(400, 150);
@@ -3473,18 +3500,25 @@ static bool scan_next(void)
 	}
 	/* The whole receive range, one end to the other and round again, stepping over the gap (Sean, 2026-12-16: a VFO
 	 * scan is not held in a part of it), or between SCAN FROM and SCAN TO when they are set (issue 137). */
-	uint32_t slo = 0, shi = 0, st = RADIO_Steps[gVfo.step], f = gVfo.freq - gVfo.freq % st;
+	uint32_t slo = 0, shi = 0, st = RADIO_Steps[gVfo.step], f = gVfo.freq;
 	bool air = RADIO_Air833(&gVfo);      /* 8.33 kHz airband: three channels in each 25 kHz */
 	bool ranged = scan_range(&slo, &shi);
 
-	if (air)
-		f = gVfo.freq;
+	/* From between two points of the step's grid the first hop is the nearest point that way, as RADIO_NextFreq:
+	 * down from 146.523 in 12.5 kHz is 146.5125 (it was 146.500, the point under it never looked at) */
+	if (!air && f % st)
+		f = SCAN_Dir() < 0 ? f - f % st + st : f - f % st;
 	if (ranged && (gVfo.freq < slo || gVfo.freq > shi))
 		f = SCAN_Dir() > 0 ? slo - st : shi + st;      /* from outside: in at the near end */
 	for (unsigned i = 0; i <= SKIP_F; i++) {
-		if (air)
+		if (air) {
 			f = RADIO_NextFreq(f, SCAN_Dir());
-		else if (SCAN_Dir() > 0)
+			if (f < AIR833_LO) {         /* down out of the airband: the step's own grid from its first point under 118 MHz
+			                              * (117.99167 was tuned, then 117.9875: four points of the 2.5 kHz grid passed) */
+				f = AIR833_LO - st;
+				air = false;
+			}
+		} else if (SCAN_Dir() > 0)
 			f += st;
 		else
 			f = f > FREQ_MIN ? f - st : 0u;
@@ -3558,24 +3592,32 @@ static void smap_put(uint16_t raw)
 static void scan_hop(void)
 {
 	s_scan_wait = 0;
-	if (!FAST_SCAN || !gVfo.squelch) {   /* squelch 0 is always open: nothing to look for */
+	if (RADIO_State() == RADIO_TX)       /* not under a transmission: scan_tick comes back here after it */
+		return;
+	/* Squelch 0 is looked at as squelch 1 (RADIO_ProbeHit), as any other: it was tuned in full at each hop instead,
+	 * and the channel after a squelch 0 channel got that 60 ms listen too */
+	if (!FAST_SCAN) {
 		if (scan_next())
 			RADIO_Apply();
 		return;
 	}
-	if (!s_sweep) {
+	/* The sweep only when the receiver was really given to it. Begun while transmitting, or with a transmission
+	 * since, RADIO_Probe* read nothing and the scan went round deaf until it was stopped (scan audit INT-1). */
+	if (!s_sweep || !RADIO_Probing()) {
 		RADIO_ProbeBegin();
-		s_sweep = true;
+		s_sweep = RADIO_Probing();
 	}
 	for (int i = 0; i < SWEEP_N && s_sweep; i++) {
-		bool stop = !scan_next() || bc_mode(&gVfo);
+		bool stop = !scan_next() || bc_mode(&gVfo), sure = false;
 		if (!stop) {
 			stop = RADIO_ProbeHit();
+			sure = stop && RADIO_ProbeSure();
 			smap_put(RADIO_ProbeLast());
 		}
 		if (stop) {
 			sweep_end();                 /* tuned in full: the squelch decides */
-			SCAN_Found(!bc_mode(&gVfo) && gVfo.mod != MOD_USB && !RADIO_IsAm());
+			/* the short check only for an FM hit that may be noise; one far over the open level gets the whole time */
+			SCAN_Found(!sure && !bc_mode(&gVfo) && gVfo.mod != MOD_USB && !RADIO_IsAm());
 		}
 	}
 }
@@ -3584,7 +3626,7 @@ static void scan_hop(void)
  * appears, retain the full check and the existing tone allowance. Quiet fast probes never enter here. */
 static void scan_tick(void)
 {
-	if (RADIO_OverlayOn() || !SCAN_Active())
+	if (RADIO_OverlayOn() || !SCAN_Active() || RADIO_State() == RADIO_TX)   /* not while transmitting: it waits */
 		return;
 	if (s_sweep) {
 		scan_hop();
@@ -3596,11 +3638,18 @@ static void scan_tick(void)
 	if (!SCAN_Holding() && RADIO_State() == RADIO_RX && gVfo.rx_tone && s_scan_wait < 400u && carrier)
 		s_scan_wait = (uint16_t)(s_scan_wait + APP_TICK_MS);
 	else {
+		bool noise = SCAN_Checking() && !SCAN_CarrierSeen();   /* a level hit the chip's squelch has not agreed with */
 		SCAN_SetTick(APP_TICK_MS);
-		/* a look at the other side is due: the next hop waits for it, else a hop's sweep can find the next level hit
+		/* Squelch 0 is always open, so there the chip's own squelch says whether a signal is there (as squelch 1
+		 * would): the scan stopped for good on the channel it was started on (CARRIER), or ended there (SEARCH).
+		 * A look at the other side is due: the next hop waits for it, else a hop's sweep can find the next level hit
 		 * at once and its check would put the look off again, for as long as noise gives hits (on a radio) */
-		if (SCAN_Tick(RADIO_State() == RADIO_RX_OPEN) == SCAN_HOP && !(s_dw_runs && DW_Due()))
-			scan_hop();
+		if (SCAN_Tick(RADIO_State() == RADIO_RX_OPEN && (gVfo.squelch || carrier)) == SCAN_HOP) {
+			if (noise)
+				RADIO_ProbeMiss();       /* left as noise: the looks to come take it as that */
+			if (!(s_dw_runs && DW_Due()))
+				scan_hop();
+		}
 	}
 }
 
@@ -3617,15 +3666,22 @@ static void temp_skip(void)
 	}
 	SCAN_Skip();
 	scan_hop();
-	note("SKIPPED (1 UNDOES)", COLOR_INFO);
+	/* only while it is true: the scan goes on (key 1 is a digit otherwise) and this skip was not dropped again with
+	 * the rest because nothing else was left (scan_next's own note stays then) */
+	if (SCAN_Active() && (s_skip.n || map_any(s_skip.map)))
+		note(NOTE_SKIPPED, COLOR_INFO);
 }
 
 static void scan_start(int dir)
 {
 	uint8_t m = gStock.raw[SET_SCAN_MODE];
+	bool fresh = !SCAN_Active();
 
+	if (RADIO_State() == RADIO_TX)       /* not while transmitting (a tail, the roger beep, VOX): it would not hear */
+		return;
 	SCANSKIP_Tick(&s_skip, SYSTEM_Ms()); /* catch up after sleep/TX, before the first candidate */
-	if (!SCAN_Active()) {
+	if (fresh) {
+		RADIO_ProbeFresh();              /* the noise the last scan's looks read, maybe on another band, is not this one's */
 		if (s_mr)
 			scan_map();
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
@@ -3636,6 +3692,10 @@ static void scan_start(int dir)
 
 	SCAN_Start(dir, (ScanResume_t)(m <= 2 ? m : 1), APP_TICK_MS);
 	s_entry_len = 0;
+	/* SEARCH ends on the first signal, so started again on one that stays it ended there at once and never got
+	 * past it: with the squelch open where it starts, it hops once first (as UP does on a stop) */
+	if (fresh && m == SCAN_RESUME_SEARCH && RADIO_State() == RADIO_RX_OPEN && (gVfo.squelch || RADIO_Carrier()))
+		scan_hop();
 }
 
 static void scan_turn(int dir)
@@ -3647,15 +3707,29 @@ static void scan_turn(int dir)
 	}
 }
 
+/* A scan that is not stopped on a signal: the receiver is the sweep's or a candidate's, not the user's to open */
+static bool scan_moving(void)
+{
+	return SCAN_Active() && !SCAN_Holding();
+}
+
+/* An app (or the menu over it) tunes by hand under the scan it started: the scan ends first. It went on from
+ * wherever the call put the radio, as a VFO scan if the call left channel mode (scan audit C2). */
+static void scan_end(void)
+{
+	SCAN_Stop();
+	sweep_end();
+}
+
 void APP_Scan(int dir)
 {
 	if (!dir)
 		SCAN_Stop();
 	else if (SCAN_Active())
 		scan_turn(dir);
-	else if (RADIO_State() != RADIO_TX) {
-		scan_start(dir);
-		s_app_scan = true;
+	else {
+		scan_start(dir);                 /* not while transmitting */
+		s_app_scan = SCAN_Active();
 	}
 }
 
@@ -3665,7 +3739,7 @@ bool APP_IsHome(void) { return home_open(); }
 /* The squelch held open while the key just pressed stays down (eq_tick ends it at the let-go): an app's MONITOR key */
 void APP_Monitor(void)
 {
-	if (s_key_held != KEY_INVALID && RADIO_State() != RADIO_TX) {
+	if (s_key_held != KEY_INVALID && RADIO_State() != RADIO_TX && !scan_moving()) {
 		s_mon_held = s_key_held;
 		RADIO_Monitor(true);
 	}
@@ -4046,6 +4120,7 @@ const char *APP_ChannelName(void) { return s_ch_name; }
 
 void APP_SetChannelMode(bool mr)
 {
+	scan_end();
 	if (mr != s_mr)
 		menu_change(M_MEM, 0);
 	RADIO_Apply();
@@ -4053,6 +4128,7 @@ void APP_SetChannelMode(bool mr)
 
 void APP_Step(int dir)                   /* the next channel, or a frequency step */
 {
+	scan_end();
 	if (s_mr)
 		channel_show(ch_next(s_ch, dir));
 	else
@@ -4063,6 +4139,7 @@ bool APP_TuneChannel(int n)              /* 0-based; false if the slot is empty 
 {
 	if (!s_xf_ok || n < 0 || n >= (int)CHANNEL_COUNT || CHANNEL_Next(n - 1, +1) != n)
 		return false;
+	scan_end();
 	s_mr = true;
 	channel_show(n);
 	return true;
@@ -4072,6 +4149,7 @@ bool APP_TuneFreq(uint32_t f)            /* VFO mode; false outside the receiver
 {
 	if (!FREQ_OK(f))
 		return false;
+	scan_end();
 	if (s_mr)
 		menu_change(M_MEM, 0);
 	vfo_retune(f);
@@ -4786,6 +4864,7 @@ static void menu_enter(void)
 		if (s_zpick >= s_zones || !ZONES_Member(s_zpick, (unsigned)s_ch, !ZONES_Has(s_zpick, (unsigned)s_ch)))
 			note("SAVE FAILED", COLOR_TX);
 		zones_reload();
+		if (s_mr && SCAN_Active()) scan_map();
 		if (!s_zones)
 			s_menu_edit = false;
 #else
@@ -4888,12 +4967,14 @@ static void menu_enter(void)
 			if (n >= 0)
 				channel_show(n);
 			else {                           /* no channel left: back to VFO */
+				scan_end();                  /* an app's channel scan does not go on as a VFO scan */
 				s_mr = false;
 				s_ch = -1;
 				gVfo.tx_freq = 0;
 				gVfo.rx_only = false;
 				RADIO_Apply();
 			}
+			if (s_mr && SCAN_Active()) scan_map();
 		} else
 			note("DELETE FAILED", COLOR_TX);
 		menu_done();
@@ -4907,6 +4988,7 @@ static void menu_enter(void)
 		c.scan = !c.scan;
 		if (CHANNEL_Save((uint16_t)s_ch, &c))
 			note("SAVE FAILED", COLOR_TX);
+		if (s_mr && SCAN_Active()) scan_map();
 		return;
 	}
 #else
@@ -6245,8 +6327,25 @@ static bool tx_busy_locked(void)
 
 static void key_action(uint8_t a)
 {
+	/* = and the lamp key do not pass key_main, which ends a scan on any key before it acts. So here: what would
+	 * change the settings of whichever channel the scan is on, or leave channel mode under it, ends the scan and
+	 * does nothing more, as a key of the keypad does (scan audit W6, C1) */
+	if (SCAN_Active() && (a == KA_SQL_UP || a == KA_SQL_DOWN || a == KA_REVERSE || a == KA_TOVFO)) {
+		SCAN_Stop();
+		note("SCAN STOPPED", COLOR_DIM);
+		if (gStock.raw[SET_BEEP])
+			RADIO_KeyBeep();
+		light_wake();
+		changed();
+		return;
+	}
 	switch (a) {
-	case KA_MONITOR: RADIO_Monitor(!RADIO_MonitorOn()); break;
+	case KA_MONITOR:
+		/* not on a scan that is moving: the open squelch made it stop on the next level hit and stay (INT-4) */
+		if (scan_moving())
+			return;
+		RADIO_Monitor(!RADIO_MonitorOn());
+		break;
 	case KA_TEMP_SKIP: temp_skip(); break;
 	case KA_FCOPY:                       /* its own screen; EXIT comes back */
 		copy_start(true);
@@ -6385,9 +6484,10 @@ static void eq_tick(bool ptt)
 	if (down && taps == 1 && !held && ms >= EQ_HOLD_MS) {
 		held = true;
 		taps = 0;
-		if (s_key_act[K_EQHOLD] == KA_MONITOR)
-			RADIO_Monitor(true);         /* open while held */
-		else
+		if (s_key_act[K_EQHOLD] == KA_MONITOR) {
+			if (!scan_moving())
+				RADIO_Monitor(true);     /* open while held */
+		} else
 			key_do(K_EQHOLD);
 	}
 	if (!down && held) {
@@ -7172,6 +7272,7 @@ static void app_result(AppsResult_t r)
 {
 	if (r == APPS_RELOAD) {              /* BT CHIRP wrote new channels and settings: as after a cable upload */
 		start_from_stock();
+		if (s_mr && SCAN_Active()) scan_map();
 		return;
 	}
 	if (r == APPS_MENU && s_app) {       /* the system menu over the app, which stays open (s_over) */
@@ -7919,8 +8020,11 @@ void APP_Tick(void)
 		SCAN_Stop();
 	else if (!s_peek)                    /* dual watch is looking at the other side: the scan waits where it is */
 		scan_tick();
-	if (!SCAN_Active())
+	if (!SCAN_Active()) {
 		sweep_end();
+		if (s_note == NOTE_SKIPPED)      /* "1 UNDOES" is true only while a scan runs: 1 is a digit now */
+			s_note_ms = 0;
+	}
 	scope_tick();
 
 	/* battery about once a second, never while transmitting (the voltage sags) */

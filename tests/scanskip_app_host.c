@@ -23,6 +23,7 @@ static uint16_t s_vfo_mode[2], s_mode[2];
 static uint8_t s_zone[2], s_skip_time, s_active, s_entry_len;
 static bool s_one, s_mr, gAppsFlashOk = true, s_wait_release;
 static int s_ch, s_screen;
+#define M_MEM 2
 static char s_ch_name[17], message[32];
 static KEY_Code_t s_key_held = KEY_INVALID;
 static int16_t s_prio = -1;             /* PRIORITY, REPLY SIDE, END BEEP: kept in MODE_REC with the keys */
@@ -58,16 +59,36 @@ int STORE_Put(uint32_t addr, const uint8_t in[CHANNEL_SIZE]) {
 }
 uint32_t SYSTEM_Ms(void) { return now; }
 RadioState_t RADIO_State(void) { return state; }
-void RADIO_Monitor(bool on) { (void)on; }
-bool RADIO_MonitorOn(void) { return false; }
-void RADIO_Apply(void) { }
+static bool monitor_on;
+static unsigned monitors, applies, keeps, sweep_ends, tunes;
+static int hop_does;                    /* what the hop does: 1 = it ends the scan, 2 = it drops the skips (nothing was left) */
+static bool tuned_scanning;             /* an app's tune call reached the receiver with the scan still on */
+static uint8_t s_scan_map[CHANNEL_COUNT / 8u + 1u];
+static bool s_xf_ok = true;
+void RADIO_Monitor(bool on) { monitors++; monitor_on = on; }
+bool RADIO_MonitorOn(void) { return monitor_on; }
+void RADIO_Apply(void) { applies++; tuned_scanning |= SCAN_Active(); }
 void RADIO_Beep(uint16_t hz, uint16_t ms) { (void)hz; (void)ms; }
+void RADIO_KeyBeep(void) { }
+static void note(const char *s, uint16_t color);
+static void skip_clear(void);
 static void scan_start(int dir) { SCAN_Start(dir, SCAN_RESUME_CARRIER, APP_TICK_MS); }
-static void scan_hop(void) { hops++; }
+static void scan_hop(void)
+{
+    hops++;
+    if (hop_does == 1) SCAN_Stop();
+    if (hop_does == 2) { skip_clear(); note("ALL SKIPPED: UNDONE", 0); }
+}
+static void sweep_end(void) { sweep_ends++; }
 static void key_main(KEY_Code_t k) { (void)k; }
 static void lamp_step(void) { }
-static void menu_change(int menu, int dir) { (void)menu; (void)dir; }
-static void channel_keep(void) { }
+static void menu_change(int menu, int dir) { (void)menu; (void)dir; s_mr = !s_mr; tuned_scanning |= SCAN_Active(); }
+static void channel_keep(void) { keeps++; }
+static void channel_show(int n) { s_ch = n; tunes++; tuned_scanning |= SCAN_Active(); }
+static int ch_next(int n, int dir) { return n + dir; }
+static void freq_step(int dir) { gVfo.freq += (uint32_t)(dir * 1250); tunes++; tuned_scanning |= SCAN_Active(); }
+static void vfo_retune(uint32_t f) { gVfo.freq = f; tunes++; tuned_scanning |= SCAN_Active(); }
+int CHANNEL_Next(int n, int dir) { return n + dir; }
 static void light_wake(void) { }
 static void changed(void) { }
 static void save_soon(void) { }
@@ -109,6 +130,17 @@ int main(void) {
     hold_on(1); keys(KEY_EQUALS, 70, false); keys(KEY_INVALID, 50, false);
     assert(has(1) && hops == 1 && SCAN_Active() && !SCAN_Holding());
     assert(!strcmp(message, "SKIPPED (1 UNDOES)"));
+    /* The note names key 1, so it is shown only while key 1 does that: not when the hop ended the scan, and not when
+     * the hop dropped every skip because nothing else was left (that has its own note). Scan audit W1, W2. */
+    message[0] = 0; hop_does = 1;
+    hold_on(20); temp_skip();
+    assert(has(20) && !SCAN_Active() && strcmp(message, "SKIPPED (1 UNDOES)"));
+    hop_does = 2;
+    hold_on(21); temp_skip();
+    assert(!has(21) && !has(20) && !has(1) && SCAN_Active() && !strcmp(message, "ALL SKIPPED: UNDONE"));
+    hop_does = 0; hops = 1;
+    hold_on(1); temp_skip(); hops = 1;
+    assert(has(1));
     /* Double-click only: first click does not skip, second skips exactly once. */
     s_key_act[K_EQ] = KA_NONE; s_key_act[K_EQ2] = KA_TEMP_SKIP;
     hold_on(2); keys(KEY_EQUALS, 70, false); keys(KEY_INVALID, 100, false);
@@ -138,5 +170,51 @@ int main(void) {
     hold_on(99); temp_skip(); assert(!has(99) && !strcmp(message, "SKIP LIST FULL"));
     assert(SCAN_Holding() && hops == 3);
     skip_clear(); assert(!has(0));
-    puts("scanskip app: duration persistence, old records, no redundant writes, single/double clicks, guards, full list passed");
+    /* Mapped buttons under a scan (scan audit W6, C1, INT-4). = and the lamp key do not pass key_main, so SQUELCH + / -,
+     * REVERSE and CH TO VFO end the scan and do nothing more, as a keypad key does; with no scan they act. */
+    static const uint8_t ACT[] = { KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO };
+    for (unsigned i = 0; i < 4; i++)
+        for (unsigned held = 0; held < 2; held++)
+            for (unsigned by = 0; by < 2; by++) {
+                gVfo = (Vfo_t){ .freq = 14500000u, .tx_freq = 14560000u, .squelch = 3 };
+                s_mr = true; s_ch = 5; keeps = applies = 0; message[0] = 0;
+                s_key_act[K_EQ] = s_key_act[K_LAMP] = ACT[i]; s_key_act[K_EQ2] = KA_NONE;
+                SCAN_Start(1, SCAN_RESUME_CARRIER, APP_TICK_MS);
+                if (held) SCAN_Tick(true);
+                if (by) key_do(K_LAMP); else { keys(KEY_EQUALS, 70, false); keys(KEY_INVALID, 50, false); }
+                assert(!SCAN_Active() && !strcmp(message, "SCAN STOPPED"));
+                assert(gVfo.squelch == 3 && gVfo.freq == 14500000u && s_mr && s_ch == 5 && !keeps && !applies);
+                if (by) key_do(K_LAMP); else { keys(KEY_EQUALS, 70, false); keys(KEY_INVALID, 50, false); }
+                assert(i == 0 ? gVfo.squelch == 4 && keeps == 1 : i == 1 ? gVfo.squelch == 2 && keeps == 1
+                       : i == 2 ? gVfo.freq == 14560000u : !s_mr && s_ch == -1);
+            }
+    /* MONITOR is not opened on a scan that is moving (it then stopped on the next level hit and stayed); on a stop
+     * it is, and with no scan. Both the press and = HOLD. */
+    s_mr = false; monitor_on = false; monitors = 0;
+    s_key_act[K_LAMP] = s_key_act[K_EQHOLD] = KA_MONITOR; s_key_act[K_EQ] = KA_NONE;
+    SCAN_Start(1, SCAN_RESUME_CARRIER, APP_TICK_MS);
+    key_do(K_LAMP); assert(!monitor_on && !monitors && SCAN_Active());
+    keys(KEY_EQUALS, 700, false); assert(!monitor_on && !monitors && SCAN_Active());
+    keys(KEY_INVALID, 50, false); assert(!monitor_on);
+    SCAN_Tick(true); assert(SCAN_Holding());
+    key_do(K_LAMP); assert(monitor_on); key_do(K_LAMP); assert(!monitor_on);
+    keys(KEY_EQUALS, 700, false); assert(monitor_on);
+    keys(KEY_INVALID, 50, false); assert(!monitor_on);
+    SCAN_Stop();
+    key_do(K_LAMP); assert(monitor_on); key_do(K_LAMP); assert(!monitor_on);
+    /* An app's tune calls end a running scan before they tune (scan audit C2). */
+    for (unsigned call = 0; call < 5; call++) {
+        s_mr = call < 3; s_ch = 5; gVfo.freq = 14500000u; tunes = sweep_ends = 0; tuned_scanning = false;
+        SCAN_Start(1, SCAN_RESUME_CARRIER, APP_TICK_MS);
+        if (call == 0 || call == 3) APP_Step(+1);
+        else if (call == 1) assert(APP_TuneChannel(7));
+        else assert(APP_TuneFreq(14600000u));
+        assert(!SCAN_Active() && sweep_ends == 1 && tunes && !tuned_scanning);
+        assert(call == 0 ? s_ch == 6 : call == 1 ? s_ch == 7 : call == 3 ? gVfo.freq == 14501250u : !s_mr && gVfo.freq == 14600000u);
+    }
+    SCAN_Start(1, SCAN_RESUME_CARRIER, APP_TICK_MS);     /* a call that is refused leaves the scan alone */
+    assert(!APP_TuneFreq(1u) && !APP_TuneChannel(-1) && SCAN_Active());
+    SCAN_Stop();
+    puts("scanskip app: duration persistence, old records, no redundant writes, single/double clicks, guards, full list, "
+         "note truth, mapped buttons and app tune calls under a scan passed");
 }

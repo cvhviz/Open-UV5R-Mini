@@ -413,7 +413,7 @@ static void draw_tags(const UiSide_t *s, uint8_t y, bool active, bool with_tone)
 	if (s->ptt_id && x + 15u + gap <= sq_x)    /* ID first: it sends something on the air */
 		x = (uint8_t)(pill(x, y, "ID", active ? COLOR_WARN : c) - 3 + gap);
 	if (s->scan_skip && x + 27u + gap <= sq_x)
-		pill(x, y, "SKIP", COLOR_DIM);
+		pill(x, y, "SKIP", s->scan_skip == 2u ? COLOR_INFO : COLOR_DIM);
 	if (!s->wfm)
 		pill(sq_x, y, sq_x == LCD_WIDTH - 9 ? sq + 2 : sq,     /* squelch 0, always open: yellow, as a warning */
 		     !active ? COLOR_DIM : s->squelch ? COLOR_TEXT : COLOR_WARN);
