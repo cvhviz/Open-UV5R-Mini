@@ -11,6 +11,7 @@ static uint32_t s_ms, s_quiet_ms;
  * however long it was, so the time alone is no promise that three were taken. */
 #define SCAN_READS 3u
 static uint8_t s_reads;
+static bool s_sure;                      /* the candidate is a strong hit whose level has not been looked at again yet */
 
 void SCAN_Start(int dir, ScanResume_t mode, uint16_t tick_ms)
 {
@@ -22,6 +23,7 @@ void SCAN_Start(int dir, ScanResume_t mode, uint16_t tick_ms)
 	s_ms = s_quiet_ms = 0;
 	s_dwell = SCAN_DWELL_MS;
 	s_reads = 0;
+	s_sure = false;
 }
 
 void SCAN_SetDir(int dir) { s_dir = dir < 0 ? -1 : 1; }
@@ -31,8 +33,27 @@ bool SCAN_Active(void) { return s_on; }
 bool SCAN_Holding(void) { return s_on && s_hold; }
 bool SCAN_Checking(void) { return s_on && !s_hold && s_dwell > SCAN_DWELL_MS; }
 int  SCAN_Dir(void) { return s_dir; }
-void SCAN_Skip(void) { s_hold = false; s_ms = 0; s_dwell = SCAN_DWELL_MS; s_reads = 0; }
-void SCAN_Found(bool fm) { s_ms = 0; s_dwell = fm ? SCAN_PROBE_MS : SCAN_CHECK_MS; s_reads = 0; }
+void SCAN_Skip(void) { s_hold = false; s_ms = 0; s_dwell = SCAN_DWELL_MS; s_reads = 0; s_sure = false; }
+void SCAN_Found(bool fm) { s_ms = 0; s_dwell = fm ? SCAN_PROBE_MS : SCAN_CHECK_MS; s_reads = 0; s_sure = false; }
+void SCAN_FoundSure(void) { SCAN_Found(false); s_sure = true; }
+bool SCAN_SureDue(void)
+{
+	if (!s_on || s_hold || !s_sure)
+		return false;
+	if (s_reads) {                       /* a carrier showed: the whole check, nothing to ask */
+		s_sure = false;
+		return false;
+	}
+	if (s_ms + s_tick < SCAN_PROBE_MS)
+		return false;
+	s_sure = false;
+	return true;
+}
+void SCAN_Unsure(void)
+{
+	if (s_dwell == SCAN_CHECK_MS && !s_reads)
+		s_dwell = SCAN_PROBE_MS;
+}
 void SCAN_Carrier(void)
 {
 	/* The dwell also remembers a carrier; no per-channel cache. Do not restart the timer. */

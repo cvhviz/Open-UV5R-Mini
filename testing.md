@@ -680,6 +680,17 @@ From the code, the PC tests and the emulator (`tests/scan_next_host.py`, `tests/
 - [ ] Scan speed over about 100 memory channels with nothing on the air: the same as before these changes
 - [ ] SCAN ADD switched in the menu over an app that scans (NXDN48's 1), a channel deleted there, CH ZONES changed there: the running scan takes the change at once
 
+After the review of those fixes (same day). The emulator's squelch bit is simply "a signal is there", whatever the
+thresholds in the chip are, so the squelch 0 boxes can only be answered on a radio, and on both kinds:
+
+- [ ] NRF, squelch 0, antenna on, nothing on the air: a CARRIER scan keeps moving for a minute (it does not stop on plain noise), and SEARCH does not end by itself. At squelch 0 the chip now holds squelch 1's thresholds
+- [ ] NRFB, the same
+- [ ] NRF and NRFB, squelch 0, no scan: a signal that opens squelch 1 lights the receive light and holds dual watch on its side as before; plain noise does not hold dual watch on a side
+- [ ] Squelch 0, a scan stopped on a signal (CARRIER): it goes on 2 s after the signal ends, and a short crack of noise does not stop a moving scan (three squelch readings in a row are needed to stop it)
+- [ ] Low squelch on a noisy VHF band (noise well over the open level, issue 23): the scan is slow for the first ten seconds or so at most (about 300 ms a step while it learns the noise), then as fast as before
+- [ ] Scanning under static (a noisy power supply or motor nearby): the scan is about as fast as with the release before these changes, not clearly slower
+- [ ] A strong local signal is still stopped on at the first pass with that static around
+
 ## Scan display and progress
 
 Matched SDK builds against upstream `216d599` used the same compiler, options and build identifier

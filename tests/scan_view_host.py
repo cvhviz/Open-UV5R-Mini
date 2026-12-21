@@ -10,12 +10,13 @@ OUT = ROOT / 'build/scan-view-host'
 OUT.mkdir(parents=True, exist_ok=True)
 app = (ROOT / 'src/app/app.c').read_text()
 def function(name):
-    m = re.search(r'^static [^\n]+\b' + name + r'\([^\n]*\)\n\{', app, re.M)
+    m = re.search(r'^static [^\n]+\b' + name + r'\([^\n]*\)[^\n]*\n\{', app, re.M)
     assert m, name
     return app[m.start():app.index('\n}', m.end()) + 2]
-(OUT / 'app_scan_view.inc').write_text('\n'.join(function(n) for n in ('scan_map', 'scan_next', 'main_draw_due')))
+(OUT / 'app_scan_view.inc').write_text('\n'.join(function(n) for n in ('skip_clear', 'skip_has', 'map_any', 'scan_map', 'scan_next', 'main_draw_due')))
 # Explicit edits/switches invalidate the snapshots; normal hops never rebuild them.
-for name in ('zone_apply', 'memory_put', 'side_load'):
+# side_put: where a side's VFO is put on the receiver, for side_load and the looks at the other side
+for name in ('zone_apply', 'memory_put', 'side_put'):
     assert 'if (s_mr && SCAN_Active()) scan_map();' in function(name), name
 assert 'scan_map()' not in function('scan_next')
 assert re.search(r'if \(p == PROGRAM_DONE_WRITTEN\) \{[^}]*scan_map\(\)', app)

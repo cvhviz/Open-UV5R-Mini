@@ -498,6 +498,55 @@ int main(int argc, char **argv)
 		RADIO_ProbeMiss();
 		RADIO_ProbeMiss();                               /* a second call for the same look counts nothing */
 		CHECK(LOOK(14522500u, o + 6u), "look: and so after that one");
+		/* the open level 15 dB under the band's noise (issue 23, low squelch on noisy VHF): every look reads "far over
+		 * the open level". Those looks are hits as ever, but they are sure hits (the whole 300 ms) only until the
+		 * average has walked up to them; a signal that stands out of that noise is sure again (scan review) */
+		RADIO_ProbeFresh();
+		for (n = 0, hits = 0; n < 60; n++) {
+			if (!LOOK(14500000u + n * 1250u, o + 30u + n % 3u))
+				break;
+			if (!RADIO_ProbeSure())
+				break;
+			hits++;
+			RADIO_ProbeMiss();
+		}
+		CHECK(hits > 0 && hits < 30 && n < 60, "look: noise far over the open level stops being a sure hit once it is learned (%u looks)", hits);
+		for (n = 0, hits = 0; n < 40; n++) {
+			hits += LOOK(14500000u + n * 1250u, o + 30u + n % 3u) && RADIO_ProbeSure() && n >= 10u;
+			RADIO_ProbeMiss();
+		}
+		CHECK(!hits, "look: and after the last of its spread it stays so (%u sure of 30)", hits);
+		CHECK(LOOK(14520000u, o + 50u) && RADIO_ProbeSure(), "look: a signal that stands out of that noise is a sure hit");
+		/* a sure hit's level after the full tune (RADIO_ProbeStill): gone = it was a crack of static */
+		RADIO_ProbeEnd();
+		rssi = (uint16_t)(o - 10u);
+		ticks(6);
+		CHECK(!RADIO_ProbeStill(), "look: tuned in full, a level under the open level is no signal any more");
+		rssi = (uint16_t)o;
+		ticks(1);
+		CHECK(RADIO_ProbeStill(), "look: and one at the open level still is");
+		RADIO_TickLate();
+		CHECK(RADIO_ProbeStill(), "look: a tick that did not read the chip gives nothing up");
+		rssi = 60;
+		ticks(30);
+		/* squelch 0: the chip gets squelch 1's thresholds, so its squelch bit (RADIO_Carrier) still means a signal */
+		{
+			uint16_t one = reg78;
+			gVfo.squelch = 0;
+			at(14552000u);
+			CHECK(reg78 == one && one >> 8, "squelch 0: REG_78 holds squelch 1's thresholds (%04X, %04X)", reg78, one);
+			CHECK(RADIO_State() == RADIO_RX_OPEN && !RADIO_Carrier(), "squelch 0: open, and noise is no carrier");
+			ticks(3);
+			CHECK(!RADIO_Carrier(), "squelch 0: still none after the chip was read");
+			rssi = (uint16_t)(one >> 8);
+			ticks(1);
+			CHECK(RADIO_Carrier(), "squelch 0: a signal at squelch 1's open level is a carrier");
+			rssi = 60;
+			ticks(30);
+			gVfo.squelch = 1;
+			at(14552000u);
+			RADIO_ProbeBegin();
+		}
 #undef LOOK
 		RADIO_ProbeEnd();
 		gVfo.squelch = sq0;
