@@ -215,7 +215,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] Squelch 1 opens on a weak station the monitor hears (162.400 read -118 dBm), stays open while it is there and closes when it goes; 2 to 9 open on progressively stronger signals (2026-12-05: no level but 0 opened on it)
 - [ ] TIMER: start it, EXIT, open TIMER again: it shows the time still running and keeps counting (the app takes the clocks back)
 - [ ] DTMF: hold PTT and press a digit, * or #: the tone goes out while the key is down (1.0.20 sent none)
-- [ ] Signal colors: the one-side bar and the both-sides bar are green below S9, yellow from S9, red from S9+20, with hard cuts; sending is all red, the noise floor gray
+- [ ] Signal colors: the one-side bar and the both-sides bar are green below S9, yellow from S9, red from S9+20, with hard cuts; sending is all red
 - [ ] Receiving a steady station: the signal value (the dBm and S reading on the bottom line and in the header) holds still, changing only when the level really moves (averaged over 0.6 s, then a 1 dB dead band), while the bars follow the signal at once; a new or ended signal shows at once; the idle noise floor is as steady
 - [ ] One side: the signal bar is the whole row; receiving, the bottom line has the time at the left and the signal at the right in its strength color, "RX 0:42  S9+10 -79DBM" (both sides: "A 0:42 ..."), from the start; idle, the other side's line has the noise floor at its right where it fits; MONITOR held reads "MONITOR  S2 -121DBM"; on a channel with a receive tone that matches, the time and signal show instead of TONE OK; a tone that does not match still shows NO TONE MATCH
 - [ ] MONITOR held on an empty channel: the bar and the S reading show the noise level (one side and both); a weak signal under the squelch shows its level; let go, the meter is empty again
@@ -914,7 +914,7 @@ An app's connectable advert can use a static random address (`addr` = 1) or the 
 - [ ] VFO: "146.52" large and "000" small after it, a receive-only frequency too (its TX row's name in red and empty, no icon on the big line)
 - [ ] RX and TX rows with their tones, STEP, and OFS with a repeater shift; a split tone shows the two tones in their rows
 - [ ] The signal bar (under the name; no small meter in the header) and S-units / dBm follow a signal; TX HIGH or TX LOW while sending
-- [ ] Nothing heard: the noise floor in gray ("-121 DBM"), steady rather than jumping; it rises with nearby interference
+- [ ] Nothing heard: the noise floor as a gray number at the bottom line's right ("-121"), steady rather than jumping; it rises with nearby interference (the bar itself is empty then, see "Signal bar: empty while idle")
 - [ ] SKIP on a channel taken out of the scan list (SCAN ADD off), gone within a second of turning it back on
 - [ ] ID when a PTT-ID will be sent (menu PTT ID or the channel's), not on a receive-only channel
 - [ ] No "SAVED" after key presses (settings still kept after a restart); a failed save still shows SAVE FAIL
@@ -1029,6 +1029,17 @@ The emulator (every page photographed, `keys_emu`, `text_emu`, `chset_emu`, `zon
 - [ ] Every setting shows its value in gray at the right of its row; the frequency as 145.520; one too long for the row (a 12-letter RADIO NAME) shows only under the rule. Actions (SCAN, FREQ COPY, SAVE CH, DEL CH, SLEEP NOW, BUTTON MAP, TASK MANAGER) show none
 - [ ] Changing a value: the row's value goes while it is changed (it is under the rule), and comes back with the new one after MENU or EXIT; no flicker when moving up and down
 - [ ] A number typed in the menu still goes to its item, and BUTTON MAP's EXIT goes back to SYSTEM on its row
+
+## Signal bar: empty while idle (personal build, 2026-12-20)
+
+In SINGLE VFO, its large-name view and SCOPE VIEW the bar showed the noise floor in gray while nothing was received, 5
+or 6 segments on a quiet band. It is empty now, as the factory firmware's.
+
+- [ ] SINGLE VFO, squelch closed on a quiet channel: every segment of the bar is unlit; the same in SCOPE VIEW and on a VFO
+- [ ] A station comes in: the bar shows its level in color with the white peak segment; when it ends the bar is empty again within a moment, with no gray segments left
+- [ ] MONITOR held on an empty channel: the bar shows the noise level; let go, it is empty
+- [ ] The gray number at the bottom line's right ("-121") is still there while idle
+- [ ] DUAL WATCH: as before, no bar on an idle side
 
 ## CALL BREAK-IN (personal build; named APP CALLS until 2026-12-20)
 
