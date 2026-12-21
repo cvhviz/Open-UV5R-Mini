@@ -72,7 +72,7 @@ check(await r.set('SCOPE SHOWS', 0) === 'WAVE', 'SCOPE SHOWS: WAVE (the spectrum
 await r.key('EXIT'); await r.key('EXIT');
 
 r.signal(14657000);                                // 146.570: 4 steps of 12.5 kHz above
-await r.wait(4000);                                // a sweep is three bursts 400 ms apart, about 1.2 s here
+await r.wait(4000);                                // a sweep is three bursts about 410 ms apart, about 1.2 s here
 let s = await r.shot('spec');
 const hs = Array.from({ length: 42 }, (_, i) => column(s, i));
 const others = hs.filter((_, i) => Math.abs(i - 25) > 1 && i !== 21);   // 21: the frequency's own, a line to the top
@@ -131,8 +131,8 @@ await r.wait(4000);
 let b = bursts(t0, t0 + 4000);
 const gaps = x => x.slice(1).map((y, i) => y[0] - x[i][0]);
 // a burst: 14 starts, one of them on F in the burst that has the middle column, and one more on F to come back
-check(b.length >= 8 && b.length <= 10 && b.slice(1, -1).every(x => x[1] + x[2] === 15 && x[2] >= 1 && x[2] <= 2) && Math.min(...gaps(b)) >= 400,
-      'quiet: a burst of 14 columns, then 400 ms on the frequency untouched (' + b.length + ' bursts in 4 s, gaps '
+check(b.length >= 8 && b.length <= 10 && b.slice(1, -1).every(x => x[1] + x[2] === 15 && x[2] >= 1 && x[2] <= 2) && Math.min(...gaps(b)) >= 405,
+      'quiet: a burst of 14 columns, then 400 ms on the frequency untouched, the tick after the burst not counted (' + b.length + ' bursts in 4 s, gaps '
       + gaps(b).join(',') + '; before: 8 columns every 100 ms)');
 const own = b.reduce((n, x) => n + x[2], 0);
 check(own <= 14, 'and the receiver started on the frequency itself ' + own + ' times in 4 s (before: about 45)');

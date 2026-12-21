@@ -7154,7 +7154,7 @@ static void app_result(AppsResult_t r)
  * over what it has been (SPEC_OVER), for up to SPEC_HOLD_MS. */
 #define SPEC_DWELL_MS    400u            /* on the frequency, untouched, after each burst of the spectrum */
 #define SPEC_BURST        14u            /* a burst's columns, every third one: about 50 ms off the frequency */
-#define SPEC_FIELDS (UI_SCOPE_N / SPEC_BURST)   /* bursts to a sweep (3: about 1.35 s) */
+#define SPEC_FIELDS (UI_SCOPE_N / SPEC_BURST)   /* bursts to a sweep (3 of about 450 ms: about 1.35 s) */
 #define SPEC_OVER          6u            /* the frequency's level 3 dB over its own floor: no burst yet */
 #define SPEC_HOLD_MS    1000u            /* for this long at most; then that level is the floor */
 #define SPEC_FALL_MS     100u            /* the peak hold falls this often, between bursts too */
@@ -7269,6 +7269,13 @@ static void wave_tick(bool fmapp)
 
 static uint8_t  s_spec_pos;
 static bool     s_spec_swept;
+/* A burst blocks its tick for about 50 ms, and on a radio the next tick is told that as its APP_TICK_MS (main.c). The
+ * receiver was away for it, so that one length is counted neither as time listened (it made the listen about 345 ms,
+ * not 400) nor as radio.c's 10 ms steps: five or six RADIO_Ticks ran at once just after the calibration, and the
+ * lock watch's 30 ms wait was over in the first three, the lock bit then read twice within microseconds of each
+ * other (two low reads are a new calibration and an RX RELOCKED note; docs/RE-NOTES.md has the lock visible only by
+ * 2 ms). 2: a burst ended this tick; APP_Tick's radio steps make it 1, spec_tick 0. */
+static uint8_t  s_spec_away;
 static uint16_t s_spec_ms, s_spec_quiet, s_spec_lo, s_spec_top;   /* s_spec_top: the strongest lately (auto scale) */
 static uint16_t s_spec_own;              /* the frequency's own level between bursts, 8ths of raw RSSI; 0 = not known */
 
@@ -7314,7 +7321,9 @@ static void spec_tick(bool want)
 		return;
 	}
 	/* s_spec_ms: how long the frequency has been listened to since the last burst or anything else */
-	if (s_spec_ms < SPEC_DWELL_MS + SPEC_HOLD_MS)
+	if (s_spec_away)
+		s_spec_away = 0;                 /* this tick's length is the burst's: not listened */
+	else if (s_spec_ms < SPEC_DWELL_MS + SPEC_HOLD_MS)
 		s_spec_ms = (uint16_t)(s_spec_ms + APP_TICK_MS);
 	if (s_spec_quiet < SPEC_QUIET_MS) {
 		if (s_spec_ms > SPEC_DWELL_MS)
@@ -7368,6 +7377,7 @@ static void spec_tick(bool want)
 	}
 	RADIO_ProbeBack();                   /* the frequency alone put back: one calibration, nothing else written */
 	s_spec_ms = 0;
+	s_spec_away = 2;
 	/* the height: from the floor to the strongest lately, at least SPEC_SPAN_MIN (the noise not blown up) and at most
 	 * SPEC_SPAN_RAW (a strong station does not flatten the rest) */
 	int span = s_spec_top > s_spec_lo ? (int)(s_spec_top - s_spec_lo) : 0;
@@ -7671,7 +7681,10 @@ void APP_Tick(void)
 		/* radio.c counts in 10 ms steps (beep length, squelch open / close, tone checks): one step each 10 ms of real
 		 * time, however often this tick runs (Sean, 2026-11-27: at 2 ms ticks the beeps ran 5x long) */
 		static uint16_t radio_ms;
-		radio_ms = (uint16_t)(radio_ms + APP_TICK_MS);
+		if (s_spec_away == 2)
+			s_spec_away = 1;             /* the spectrum's burst made this length: the receiver was not on the frequency */
+		else
+			radio_ms = (uint16_t)(radio_ms + APP_TICK_MS);
 		while (radio_ms >= 10u) {
 			radio_ms = (uint16_t)(radio_ms - 10u);
 			gRadioAmFix = false;         /* AM FIX off, out of the menu (personal build; was s_am_fix && !s_app) */
