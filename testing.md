@@ -1483,8 +1483,11 @@ Reported from the NRFB radio with BEEP on: "the beep tone on the button presses 
 instead". The speaker amp was held by the main loop's clock, and the tone went into the DAC once a pass of the loop. A
 key that draws a screen makes its pass long: after MENU or EXIT the amp went off with almost none of the 40 ms tone
 played, and after a shorter draw it cut the tone. Now the amp stays on until the tone and 30 ms of silence behind it
-have gone into the DAC, and the tone goes on into the DAC while the screen is drawn. PC: `python tests/beep_host.py`
-(in `make check`; it fails on the code before this change). Not tried on a radio.
+have gone into the DAC, and the tone and that silence go on into the DAC while the screen is drawn, so the amp goes
+off about 30 ms after the tone in a long draw too. If the DAC takes nothing for 300 ms the beep is ended. The LCD
+driver's hook is compiled into the system only (`#if !CORE_BUILD`): the core image is byte for byte the one before
+this change, so no cable update is needed for it. PC: `python tests/beep_host.py` (in `make check`; it fails on the
+code before this change). Not tried on a radio.
 
 - [ ] BEEP on, SINGLE VFO view: MENU, EXIT, UP and DOWN each sound like a whole beep, the same as a number key
 - [ ] BEEP on, DUAL WATCH view: MENU, EXIT, UP and DOWN each sound like a whole beep
@@ -1494,6 +1497,8 @@ have gone into the DAC, and the tone goes on into the DAC while the screen is dr
 - [ ] A key that BUTTON MAP gives an action (the flashlight key's press, a hold of A/B or V/M): one beep of the usual
       length, with no click in it
 - [ ] No pop at the end of a beep, and no hiss left on after it
+- [ ] MENU and EXIT (the long draws): no click, buzz or repeat of the tone after the beep while the screen is still
+      being drawn, and the beep ends as early as a number key's
 - [ ] The beep is not later after the key than before, and a held UP or DOWN beeps at each step as before
 - [ ] As before: a DTMF key sent with the tones heard locally, the roger heard locally, a PTT ID's codes with no pop
       between them, the CW sidetone (it ends at once when the key is let go), END BEEP, and an app's sound

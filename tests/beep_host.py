@@ -37,8 +37,16 @@ if not other:
 
     # every block to the panel goes through send(): the pixels' buffer, a filled rectangle's, the commands
     assert 'gLcdAfter();' in function('send', lcd)
+    # the system's only: the core (power-on, the cable update mode) has neither the pointer nor the call
+    assert lcd.count('gLcdAfter') == 3
+    assert re.search(r'^#if !CORE_BUILD[^\n]*\nvoid \(\*gLcdAfter\)\(void\);\n#endif\n', lcd, re.M)
+    assert '#if !CORE_BUILD\n\tif (gLcdAfter)\n\t\tgLcdAfter();' in function('send', lcd)
+    assert '#if !CORE_BUILD\n' in (ROOT / 'src/driver/st7735s.h').read_text().split('extern void (*gLcdAfter)(void);')[0][-400:]
     assert lcd.count('SPI1_Send(') == 1 and lcd.count('bang(p, n)') == 1
-    # the hook is set where the tone starts, and nowhere else but the pump that takes it off
+    # the hook is set where the tone starts, and nowhere else but the pump that takes it off; the pump runs for as
+    # long as the amp is held, and the guard against a DAC that takes nothing is in the tick
+    assert 'if (s_bhold && s_open && s_beep && !s_pcm_on)\n\t\tbeep_feed();' in function('beep_pump', fmrx)
+    assert 's_bstall >= BEEP_STALL_MS' in function('FMRX_BeepTick', fmrx)
     assert 'gLcdAfter = beep_pump;' in function('beep_start', fmrx)
     assert fmrx.count('gLcdAfter = ') == 2 and 'gLcdAfter = 0;' in function('beep_pump', fmrx)
     # SCOPE VIEW: no burst while a beep or its tail plays on the DAC
