@@ -1085,9 +1085,21 @@ reading of the chip: one closed squelch bit counted as 30 ms of quiet (audio mut
 on NRFB two low lock bits as a failed lock (a new calibration). Now only the last owed step reads the chip. The cause
 is from the code and `tests/radio_host.py`; it has not been confirmed on a radio.
 
+What the change does not cover. The old mute needed the level under the squelch's open level as well as the closed
+bit, so it explains a cut on a weak or middling station; on a strong one the old code could cut only after a tick of
+150 ms or more. A cut at nearly every press on a strong station means the chip reads closed or weak around every
+redraw, and why it would is not known (the reading comes right after the screen's SPI burst). If the squelch bit stays
+closed with the level low for 30 ms after a redraw, the audio is still muted. So the first check below is the one that
+tells the two apart, and it comes before anything else is said about the fix.
+
+- [ ] First, dual watch OFF and no PRIORITY CH, BEEP OFF, a station heard, in the menu: hold MONITOR (or set squelch 0) and press UP and DOWN. Write down which it is:
+  - it still gaps with MONITOR held: the squelch counts are not the cause (nothing mutes on them then). Say so; the screen's own noise, the amp or the supply is the next thing to look at
+  - clean with MONITOR held and clean without: the change did it
+  - clean with MONITOR held, still gaps without: the chip reads closed for longer than one reading after a redraw. Note how strong the station is (the bar), then read the squelch bit and the RSSI right after a menu draw in the debug build (`ENABLE_DEBUGGING=1`). A likely next step is not counting the first reading after a tick longer than about 30 ms, as 39c4b1b does for the spectrum's burst
 - [ ] A station heard (a weak or middling one, and a strong one), BEEP OFF: MENU, then UP and DOWN through the rows, into a page and out, EXIT: the audio has no gaps and the green LED stays on
 - [ ] The same with BEEP ON: the beep is heard over the station and the station is not cut
-- [ ] The same on VHF and on UHF near 444 MHz. If it still cuts there with MONITOR held, it is not the squelch count: say so (the screen's own noise is the next thing to look at)
+- [ ] The same on VHF and on UHF near 444 MHz
+- [ ] Dual watch on and the station on the other side, or a station held on the PRIORITY CH: a key (MENU, a digit, UP, DOWN, the lamp key, a key in an ordinary app) leaves it and goes back to the active side, as before. This is meant (keys act on the active side) and is not this fault. After MENU it stays gone for the whole menu visit: dual watch and the priority channel do not look from the menu. Keys in SNAKE, TIMER, HAM REF and the quiet apps keep the call
 - [ ] After leaving the menu the bottom line shows no RX RELOCKED that was not there before (NRFB)
 - [ ] A station heard, then the help page, ABOUT, an app opened and left, a setting changed and saved: no gap either
 - [ ] UP or DOWN on the main screen still changes the frequency at once (that one is meant to leave the station)
