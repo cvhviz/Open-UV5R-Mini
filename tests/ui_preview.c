@@ -1397,6 +1397,34 @@ int main(int argc, char **argv)
 			}
 		}
 
+		{                                           /* DISPLAY/SOUND on RX LIGHT (app.c SEC_DISP, row 41; personal build),
+		                                             * one picture for each choice: STAY DARK (9 letters) at the row's
+		                                             * right and large under the list */
+			static const char *const DSP[] = { "BACKLIGHT", "BRIGHTNESS", "RX LIGHT", "SHOW A AS", "SHOW B AS", "BATTERY",
+			                                   "SCOPE SHOWS", "AWAKE LED" };
+			static const char *const VAL[] = { "15S", "100%", 0, "NAME", "NAME", "ICON", "WAVE", "OFF" };
+			static const char *const PICK[] = { "ON", "STAY DARK" };
+
+			for (int k = 0; k < 2; k++) {
+				memset(&m, 0, sizeof m);
+				m.title = "DISP/SOUND";
+				m.count = 10;
+				m.sel = 2;
+				m.top = UI_MenuTopSys(m.sel, false);
+				m.cursor = -1;
+				for (int r = 0; r < UI_MENU_SET_ROWS; r++) {
+					m.name[r] = DSP[r];
+					m.num[r] = (uint8_t)(r + 37);
+					m.right[r] = r == 2 ? PICK[k] : VAL[r];
+				}
+				strcpy(m.corner, "39/54");
+				m.value = PICK[k];
+				UI_MenuDrawSys(&m, true);
+				snprintf(path, sizeof path, "%s/menu_rxlight_%d.ppm", dir, k);
+				dump(path);
+			}
+		}
+
 		memset(&m, 0, sizeof m);
 		m.title = "SYSTEM";
 		m.count = 16;

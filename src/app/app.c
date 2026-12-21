@@ -338,6 +338,13 @@ enum { SCOPE_WAVE, SCOPE_BARS };
  * byte 25 bits 3-4; 0 in older records. */
 enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };
 static uint8_t  s_app_calls;
+/* RX LIGHT (personal build, 2026-12-20): 0 ON, a reception lights the screen and keys and wakes a sleeping radio, as
+ * the factory firmware; 1 STAY DARK: a screen that is dark when the reception starts (the backlight timed out, or the
+ * radio sleeps) stays dark, with the sound and the green LED as always, until a key or PTT (rx_light, sleep_tick). A
+ * lit screen stays lit through a reception either way. MODE_REC byte 25 bit 7; 0 in older records. */
+static uint8_t  s_rx_dark;
+static bool     s_warn_lit;              /* the sleep warning's blinking began with the backlight on (sleep_tick) */
+static bool     s_warn_pulse;            /* and its backlight pulse is on now */
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
 static uint8_t  s_bars[UI_SCOPE_N];      /* BARS: the level as bars jumping in place */
 static uint8_t  s_bars16[UI_SCOPE_N];    /* the same in 16ths of a pixel, so they fall smoothly */
@@ -497,6 +504,7 @@ static void mode_load(void)
 		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) == SCOPE_REC_BARS ? SCOPE_BARS : SCOPE_WAVE;
 		s_app_calls = v[1] == 'V' && (v[0] >> 3 & 3u) <= APP_CALLS_OFF ? (uint8_t)(v[0] >> 3 & 3u) : APP_CALLS_ALL;
 		s_eb_sound = v[1] == 'V' && (v[0] >> 5 & 3u) <= 2u ? (uint8_t)(v[0] >> 5 & 3u) : 0u;   /* END BEEP's sound */
+		s_rx_dark = v[1] == 'V' && (v[0] & 0x80u) ? 1u : 0u;   /* RX LIGHT STAY DARK */
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -1477,6 +1485,9 @@ static const char *const L_WATCH[] = { "SCOPE VIEW", "SINGLE VFO", "DUAL WATCH" 
 /* CALL BREAK-IN (s_app_calls). At most 10 letters each, the most the value under the list shows large; NOT FM RADIO
  * (12) would be the only choice of any setting in small letters */
 static const char *const L_APP_CALLS[] = { "ALL APPS", "NOT FM APP", "NEVER" };
+/* RX LIGHT (s_rx_dark). OFF WHEN ASLEEP (15 letters) would be the only choice shown in small letters: 10 is the most
+ * the value under the list shows large */
+static const char *const L_RX_LIGHT[] = { "ON", "STAY DARK" };
 static const char *const L_SCOPE[] = { "WAVE", "BARS" };   /* SCOPE SHOWS (s_scope_kind): what a signal shows */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
@@ -1579,6 +1590,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
 	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
 	CHOICES("CALL BREAK-IN", &s_app_calls,    3, L_APP_CALLS),       /* row 40: a call pauses an open app: all, not FM RADIO, none (RADIO) */
+	CHOICES("RX LIGHT",   &s_rx_dark,         2, L_RX_LIGHT),        /* row 41: a reception lights a dark screen, or leaves it dark (DISPLAY/SOUND) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1637,7 +1649,7 @@ static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(31), SI(32), SI(9), SI(10), S
 /* AM FIX (SI(28)) is out of the menu (personal build, 2026-12-18): airband is received as stock does now, and stock has
  * no gain control of its own for it; AM FIX stays off (gRadioAmFix) */
 /* DISPLAY/SOUND: the screen's settings, the LED, then the beeps */
-static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(15), SI(16), M_BATT, SI(39), SI(33), SI(1), SI(36) };
+static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(41), SI(15), SI(16), M_BATT, SI(39), SI(33), SI(1), SI(36) };
 static const uint8_t SEC_POWER[] = { M_BSAVE, M_SLEEP, SI(30), M_SLEEPNOW };
 static const uint8_t SEC_SYS[] = { M_NAME, M_HOME, SI(13), M_LOCKPTT, SI(14), M_BTNMAP, M_TASKS,
 #if KEYTEST_ENABLE
@@ -1790,7 +1802,8 @@ static void mode_save(void)
 		r[17u + i] = s_key_sub[i];       /* which of the app's shortcuts */
 	r[17u + K_COUNT] = 'S';
 	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1 | s_app_calls << 3
-	                  | (s_end_beep ? s_end_beep - 1u : s_eb_sound) << 5);   /* bits 5-6: END BEEP's sound */
+	                  | (s_end_beep ? s_end_beep - 1u : s_eb_sound) << 5   /* bits 5-6: END BEEP's sound */
+	                  | (s_rx_dark ? 0x80u : 0u));                         /* bit 7: RX LIGHT STAY DARK */
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
@@ -5826,6 +5839,7 @@ static bool prio_begin(void)
 }
 
 static void light_wake(void);
+static void rx_light(void);
 
 static void prio_tick(bool busy)
 {
@@ -5848,7 +5862,7 @@ static void prio_tick(bool busy)
 		if (s_prio_ms >= PRIO_SETTLE && RADIO_Carrier()) {
 			s_prio_held = true;
 			s_prio_ms = 0;
-			light_wake();
+			rx_light();
 		} else if (s_prio_ms >= PRIO_LOOK_MS)
 			prio_end();
 		return;
@@ -6165,9 +6179,23 @@ void APP_Init(void)
 static void light_wake(void)
 {
 	s_light_ms = 0;
+	s_warn_lit = s_warn_pulse = false;
 	if (!s_light_on) {
 		s_light_on = true;
 		BACKLIGHT_Set(true);
+	}
+}
+
+/* A reception wants the light. RX LIGHT STAY DARK: only a screen that is lit keeps it (its time starts again); a dark
+ * one stays dark. The sleep warning blinks the backlight with s_light_on false: a screen it found lit counts as lit,
+ * and on one it found dark a pulse that is on now is put out, as nothing else would. */
+static void rx_light(void)
+{
+	if (!s_rx_dark || s_light_on || s_warn_lit)
+		light_wake();
+	else if (s_warn_pulse) {
+		s_warn_pulse = false;
+		BACKLIGHT_Set(false);
 	}
 }
 
@@ -6444,6 +6472,9 @@ static bool     s_listening;            /* the receiver is awake for a listen wi
 static bool     s_listen_other;         /* this window is on the other side (dual watch) */
 static bool     s_by_signal;            /* woken by a signal, no key since: asleep again SLEEP_AGAIN_MS after it */
 static bool     s_sleep_paused;         /* the open app was left for the sleep (s_paused) */
+static bool     s_dark_rx;              /* RX LIGHT STAY DARK, asleep: a signal was heard with the screen off; the receiver
+                                         * stays on SLEEP_AGAIN_MS after it (for the answer), then its duty cycle again */
+static bool     s_dark_call;            /* and an open app was left for it (a call): it comes back while still asleep */
 
 /* Back to the active side: end a listen window on the other side first. */
 static void duty_rx_active(void)
@@ -6505,6 +6536,7 @@ static void sleep_enter(void)
 {
 	s_asleep = true;
 	s_by_signal = false;
+	s_dark_rx = s_dark_call = false;
 	if (s_screen == SCREEN_APP && s_app && RADIO_Probing() && sleep_rx_free()) {
 		TEXT_End();
 		s_app->leave();
@@ -6522,6 +6554,7 @@ static void sleep_enter(void)
 	BATTERY_Slept();
 	BACKLIGHT_Set(false);
 	s_light_on = false;
+	s_warn_lit = s_warn_pulse = false;
 	ST7735S_Sleep(true);
 #if APP_FM_ENABLE
 	FMRX_BeepOff();                      /* no DAC current while asleep (an open FM radio keeps it) */
@@ -6537,6 +6570,7 @@ static void sleep_wake(void)
 	if (!s_asleep)
 		return;
 	s_asleep = false;
+	s_dark_rx = s_dark_call = false;
 	if (s_sleep_paused && s_paused)
 		s_pause_ms = s_by_signal ? 0 : CALL_MS;   /* a key: the app at once; a signal: 5 s after it */
 	s_sleep_paused = false;
@@ -6565,8 +6599,9 @@ void APP_Notify(void)
 		s_news = s_bg;
 }
 
-/* busy: something that keeps the radio awake (a key down, PTT, transmit, an open squelch, scanning, typing) */
-static void sleep_tick(bool busy)
+/* busy: something that keeps the radio awake (a key down, PTT, transmit, an open squelch, scanning, typing).
+ * rx: nothing but an open squelch does. */
+static void sleep_tick(bool busy, bool rx)
 {
 	uint32_t limit = (uint32_t)SLEEP_S[s_sleep_set < SLEEP_N ? s_sleep_set : SLEEP_DEFAULT] * 1000u;
 	uint8_t bs = s_bsave < 4 ? BSAVE_OFF[s_bsave] : 0;
@@ -6577,6 +6612,15 @@ static void sleep_tick(bool busy)
 			s_awake_blink = false;
 			if (RADIO_State() != RADIO_RX_OPEN)
 				IO_LedRx(false);
+		}
+		if (rx && s_asleep && s_rx_dark) {
+			/* RX LIGHT STAY DARK: the signal is heard, the panel and the lights stay off. The receiver is on for
+			 * it (no duty cycle), and the red sleep flash gives way to the green LED the radio core lights */
+			s_idle_sleep_ms = 0;
+			duty_stop();
+			IO_LedTx(false);
+			s_dark_rx = true;
+			return;
 		}
 		if (RADIO_State() == RADIO_RX)
 			s_by_signal = false;         /* a key or the like */
@@ -6593,6 +6637,16 @@ static void sleep_tick(bool busy)
 	if (s_asleep) {                      /* the red LED on for 50 ms every 5 s */
 		s_blink_ms = (uint16_t)(((unsigned)s_blink_ms + APP_TICK_MS) % 5000u);
 		IO_LedTx(s_blink_ms < 50u);
+		if (s_dark_rx) {                 /* after a signal heard in the dark: listening all the time for a while */
+			if ((s_idle_sleep_ms += APP_TICK_MS) < SLEEP_AGAIN_MS)
+				return;
+			s_dark_rx = false;
+#if APP_FM_ENABLE
+			FMRX_BeepOff();              /* a beep in between (END BEEP) opened the DAC: no current for it asleep */
+#endif
+			if (sleep_rx_free())
+				duty_start();
+		}
 		if (sleep_rx_free())
 			duty_tick(SLEEP_OFF_MS, SLEEP_LISTEN_MS);
 		/* the charger comes: the screen on, as with a signal. 300 ms after a listen window the battery is calm again */
@@ -6631,7 +6685,9 @@ static void sleep_tick(bool busy)
 	if (limit) {
 		if (!s_by_signal && s_idle_sleep_ms + SLEEP_WARN_MS >= limit && s_idle_sleep_ms < limit) {
 			/* the last 10 s: the backlight on for 0.5 s every 2 s (as F4HWN) */
-			BACKLIGHT_Set((limit - s_idle_sleep_ms) % 2000u >= 1500u);
+			s_warn_lit = s_warn_lit || s_light_on;   /* for RX LIGHT STAY DARK: whether it was lit (rx_light) */
+			s_warn_pulse = (limit - s_idle_sleep_ms) % 2000u >= 1500u;
+			BACKLIGHT_Set(s_warn_pulse);
 			s_light_on = false;          /* a key then lights it again (light_wake) */
 		}
 		if (s_idle_sleep_ms >= limit) {
@@ -7039,7 +7095,7 @@ static void call_tick(bool ptt)
 	}
 	if (!s_call_ms)
 		u->call[0] = 0;
-	if (!s_paused || s_asleep)           /* left for a call, or for the sleep (sleep_enter) */
+	if (!s_paused || (s_asleep && !s_dark_call))   /* left for a call, or for the sleep (sleep_enter) */
 		return;
 	if (ptt || RADIO_State() != RADIO_RX || s_peek_held || s_tx_swapped || s_tail_ms || s_eot || s_screen != SCREEN_APP) {
 		s_pause_ms = 0;                  /* still talking, or answering */
@@ -7048,6 +7104,7 @@ static void call_tick(bool ptt)
 	if ((s_pause_ms = (uint16_t)(s_pause_ms + APP_TICK_MS)) < CALL_MS)
 		return;
 	s_paused = false;
+	s_dark_call = false;
 	dw_end();
 	BCAST_Stop();
 #if INPUT_ENABLE
@@ -7833,7 +7890,7 @@ void APP_Tick(void)
 	}
 	rx_end_tick();
 	if (RADIO_State() == RADIO_RX_OPEN)
-		light_wake();
+		rx_light();                      /* RX LIGHT STAY DARK: a dark screen stays dark */
 	else
 		light_tick();
 	BACKLIGHT_Refresh(APP_TICK_MS);
@@ -8096,8 +8153,9 @@ void APP_Tick(void)
 		saving = s_save_due;             /* a change still to be written: stay awake until it is */
 #endif
 		/* every screen sleeps the same way (Sean, 2026-11-27); an app keeps running with its screen off */
-		sleep_tick(RF_SessionActive() || UPD_KeepsLight() || ptt || s_key_held != KEY_INVALID || RADIO_State() != RADIO_RX || SCAN_Active() || s_tscan
-		           || s_entry_len || s_eot || s_tail_ms || saving);
+		bool other = RF_SessionActive() || UPD_KeepsLight() || ptt || s_key_held != KEY_INVALID || RADIO_State() == RADIO_TX
+		             || SCAN_Active() || s_tscan || s_entry_len || s_eot || s_tail_ms || saving;
+		sleep_tick(other || RADIO_State() != RADIO_RX, !other && RADIO_State() == RADIO_RX_OPEN);
 	}
 	if (s_news_ms) {
 		s_news_ms = s_news_ms > APP_TICK_MS ? (uint16_t)(s_news_ms - APP_TICK_MS) : 0;
@@ -8125,9 +8183,11 @@ void APP_Tick(void)
 		APPDATA_Reset(s_app);
 		s_paused = true;
 		s_pause_ms = 0;
-		if (s_asleep)
-			sleep_tick(true);            /* wake the screen for it */
-		light_wake();
+		if (s_asleep && s_rx_dark)
+			s_dark_call = true;          /* RX LIGHT STAY DARK: the call is heard, the screen stays off (sleep_tick) */
+		else if (s_asleep)
+			sleep_tick(true, false);     /* wake the screen for it */
+		rx_light();
 	}
 	if (s_screen == SCREEN_APP) {          /* asleep too: the FM radio plays on */
 		if (s_app && app_frozen() && !(s_redraw && !s_paused)) {
