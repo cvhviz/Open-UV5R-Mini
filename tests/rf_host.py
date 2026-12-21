@@ -75,7 +75,7 @@ def main():
     ok(loader.count('MODULES_RfAllowed') == 1, 'MODULES_RfAllowed has one definition')
     fmrx = read('src', 'platform', 'jl_sdk', 'fmrx.c')
     radio = read('src', 'radio', 'radio.c')
-    ok('void FMRX_BeepCancel(void)' in fmrx and 's_bleft = 0;' in fmrx and 's_bms = 0;' in fmrx,
+    ok('void FMRX_BeepCancel(void)' in fmrx and 's_bleft = 0;\n\ts_bstep2 = 0;\n\ts_bhold = 0;\n\tIO_Amp(AUDIO_BEEP, false);' in fmrx,
        'FMRX_BeepCancel clears the DAC beep count and amp')
     ok('FMRX_BeepCancel();' in radio and 'void RADIO_BeepCancel(void)' in radio,
        'RADIO_BeepCancel calls the DAC path, not only the BK4819 countdown')

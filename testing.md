@@ -1476,3 +1476,25 @@ The remote's picture is in the low RAM at 0x12800 (not used by anything else as 
 - [ ] Start a full cable update (PTT-A + `=`) after a session with the remote: it works as before
 - [ ] TASK MANAGER, MEMORY: VARIABLES reads about 45 KB of 57 KB (it does not count the 5.6 KB of the picture in the low RAM)
 - [ ] Optional, on a debug build of the firmware before this change: `!rb 12800 100` and on to 0x13FFF at power-on and again after FM, Bluetooth, an app, a save and sleep. The same bytes each time mean nothing else writes there
+
+## Key beep cut short (personal build, 2026-12-21)
+
+Reported from the NRFB radio with BEEP on: "the beep tone on the button presses is not complete, it kind of mute pops
+instead". The speaker amp was held by the main loop's clock, and the tone went into the DAC once a pass of the loop. A
+key that draws a screen makes its pass long: after MENU or EXIT the amp went off with almost none of the 40 ms tone
+played, and after a shorter draw it cut the tone. Now the amp stays on until the tone and 30 ms of silence behind it
+have gone into the DAC, and the tone goes on into the DAC while the screen is drawn. PC: `python tests/beep_host.py`
+(in `make check`; it fails on the code before this change). Not tried on a radio.
+
+- [ ] BEEP on, SINGLE VFO view: MENU, EXIT, UP and DOWN each sound like a whole beep, the same as a number key
+- [ ] BEEP on, DUAL WATCH view: MENU, EXIT, UP and DOWN each sound like a whole beep
+- [ ] BEEP on, SCOPE VIEW: MENU, EXIT, UP and DOWN each sound like a whole beep, with no hiss or noise in it (the
+      spectrum's burst now waits for the beep)
+- [ ] BEEP on, in the menu: UP, DOWN, MENU on a row and EXIT each sound like a whole beep
+- [ ] A key that BUTTON MAP gives an action (the flashlight key's press, a hold of A/B or V/M): one beep of the usual
+      length, with no click in it
+- [ ] No pop at the end of a beep, and no hiss left on after it
+- [ ] The beep is not later after the key than before, and a held UP or DOWN beeps at each step as before
+- [ ] As before: a DTMF key sent with the tones heard locally, the roger heard locally, a PTT ID's codes with no pop
+      between them, the CW sidetone (it ends at once when the key is let go), END BEEP, and an app's sound
+- [ ] VOX ON: a key beep still does not key the radio
