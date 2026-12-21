@@ -21,8 +21,11 @@ void ST7735S_SetWindow(uint8_t x, uint8_t y, uint8_t w, uint8_t h);
 void ST7735S_PushPixel(uint16_t color);
 void ST7735S_End(void);            /* after the pixels of a window: send what is left, CS high */
 bool ST7735S_HardwareSpi(void);    /* SPI1 with DMA is in use (else bit-banged) */
-/* The system's: called after each block sent to the panel (512 bytes at most, a third of a millisecond), from
- * whatever draws, so never in an interrupt. The key beep's feed while a screen is drawn (fmrx.c); 0 = nothing. */
+#if !CORE_BUILD
+/* The system's, not in the core: called after each block sent to the panel (512 bytes at most, a third of a
+ * millisecond), from whatever draws, so never in an interrupt. The key beep's feed while a screen is drawn
+ * (fmrx.c); 0 = nothing. */
 extern void (*gLcdAfter)(void);
+#endif
 
 #endif

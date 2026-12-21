@@ -18,6 +18,8 @@ static uint8_t  s_ring[RING];            /* 1 = a sample of the tone */
 static uint32_t s_head, s_fill;
 static uint32_t s_now;                   /* samples since the test began */
 static uint32_t s_queued, s_heard, s_lost, s_hole, s_first, s_last_out;
+static uint32_t s_dry;                   /* samples of time the ring was empty with the amp on */
+static bool     s_stuck;                 /* the DAC takes nothing */
 static bool     s_amp, s_amp_ever, s_started;
 static uint32_t s_amp_off_at, s_queued_at_off, s_in_ring_at_off;
 static bool     s_open, s_beep;
@@ -77,7 +79,11 @@ static void play(uint32_t n)
 {
 	while (n--) {
 		s_now++;
+		if (s_stuck)
+			continue;
 		if (!s_fill) {
+			if (s_amp)
+				s_dry++;
 			if (s_started && s_heard + s_lost < s_want)
 				s_hole++;                /* the ring ran empty in the middle of the tone */
 			continue;
@@ -97,6 +103,8 @@ static void play(uint32_t n)
 	}
 }
 
+static uint16_t s_told = 2;              /* the length of the pass before, as gAppTickMs */
+
 static void reset_all(void)
 {
 	FMRX_BeepCancel();
@@ -105,6 +113,7 @@ static void reset_all(void)
 	s_pcm_on = false;
 	s_head = s_fill = s_now = 0;
 	s_queued = s_heard = s_lost = s_hole = s_first = s_last_out = 0;
+	s_stuck = false;
 	s_amp = s_amp_ever = s_started = false;
 	s_amp_off_at = s_queued_at_off = s_in_ring_at_off = 0;
 	s_want = 0;
@@ -115,6 +124,8 @@ static void reset_all(void)
 		FMRX_BeepTick(2);
 	}
 	s_now = 0;
+	s_dry = 0;
+	s_told = 2;
 }
 
 /* the work of a pass: lcd = a screen is drawn (a block to the panel every third of a millisecond) */
@@ -129,8 +140,6 @@ static void work(uint32_t ms, bool lcd)
 			gLcdAfter();
 	}
 }
-
-static uint16_t s_told = 2;
 
 /* one pass of the main loop. FMRX_BeepTick comes before the keys and the drawing, as in APP_Tick; late = after them
  * (not how app.c has it: the amp's hold must not depend on where in the pass it is called) */
@@ -183,10 +192,15 @@ static void key_case(uint32_t ms, bool lcd, bool late)
 	 * nothing: the tone waits for the next tick, late but whole */
 	CHECK(s_first <= (lcd ? 22u : ms + 22u) * MS, "the tone began %u ms after the key", (unsigned)(s_first / MS));
 	if (lcd) {
+		/* the LCD's driver feeds the silence behind the tone too and turns the amp off when it is in: the ring is
+		 * never empty under the amp, and the amp does not wait for the end of a long pass */
+		CHECK(s_dry == 0u, "the ring was empty with the amp on for %u ms", (unsigned)(s_dry / MS));
+		CHECK(s_amp_off_at <= s_last_out + 24u * MS, "the amp stayed on %u ms after the tone's last sample",
+		      (unsigned)((s_amp_off_at - s_last_out) / MS));
 		CHECK(s_hole == 0u, "a hole of %u samples in the tone", (unsigned)s_hole);
 		CHECK(s_last_out - s_first == 1919u, "the tone took %u samples to play, not 1920", (unsigned)(s_last_out - s_first + 1u));
 		work(2, true);
-		CHECK(gLcdAfter == 0, "the LCD's hook is still set with no tone waiting");
+		CHECK(gLcdAfter == 0, "the LCD's hook is still set with the amp off");
 	}
 	printf("%-44s heard %4u of 1920, hole %4u, first at %2u ms, amp off %3u ms after the key\n", name, (unsigned)s_heard,
 	       (unsigned)s_hole, (unsigned)(s_first / MS), (unsigned)(s_amp_off_at / MS));
@@ -213,6 +227,57 @@ int main(void)
 	run_until_off(600);
 	CHECK(!s_amp && s_heard == 1920u && s_lost == 0u && s_in_ring_at_off == 0u, "heard %u, lost %u, in the ring %u",
 	      (unsigned)s_heard, (unsigned)s_lost, (unsigned)s_in_ring_at_off);
+
+	/* a pass that draws for 250 ms after the tone and its tail are in: nothing goes on being counted or held */
+	name = "long draw, then a second beep";
+	reset_all();
+	pass(250, true, false, key_beep);
+	CHECK(!s_amp && !FMRX_Beeping() && s_dry == 0u, "the amp is on at the end of the draw (%u ms dry)", (unsigned)(s_dry / MS));
+	pass(250, true, false, key_beep);
+	run_until_off(600);
+	CHECK(!s_amp && s_heard == 3840u && s_lost == 0u && s_dry == 0u, "heard %u of 3840, lost %u, dry %u", (unsigned)s_heard,
+	      (unsigned)s_lost, (unsigned)s_dry);
+
+	/* a sent tone of 2 s over passes of 250 ms that do not draw: the guard counts only time with nothing going in */
+	name = "long tone, slow passes";
+	reset_all();
+	FMRX_Tone2(697, 1209, 2000);
+	s_want += 2000u * MS;
+	snap();
+	for (int i = 0; i < 7; i++) {
+		pass(250, false, false, 0);
+		CHECK(s_amp && FMRX_Beeping(), "the tone was ended in pass %d", i);
+	}
+	run_until_off(3000);                 /* a pass that does not draw puts one ring in: the rest goes in now */
+	CHECK(!s_amp && s_queued == 2000u * MS, "%u of %u samples went in", (unsigned)s_queued, (unsigned)(2000u * MS));
+
+	/* the DAC stops taking samples: the amp, FMRX_Beeping (VOX, SCOPE VIEW) are let go after 300 ms, not held for good */
+	for (unsigned slow = 0; slow < 2u; slow++) {
+		name = slow ? "DAC stuck, 100 ms passes" : "DAC stuck, 2 ms passes";
+		reset_all();
+		pass(2, false, false, key_beep);
+		s_stuck = true;
+		{
+			uint32_t at = s_now;
+
+			for (int i = 0; i < 1000 && (s_amp || FMRX_Beeping()); i++)
+				pass(slow ? 100 : 2, slow, false, 0);
+			CHECK(!s_amp && !FMRX_Beeping(), "the amp is held for good");
+			CHECK(s_now - at >= 290u * MS && s_now - at <= 420u * MS, "the beep was ended after %u ms", (unsigned)((s_now - at) / MS));
+			work(2, true);
+			CHECK(gLcdAfter == 0, "the LCD's hook is still set");
+		}
+		/* the DAC runs again: the next beep is whole */
+		s_stuck = false;
+		for (int i = 0; i < 20; i++)
+			pass(2, false, false, 0);
+		s_want = 0;
+		s_queued = s_heard = s_lost = 0;
+		s_started = false;
+		pass(30, true, false, key_beep);
+		run_until_off(600);
+		CHECK(!s_amp && s_heard == 1920u && s_lost == 0u, "the beep after: heard %u of 1920", (unsigned)s_heard);
+	}
 
 	/* a sent tone heard locally, ended softly (FMRX_Tone2 with ms 0) after 100 ms */
 	name = "Tone2 soft end";

@@ -20,7 +20,9 @@
 static uint8_t  s_buf[2][BUF_LEN] __attribute__((aligned(4)));
 static uint8_t  s_cur;                   /* the buffer being filled */
 static uint16_t s_n;                     /* bytes in it */
+#if !CORE_BUILD                          /* the system's only: the core (power-on, the update mode) is as it was */
 void (*gLcdAfter)(void);
+#endif
 
 static void LCD_SetDC(bool data)
 {
@@ -59,8 +61,10 @@ static void send(const uint8_t *p, uint32_t n)
 		SPI1_Wait();
 		bang(p, n);
 	}
+#if !CORE_BUILD
 	if (gLcdAfter)
 		gLcdAfter();                     /* while the block goes out by DMA */
+#endif
 }
 
 static void flush(void)

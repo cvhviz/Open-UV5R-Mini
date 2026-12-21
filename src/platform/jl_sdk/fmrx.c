@@ -1248,10 +1248,16 @@ bool FMRX_TooFast(void) { return s_too_fast; }
  * - the hold is counted in samples of silence put into the ring behind the tone. The ring holds 1024 samples, so
  *   once more than that have gone in after the tone's last sample, that sample has been played, however long any
  *   pass took. Nothing is counted while tone is still waiting to go in;
- * - while tone waits, the LCD's driver calls beep_pump after every block it sends (gLcdAfter, as the wire's
- *   interrupt feeds an app's sound), so the ring is kept fed through the draw and the tone has no hole. */
+ * - while the amp is on, the LCD's driver calls beep_pump after every block it sends (gLcdAfter, as the wire's
+ *   interrupt feeds an app's sound), so the ring is kept fed through the draw: the tone has no hole, the silence
+ *   behind it is real zeros and not an empty ring, and the amp goes off in the draw when the tail is in, not at
+ *   the end of a long pass;
+ * - the count stands still if the DAC stops taking samples, so FMRX_BeepTick also counts the loop's time since a
+ *   block last went into the ring and ends the beep after BEEP_STALL_MS of none. Time with blocks going in is
+ *   never counted, so this cannot cut a long pass or a sent tone short. */
 #define BEEP_TAIL_MS 30u                 /* silence behind the tone before the amp goes off: the ring (21 ms) and some */
 #define BEEP_TAIL    ((uint16_t)(BEEP_TAIL_MS * (DAC_RATE / 1000u)))
+#define BEEP_STALL_MS 300u               /* the amp on and nothing taken by the DAC for this long: the beep is ended */
 static const int16_t BEEP_SIN[32] = {
 	0, 2341, 4592, 6667, 8485, 9978, 11087, 11769, 12000, 11769, 11087, 9978, 8485, 6667, 4592, 2341,
 	0, -2341, -4592, -6667, -8485, -9978, -11087, -11769, -12000, -11769, -11087, -9978, -8485, -6667, -4592, -2341
@@ -1259,7 +1265,8 @@ static const int16_t BEEP_SIN[32] = {
 static uint32_t s_bph, s_bstep, s_bleft;    /* phase, phase step a sample (2^32 = one cycle), samples of tone left */
 static uint32_t s_bph2, s_bstep2;           /* a second tone mixed in (a DTMF pair heard locally); step 0 = none */
 static uint16_t s_bhold;                    /* the amp is on while this is not 0: the samples of silence still to
-                                             * put in behind the tone, down to 1; FMRX_BeepTick takes the last */
+                                             * put in behind the tone, down to 1; beep_feed takes the last */
+static uint16_t s_bstall;                   /* ms of the main loop since a block last went into the ring */
 
 static void beep_fill(void)
 {
@@ -1279,6 +1286,17 @@ static void beep_fill(void)
 			}
 		}
 		dac_put(b, 32);
+		s_bstall = 0;
+	}
+}
+
+/* Feed the ring, and the amp off when the tone and its tail of silence are in: the tone has been played */
+static void beep_feed(void)
+{
+	beep_fill();
+	if (s_bhold == 1u && !s_bleft) {
+		s_bhold = 0;
+		IO_Amp(AUDIO_BEEP, false);
 	}
 }
 
@@ -1316,12 +1334,13 @@ static uint32_t beep_step(uint16_t hz)
 	return (uint32_t)hz * 89478u + (uint32_t)hz * 485u / 1000u;   /* hz * 2^32 / 48000 */
 }
 
-/* From the LCD's driver after each block it sends (main loop only, as FMRX_BeepTick): the tone goes on into the
- * ring while a screen is drawn. Set by beep_start; takes itself off when no tone waits. */
+/* From the LCD's driver after each block it sends (main loop only, as FMRX_BeepTick): the tone and the silence
+ * behind it go on into the ring while a screen is drawn, and the amp goes off there when they are in. Set by
+ * beep_start; takes itself off when the amp's hold is over. */
 static void beep_pump(void)
 {
-	if (s_bleft && s_open && s_beep && !s_pcm_on)
-		beep_fill();
+	if (s_bhold && s_open && s_beep && !s_pcm_on)
+		beep_feed();
 	else
 		gLcdAfter = 0;
 }
@@ -1339,6 +1358,7 @@ static bool beep_start(uint16_t hz, uint16_t hz2, uint16_t ms)
 	s_bstep2 = beep_step(hz2);
 	s_bleft = (uint32_t)ms * (DAC_RATE / 1000u);
 	s_bhold = BEEP_TAIL;
+	s_bstall = 0;
 	IO_Amp(AUDIO_BEEP, true);
 	gLcdAfter = beep_pump;
 	beep_fill();
@@ -1359,11 +1379,18 @@ bool FMRX_Tone2(uint16_t hz1, uint16_t hz2, uint16_t ms)
 	return beep_start(hz1, hz2, ms);
 }
 
+void FMRX_BeepCancel(void)
+{
+	s_bleft = 0;
+	s_bstep2 = 0;
+	s_bhold = 0;
+	IO_Amp(AUDIO_BEEP, false);
+}
+
 void FMRX_BeepTick(uint16_t dt_ms)
 {
 	if (!s_beep || !s_open)
 		return;
-	(void)dt_ms;                         /* the hold counts samples, not the loop's time (BEEP_TAIL_MS) */
 	if (s_pcm_on) {
 		FMRX_PcmPump();
 		if (s_bhold) {                   /* an app's sound took the DAC over: it has its own say on the amp */
@@ -1372,19 +1399,11 @@ void FMRX_BeepTick(uint16_t dt_ms)
 		}
 		return;
 	}
-	beep_fill();
-	if (s_bhold == 1u && !s_bleft) {     /* the tone and a ring of silence behind it are in: it has been played */
-		s_bhold = 0;
-		IO_Amp(AUDIO_BEEP, false);
-	}
-}
-
-void FMRX_BeepCancel(void)
-{
-	s_bleft = 0;
-	s_bstep2 = 0;
-	s_bhold = 0;
-	IO_Amp(AUDIO_BEEP, false);
+	if (s_bhold)
+		s_bstall = (uint16_t)(s_bstall + dt_ms);     /* beep_fill sets it back with every block it puts in */
+	beep_feed();
+	if (s_bhold && s_bstall >= BEEP_STALL_MS)
+		FMRX_BeepCancel();               /* the DAC takes nothing: not the amp, VOX and SCOPE VIEW held for good */
 }
 
 bool FMRX_Beeping(void) { return s_beep && s_bhold; }
