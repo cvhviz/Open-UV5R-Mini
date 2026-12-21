@@ -70,6 +70,7 @@ bool RADIO_MonitorOn(void) { return monitor_on; }
 void RADIO_Apply(void) { applies++; tuned_scanning |= SCAN_Active(); }
 void RADIO_Beep(uint16_t hz, uint16_t ms) { (void)hz; (void)ms; }
 void RADIO_KeyBeep(void) { }
+static void key_beep(void) { RADIO_KeyBeep(); }
 static void note(const char *s, uint16_t color);
 static void skip_clear(void);
 static void scan_start(int dir) { SCAN_Start(dir, SCAN_RESUME_CARRIER, APP_TICK_MS); }

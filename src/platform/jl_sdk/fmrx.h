@@ -106,7 +106,9 @@ bool     FMRX_Open(uint32_t khz, uint32_t mode);   /* FMRX_DAC | FMRX_RX for the
 void     FMRX_ToneFill(void);    /* DAC only: keep a 1 kHz test tone in the DAC buffer (call every tick) */
 /* Key beeps on the DAC. FMRX_BeepPrepare opens it for them (slow: at power-on, behind the picture) unless the FM
  * radio has it; FMRX_BeepOff closes it (the radio asleep). FMRX_Beep: false = no DAC now (the FM radio has it, or it
- * didn't open), so make the beep another way. FMRX_BeepTick every tick. */
+ * didn't open), so make the beep another way. FMRX_BeepTick every tick: it feeds the DAC, and turns the amp off when
+ * the tone and 30 ms of silence behind it have gone in (it counts samples; dt_ms is not used). While a tone waits to
+ * go in, the LCD's driver feeds the DAC too (gLcdAfter, driver/st7735s.h). FMRX_Beeping: the tone or that silence. */
 bool     FMRX_BeepPrepare(void);
 void     FMRX_BeepOff(void);
 bool     FMRX_Beep(uint16_t hz, uint16_t ms);

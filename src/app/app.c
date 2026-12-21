@@ -6347,6 +6347,28 @@ static bool tx_busy_locked(void)
 #define EQ_HOLD_MS   500u
 #define EQ_DOUBLE_MS 300u
 
+/* The key beep, once a pass of the main loop: a key that BUTTON MAP gives an action asks twice (the key, then its
+ * action), and the second start set the tone back to its beginning. */
+static bool s_key_beeped;
+
+static void key_beep(void)
+{
+	if (!gStock.raw[SET_BEEP] || s_key_beeped)
+		return;
+	s_key_beeped = true;
+	RADIO_KeyBeep();
+}
+
+/* A beep on the MCU's DAC, or the silence behind it with the amp still on (RADIO_Beeping is the BK4819's tone) */
+static bool dac_beeping(void)
+{
+#if APP_FM_ENABLE
+	return FMRX_Beeping();
+#else
+	return false;
+#endif
+}
+
 static void key_action(uint8_t a)
 {
 	/* = and the lamp key do not pass key_main, which ends a scan on any key before it acts. So here: what would
@@ -6355,8 +6377,7 @@ static void key_action(uint8_t a)
 	if (SCAN_Active() && (a == KA_SQL_UP || a == KA_SQL_DOWN || a == KA_REVERSE || a == KA_TOVFO)) {
 		SCAN_Stop();
 		note("SCAN STOPPED", COLOR_DIM);
-		if (gStock.raw[SET_BEEP])
-			RADIO_KeyBeep();
+		key_beep();
 		light_wake();
 		changed();
 		return;
@@ -6443,8 +6464,7 @@ static void key_action(uint8_t a)
 			app_open(MODULES_Find((uint8_t)(a - KA_APP0)));
 		return;
 	}
-	if (gStock.raw[SET_BEEP])
-		RADIO_KeyBeep();
+	key_beep();
 	light_wake();
 	changed();
 #if SETTINGS_ENABLE_SAVE
@@ -7508,7 +7528,7 @@ static void spec_tick(bool want)
 			s_spec[i] = 0, s_spec_h[i] = 0, s_spec_pk[i] = 0;
 	}
 	s_spec_quiet = busy || s_peek ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
-	if (!want || busy || !s_light_on || RADIO_Beeping() || RADIO_RxAsleep() || RADIO_Probing()
+	if (!want || busy || !s_light_on || RADIO_Beeping() || dac_beeping() || RADIO_RxAsleep() || RADIO_Probing()
 	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_peek || s_prio_on || s_entry_len || s_mode[s_active]
 	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app) {
 		s_spec_ms = 0;                   /* the receiver was not listening there: the whole time again */
@@ -7612,6 +7632,7 @@ void APP_Tick(void)
 	bool ptt;
 
 	gRdsAt = 'O';
+	s_key_beeped = false;
 	SYSTEM_WatchdogClear();
 	if (RF_SessionActive())
 		gSystemRest = false;              /* the real-time session keeps the 2 ms loop; never rest */
@@ -8198,8 +8219,7 @@ void APP_Tick(void)
 		s_reply_ms = 0;                  /* REPLY SIDE: a key ends it */
 	if (k != KEY_INVALID && (k != KEY_EQUALS || s_screen == SCREEN_APP) && !ptt && !s_tx_swapped) {
 		/* = is eq_tick's on the main screen; an app gets it as a key */
-		if (gStock.raw[SET_BEEP])
-			RADIO_KeyBeep();
+		key_beep();
 		if (k == KEY_ACT_LAMP) {                 /* tap: the light, on the main screen what BUTTON MAP says */
 			if (s_screen != SCREEN_MAIN)
 				lamp_step();
