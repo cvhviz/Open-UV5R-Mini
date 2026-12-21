@@ -1104,6 +1104,26 @@ tells the two apart, and it comes before anything else is said about the fix.
 - [ ] A station heard, then the help page, ABOUT, an app opened and left, a setting changed and saved: no gap either
 - [ ] UP or DOWN on the main screen still changes the frequency at once (that one is meant to leave the station)
 - [ ] Nothing received: key beeps, the error beep (a wrong key, 400 Hz), TIMER's beep and END BEEP sound as before and are as long as before
+
+Second report on a radio, same day: switching views (WATCH MODE: SCOPE VIEW, SINGLE VFO, DUAL WATCH) while a station
+is heard clicks it out for a split second. That one a key did ask for: every step of a menu row ended in a full
+receiver set-up (the chip's receive off and on with a new calibration, the squelch counted from nothing, the amp and
+the green LED off until three open readings, about 30 ms). WATCH MODE does not change what is received, and neither do
+the tuning step, the transmit tone, shift, offset and power, SCAN MODE, TSCAN SAVE, HOME APP and PRIORITY CH. Those
+rows now leave the receiver alone; so do F 6 (which set it up twice), F 1, a squelch key at 0 or 9, and WATCH MODE to
+one side with B selected (A gets what the receiver is tuned to already). In the emulator:
+`node tests/viewkeep_emu.mjs`. Not tried on a radio.
+
+- [ ] A station heard on the selected side, BEEP OFF: F then 8 three times (SINGLE VFO, DUAL WATCH, SCOPE VIEW): no click, no gap, the green LED stays on. The same from the WATCH MODE row in the menu, UP and DOWN through its three values
+- [ ] The same with a tone squelch channel (CTCSS or DCS): the station is not dropped for the tone's 30 ms either
+- [ ] DUAL WATCH with B selected and the station on B, F then 8: SCOPE VIEW shows B's channel as A and the station is heard through it
+- [ ] If a click is still there at a view switch, hold MONITOR and switch again: still there means it is not the receiver (the whole screen is drawn at a view switch, the longest SPI burst there is); say so
+- [ ] A station heard: F 6 (POWER HIGH / LOW), F 1 (STEP), a side button set to POWER, F UP at squelch 9 and F DOWN at squelch 0, and in the menu TX TONE, SHIFT, OFFSET (UP, DOWN and typed), TX POWER, STEP, SCAN MODE, HOME APP, PRIORITY CH: no gap
+- [ ] These still take effect at once, with nothing received: TX POWER and F 6 (the next transmission has the new power), TX TONE, SHIFT and OFFSET (the next transmission is on the new frequency with the new tone), STEP (UP and DOWN move by it)
+- [ ] These still set the receiver up, and a station heard is cut for a moment as before: SQUELCH, BANDWIDTH and W/N, MODULATION, RX TONE, VOLUME, FREQUENCY, MEMORY (VFO/MR), A/B, a ZONE that moves to another channel
+- [ ] Letting go of MONITOR (or F 9 off) with a station heard still mutes it for about 30 ms, until the squelch has counted it open again. Known, not changed
+- [ ] DUAL WATCH switched on with a station heard on the selected side: the other side is not looked at until the station ends, then both sides are watched; PRIORITY CH set in the menu is looked at from the main screen as before
+- [ ] From a computer (the settings page): WATCH MODE, STEP, TX TONE and OFFSET set while a station is heard do not cut it, and are in effect
 - [ ] A station ends: the squelch tail is still cut short, and the squelch still closes as quickly as before
 - [ ] A CTCSS or DCS channel: opens and closes as before; keys in the menu during a call do not drop it
 - [ ] FM RADIO playing, a call breaks in (CALL BREAK-IN ALL APPS), keys pressed during the call with BEEP ON: no key beep and no gap; with nothing received the key beep is there as before

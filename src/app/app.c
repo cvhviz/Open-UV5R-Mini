@@ -2327,6 +2327,9 @@ static void zone_apply(unsigned z)
 	if (s_mr && SCAN_Active()) scan_map();
 }
 
+/* One step of a menu row. Only a row the receiver is set up with ends in RADIO_Apply, which starts the receiver
+ * again and so cuts a station being heard (WATCH MODE did, at each view; the tuning step, the transmit tone, shift,
+ * offset and power, the scan settings, HOME and PRIORITY CH too). The rest return. */
 static void menu_change(int i, int dir)
 {
 	if (i >= M_SET0 && i < M_SETEND) {
@@ -2351,13 +2354,13 @@ static void menu_change(int i, int dir)
 		    : (s_prio < 0 ? CHANNEL_Next(-1, +1) : CHANNEL_Next(s_prio, +1) <= s_prio ? -1 : CHANNEL_Next(s_prio, +1));
 		dw_end();                        /* a look at the old one ends */
 		s_prio = (int16_t)n;
-		break;
+		return;
 	}
 	case M_HOME: {
 		int n = HOME_Choices();
 		HOME_Set(HOME_IdAt((HOME_Index() + n + (dir < 0 ? -1 : 1)) % n));
 		s_home_skip = false;             /* chosen now: it counts from now */
-		break;
+		return;
 	}
 	case M_ZONE: {                       /* the next zone that has a channel, and all of them */
 		unsigned z = zone_of(s_active);
@@ -2368,8 +2371,8 @@ static void menu_change(int i, int dir)
 		do
 			z = (z + s_zones + 1u + (dir < 0 ? -1 : 1)) % (s_zones + 1u);
 		while (z && ZONES_Next(z - 1u, -1, +1) < 0);
-		zone_apply(z);
-		break;
+		zone_apply(z);                   /* tunes if the channel changes */
+		return;
 	}
 	case M_NAME: case M_CHNAME:          /* the last character, through what a name may have (ui/textentry.c) */
 		TEXT_Key(&s_name_te, dir > 0 ? KEY_UP : KEY_DOWN, SYSTEM_Ms());
@@ -2442,11 +2445,11 @@ static void menu_change(int i, int dir)
 			sides_exchange();
 		mode_save();
 		s_redraw = true;
-		break;
+		return;                              /* the receiver stays as it is: a station is heard through it */
 	}
 	case M_TSCANSAVE:
 		gStock.raw[0x2B] = (uint8_t)((tsave_index() + 3 + dir) % 3);
-		break;
+		return;
 	case M_SCANLO: case M_SCANHI: {      /* 1 MHz a step; past either end of the receiver: the whole range */
 		uint32_t lo, hi;
 		bool on = scan_range(&lo, &hi);
@@ -2456,10 +2459,10 @@ static void menu_change(int i, int dir)
 	}
 	case M_SCANMODE:
 		gStock.raw[SET_SCAN_MODE] = (uint8_t)((scanmode_index() + 3 + dir) % 3);
-		break;
+		return;
 	case M_SQL:   gVfo.squelch = (uint8_t)((gVfo.squelch + 10 + dir) % 10); channel_keep(); break;
 	case M_VOL:   gVfo.volume = (uint8_t)((gVfo.volume + 16 + dir) % 16); break;
-	case M_STEP:  gVfo.step = (uint8_t)((gVfo.step + RADIO_StepCount + dir) % RADIO_StepCount); channel_keep(); break;
+	case M_STEP:  gVfo.step = (uint8_t)((gVfo.step + RADIO_StepCount + dir) % RADIO_StepCount); channel_keep(); return;
 	case M_BW: {
 		int n = bw_count();
 		int i = bw_index();
@@ -2489,7 +2492,7 @@ static void menu_change(int i, int dir)
 		break;
 	}
 	case M_RXTONE: gVfo.rx_tone = TONE_Step(gVfo.rx_tone, dir); break;
-	case M_TXTONE: gVfo.tx_tone = TONE_Step(gVfo.tx_tone, dir); break;
+	case M_TXTONE: gVfo.tx_tone = TONE_Step(gVfo.tx_tone, dir); return;
 	case M_SHIFT: {                      /* OFF, +, - */
 		int sh = vfo_shift();
 		int next = dir > 0 ? (sh == 0 ? 1 : sh == 1 ? -1 : 0) : (sh == 0 ? -1 : sh == -1 ? 1 : 0);
@@ -2499,7 +2502,7 @@ static void menu_change(int i, int dir)
 			shift_set(next);
 		else
 			gVfo.tx_freq = 0;
-		break;
+		return;
 	}
 	case M_OFFSET: {                     /* 100 kHz a step */
 		int sh = vfo_shift();
@@ -2510,7 +2513,7 @@ static void menu_change(int i, int dir)
 			s_offset = s_offset > 10000u ? s_offset - 10000u : 0;
 		if (sh)
 			shift_set(sh);
-		break;
+		return;
 	}
 	case M_POWER:
 		if (!dir)                        /* the POWER key: HIGH / LOW only */
@@ -2522,7 +2525,7 @@ static void menu_change(int i, int dir)
 				gVfo.power = k ? POWER_LOW : POWER_HIGH;
 		}
 		channel_keep_as(true, false);    /* the channel's own (Sean, 2026-12-03: OFF was gone after leaving it) */
-		break;
+		return;
 #if SETTINGS_ENABLE_SAVE
 	case M_CHSAVE:
 		if (s_ch_pick < 0)
@@ -3876,8 +3879,7 @@ static void key_main(KEY_Code_t k)
 		s_menu_sec = -1;
 		go(SCREEN_MENU);
 	} else if (k == KEY_ACT_BW) {
-		menu_change(M_BW, +1);           /* W, N, and WFM where the FM receiver reaches */
-		RADIO_Apply();
+		menu_change(M_BW, +1);           /* W, N, and WFM where the FM receiver reaches (it tunes) */
 	} else if (k == KEY_ACT_LAMP)
 		lamp_step();
 	else if (k == KEY_ACT_AB || k == KEY_ACT_VM) {
@@ -5134,7 +5136,6 @@ static void key_menu(KEY_Code_t k)
 		s_ch_typed = true;
 		if (sh)
 			shift_set(sh);
-		RADIO_Apply();
 	}
 #if SETTINGS_ENABLE_SAVE
 	else if (d >= 0 && s_menu_edit && s_menu_sel == M_CHSAVE) {
@@ -5688,7 +5689,8 @@ static void side_save(void)
 		s->name[i] = s_ch_name[i];
 }
 
-static void side_load(uint8_t side)
+/* the side's own on the screen and in gVfo; the receiver is not tuned to it yet */
+static void side_put(uint8_t side)
 {
 	const Side_t *s = &s_side[side];
 	uint8_t volume = gVfo.volume;
@@ -5700,9 +5702,14 @@ static void side_load(uint8_t side)
 	s_ch = s->ch;
 	for (int i = 0; i < 13; i++)
 		s_ch_name[i] = s->name[i];
-	RADIO_Apply();
 	if (s_mr && SCAN_Active()) scan_map();
 	changed();
+}
+
+static void side_load(uint8_t side)
+{
+	side_put(side);
+	RADIO_Apply();
 }
 
 static void side_switch(void)
@@ -5724,8 +5731,12 @@ static void sides_exchange(void)
 	uint16_t m;
 	uint8_t z;
 	int16_t c;
+	bool tuned;
 
 	dw_end();
+	/* from B (WATCH MODE to one side with B selected): A gets what the receiver is tuned to already, so it is not
+	 * started again under a station being heard. Not when it is somewhere else: a scan's sweep, asleep. */
+	tuned = s_active && !s_sweep && !RADIO_RxAsleep();
 	side_save();
 	t = s_side[0]; s_side[0] = s_side[1]; s_side[1] = t;
 	z = s_zone[0]; s_zone[0] = s_zone[1]; s_zone[1] = z;
@@ -5734,7 +5745,9 @@ static void sides_exchange(void)
 	kv = s_vfo_keep[0]; s_vfo_keep[0] = s_vfo_keep[1]; s_vfo_keep[1] = kv;
 	kk = s_vfo_kept[0]; s_vfo_kept[0] = s_vfo_kept[1]; s_vfo_kept[1] = kk;
 	c = s_ch_last[0]; s_ch_last[0] = s_ch_last[1]; s_ch_last[1] = c;
-	side_load(0);
+	side_put(0);
+	if (!tuned)
+		RADIO_Apply();
 #if SETTINGS_ENABLE_SAVE
 	save_soon();
 #endif
@@ -6256,8 +6269,7 @@ static void key_action(uint8_t a)
 			changed();
 			return;                      /* not the tail below: its beep would replace this one, and nothing is to save */
 		}
-		menu_change(M_POWER, 0);
-		RADIO_Apply();
+		menu_change(M_POWER, 0);         /* transmit's only: the receiver is left alone */
 		break;
 	case KA_DW:    menu_change(M_DW, 0); break;
 	case KA_LOCK:
@@ -6267,9 +6279,10 @@ static void key_action(uint8_t a)
 	case KA_SQL_UP:
 	case KA_SQL_DOWN: {                  /* squelch one step, shown on the bottom line (K5 feature 4.19) */
 		static char t[12] = "SQUELCH ";
-		if (a == KA_SQL_UP ? gVfo.squelch < 9 : gVfo.squelch > 0)
+		if (a == KA_SQL_UP ? gVfo.squelch < 9 : gVfo.squelch > 0) {
 			gVfo.squelch = (uint8_t)(a == KA_SQL_UP ? gVfo.squelch + 1u : gVfo.squelch - 1u);
-		RADIO_Apply();
+			RADIO_Apply();               /* not at either end: nothing changed there */
+		}
 		channel_keep();
 		t[8] = (char)('0' + gVfo.squelch);
 		t[9] = 0;
@@ -8553,8 +8566,8 @@ static const char *put_list(int id, int k)
 	switch (id) {
 	case M_HOME:   HOME_Set(HOME_IdAt(k)); s_home_skip = false; return 0;
 	case M_RXTONE: gVfo.rx_tone = TONE_Step(0, k); RADIO_Apply(); return 0;
-	case M_TXTONE: gVfo.tx_tone = TONE_Step(0, k); RADIO_Apply(); return 0;
-	case M_STEP:   gVfo.step = (uint8_t)k; RADIO_Apply(); channel_keep(); return 0;
+	case M_TXTONE: gVfo.tx_tone = TONE_Step(0, k); return 0;
+	case M_STEP:   gVfo.step = (uint8_t)k; channel_keep(); return 0;
 	case M_SQL:    gVfo.squelch = (uint8_t)k; RADIO_Apply(); channel_keep(); return 0;
 	case M_VOL:    gVfo.volume = (uint8_t)k; RADIO_Apply(); return 0;
 	case M_SCANADD:
@@ -8608,7 +8621,6 @@ static const char *put_other(int id, const char *v)
 		s_offset = (uint32_t)d;
 		if (n)
 			shift_set(n);
-		RADIO_Apply();
 		return 0;
 	case M_SCANLO: case M_SCANHI: {
 		uint32_t lo, hi;
