@@ -16,8 +16,10 @@
  *             something was last heard (no icon)
  *   y 24-55   the name or the frequency, three times the font where it fits (a frequency as "146.52" with "000"
  *             small after it), else twice; a long name on two lines
- *   y 58      the signal bar, wide: the level while receiving or with MONITOR held, the microphone's while sending;
- *             while nothing is received it is empty (personal build, 2026-12-20: before, the noise floor in gray)
+ *   y 58      what the bar shows, named in gray ("RSSI"; "MIC" or "TX" while sending, "FM" on broadcast FM), then
+ *             the signal bar from x 29: the level while receiving or with MONITOR held, the microphone's while
+ *             sending; while nothing is received it is empty (personal build, 2026-12-20: before, the whole row,
+ *             with the noise floor in gray)
  *   y 69      the mode tags, SKIP (not in the scan list) and ID (a PTT-ID is sent), squelch at the right (the
  *             tones are in the rows below)
  *   y 81-106  RX and TX frequency, each with its tone; the step and the repeater offset
@@ -28,7 +30,7 @@
  *   y 14      as above
  *   y 23-76   one display window: the name or the frequency as above (y 24-55), then a channel's frequency twice the
  *             font ("146.550"), or a VFO's step ("STEP 12.5K") in gray
- *   y 79      the signal bar, 9 pixels high
+ *   y 79      the signal bar, 9 pixels high, after its label as above
  *   y 90      the tags with the tone (as on two sides), squelch at the right
  *   y 101     the TX row, with its tone
  *   y 116     the bottom line as above
