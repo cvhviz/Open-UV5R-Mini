@@ -6310,7 +6310,7 @@ static void key_action(uint8_t a)
 		return;
 	}
 	if (gStock.raw[SET_BEEP])
-		RADIO_Beep(1000, 40);
+		RADIO_KeyBeep();
 	light_wake();
 	changed();
 #if SETTINGS_ENABLE_SAVE
@@ -7743,10 +7743,16 @@ void APP_Tick(void)
 			s_spec_away = 1;             /* the spectrum's burst made this length: the receiver was not on the frequency */
 		else
 			radio_ms = (uint16_t)(radio_ms + APP_TICK_MS);
+		/* A slow tick (a menu or a whole screen drawn after a key, a flash sector erased) owes several steps. Only
+		 * the last one reads the chip: run back to back they counted one reading of the squelch or the lock bit as
+		 * 30 ms or 150 ms of it, and a station being heard was cut at the key press (radio.h, RADIO_TickLate). */
 		while (radio_ms >= 10u) {
 			radio_ms = (uint16_t)(radio_ms - 10u);
 			gRadioAmFix = false;         /* AM FIX off, out of the menu (personal build; was s_am_fix && !s_app) */
-			RADIO_Tick();
+			if (radio_ms >= 10u)
+				RADIO_TickLate();
+			else
+				RADIO_Tick();
 		}
 	}
 	{
@@ -8054,7 +8060,7 @@ void APP_Tick(void)
 	if (k != KEY_INVALID && (k != KEY_EQUALS || s_screen == SCREEN_APP) && !ptt && !s_tx_swapped) {
 		/* = is eq_tick's on the main screen; an app gets it as a key */
 		if (gStock.raw[SET_BEEP])
-			RADIO_Beep(1000, 40);
+			RADIO_KeyBeep();
 		if (k == KEY_ACT_LAMP) {                 /* tap: the light, on the main screen what BUTTON MAP says */
 			if (s_screen != SCREEN_MAIN)
 				lamp_step();

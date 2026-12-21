@@ -55,6 +55,8 @@ uint8_t  RADIO_StepN(void);
 void         RADIO_Init(void);
 void         RADIO_Apply(void);            /* after any change to gVfo */
 void         RADIO_Tick(void);             /* every 10 ms: squelch */
+void         RADIO_TickLate(void);         /* a 10 ms step owed after a slow tick, before the RADIO_Tick that ends the
+                                            * row: the lengths (beep, mute, roger) count, the chip is not read */
 bool         RADIO_ToneHeard(void);        /* the receive tone is heard (true with no receive tone) */
 uint16_t     RADIO_ToneSeen(void);         /* with no receive tone set: the CTCSS or DCS heard on this signal (TONE_ value), 0 none yet */
 extern uint8_t gRadioToneLook;             /* TONE SEEN: look for it (app.c, MENU -> SCAN) */
@@ -109,6 +111,8 @@ bool         RADIO_CwCheckPll(void);       /* ends NRFB CW transmit if the synth
 bool         RADIO_CwPllFault(void);       /* the last CW prepare or key transition failed on lock */
 void APP_ContactPoll(void);                /* app.c, weak: the contacts inside a bounded CW wait; no bus or radio calls */
 void         RADIO_Beep(uint16_t hz, uint16_t ms);
+void         RADIO_KeyBeep(void);        /* 1000 Hz, 40 ms; left out when only the BK4819 could play it and a station
+                                          * is being heard (its tone takes the receive path off) */
 void         RADIO_BeepCancel(void);     /* the sidetone off now (the countdown, the beep amp) */
 /* When set and it returns true, it played the beep (the MCU's DAC, app.c); otherwise the BK4819's tone generator on
  * its transmit audio path does, which can put a blip on the air (Sean, 2026-11-27). */

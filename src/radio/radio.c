@@ -1176,11 +1176,10 @@ static void tail_cut(bool sq)
 	}
 }
 
-void RADIO_Tick(void)
+/* What a 10 ms step counts as time alone: the roger notes, the RPT TAIL mute, the beep's length, the wait after a wake.
+ * False: the chip is not read this step. */
+static bool tick_time(void)
 {
-	uint16_t r0c;
-	bool sq;
-
 	s_sq_seen = 0;                       /* known again only if this step reads the chip */
 	if (s_state == RADIO_TX)
 		roger_tick();
@@ -1193,10 +1192,26 @@ void RADIO_Tick(void)
 			beep_end();
 	}
 	if (s_cw_tx.active && (s_state == RADIO_TX || s_overlay))   /* an ordinary receive gap still runs squelch */
-		return;
+		return false;
 	if (s_settle && --s_settle)
-		return;
-	if (s_state == RADIO_TX || s_beep_ms || s_rx_asleep || s_probe)   /* off while a beep plays, asleep, probing */
+		return false;
+	return !(s_state == RADIO_TX || s_beep_ms || s_rx_asleep || s_probe);   /* off while a beep plays, asleep, probing */
+}
+
+/* A step the caller is late with: the main loop was held up (a screen drawn after a key, a flash sector erased) and
+ * owes several steps at once. The lengths keep real time, but the chip is not read: the squelch, tone and lock counts
+ * below are counts of readings 10 ms apart, and the same instant read three times over is not 30 ms of anything. Read
+ * back to back, one closed squelch bit on a voice peak muted a signal that was being heard (radio, 2026-12-20: "the
+ * reception cuts out on each button press" in the menu, BEEP OFF), 15 of them closed the squelch, and two low lock
+ * bits started a calibration. The caller ends the row with one RADIO_Tick, which reads. */
+void RADIO_TickLate(void) { (void)tick_time(); }
+
+void RADIO_Tick(void)
+{
+	uint16_t r0c;
+	bool sq;
+
+	if (!tick_time())
 		return;
 	/* REG_0C once for the step: the lock bit, the squelch bit and the sub-audio bits all come from this read */
 	r0c = BK4819_ReadRegister(BK4819_REG_0C);
@@ -1953,7 +1968,7 @@ void RADIO_BeepCancel(void)
 		beep_end();                    /* the BK4819 path: tone off, receive and its audio back */
 }
 
-void RADIO_Beep(uint16_t hz, uint16_t ms)
+static void beep(uint16_t hz, uint16_t ms, bool chip)
 {
 	if (s_cw_tx.active && s_state == RADIO_TX) {
 		/* The CW sidetone plays while the transmitter is prepared for a mark, and during the mark: the MCU's DAC
@@ -1969,10 +1984,17 @@ void RADIO_Beep(uint16_t hz, uint16_t ms)
 		return;
 	if (gRadioBeepHook && gRadioBeepHook(hz, ms))
 		return;                          /* the MCU's DAC played it (app.c): the BK4819 untouched */
-	if (s_probe || s_parked)
+	if (s_probe || s_parked || !chip)
 		return;
 	IO_Amp(AUDIO_BEEP, true);
 	BK4819_Beep(hz);
 	s_sq_seen = 0;
 	s_beep_ms = ms;
 }
+
+void RADIO_Beep(uint16_t hz, uint16_t ms) { beep(hz, ms, true); }
+
+/* The key beep. The MCU's DAC mixes it over a station. The BK4819's own tone needs the chip's receive path off for
+ * its length, and a calibration after it: not worth a hole in a station that is being heard, so it is left out then
+ * (squelch 0 is noise, not a station). Warnings (RADIO_Beep) still play either way. */
+void RADIO_KeyBeep(void) { beep(1000, 40, s_state != RADIO_RX_OPEN || !gVfo.squelch); }

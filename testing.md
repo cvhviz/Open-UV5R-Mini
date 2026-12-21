@@ -1077,6 +1077,26 @@ dark until a key or PTT; the sound and the green LED are as always). In the emul
 - [ ] The setting is still there after a restart; SCOPE SHOWS, CALL BREAK-IN, WATCH MODE and END BEEP's sound are unchanged by it (one stored byte)
 - [ ] The row reads RX LIGHT with ON or STAY DARK large under the list
 
+## Keys while a station is heard (personal build, 2026-12-20)
+
+Reported on a radio: in the menu, the reception cut out at every UP or DOWN, with BEEP OFF too. No key asks for that.
+A key makes one slow tick (the screen is drawn), and the receiver's 10 ms steps owed for it ran back to back on one
+reading of the chip: one closed squelch bit counted as 30 ms of quiet (audio muted) or as 150 ms (squelch closed), and
+on NRFB two low lock bits as a failed lock (a new calibration). Now only the last owed step reads the chip. The cause
+is from the code and `tests/radio_host.py`; it has not been confirmed on a radio.
+
+- [ ] A station heard (a weak or middling one, and a strong one), BEEP OFF: MENU, then UP and DOWN through the rows, into a page and out, EXIT: the audio has no gaps and the green LED stays on
+- [ ] The same with BEEP ON: the beep is heard over the station and the station is not cut
+- [ ] The same on VHF and on UHF near 444 MHz. If it still cuts there with MONITOR held, it is not the squelch count: say so (the screen's own noise is the next thing to look at)
+- [ ] After leaving the menu the bottom line shows no RX RELOCKED that was not there before (NRFB)
+- [ ] A station heard, then the help page, ABOUT, an app opened and left, a setting changed and saved: no gap either
+- [ ] UP or DOWN on the main screen still changes the frequency at once (that one is meant to leave the station)
+- [ ] Nothing received: key beeps, the error beep (a wrong key, 400 Hz), TIMER's beep and END BEEP sound as before and are as long as before
+- [ ] A station ends: the squelch tail is still cut short, and the squelch still closes as quickly as before
+- [ ] A CTCSS or DCS channel: opens and closes as before; keys in the menu during a call do not drop it
+- [ ] FM RADIO playing, a call breaks in (CALL BREAK-IN ALL APPS), keys pressed during the call with BEEP ON: no key beep and no gap; with nothing received the key beep is there as before
+- [ ] Roger beep, RPT TAIL's mute and the time-out beep are as long as before
+
 ## CALL BREAK-IN (personal build; named APP CALLS until 2026-12-20)
 
 MENU, RADIO, CALL BREAK-IN: ALL APPS (as before: a call on a channel takes the receiver from an open app until it
