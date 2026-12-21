@@ -1726,6 +1726,19 @@ int main(int argc, char **argv)
 		at(14552000u);
 		ticks(10);
 		CHECK(!RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed + 1u, "lock: a new tuning starts again");
+		/* back from SCOPE VIEW's burst: the bit is not looked at for three steps, low or not. app.c gives no steps for
+		 * the burst's own time (s_spec_away), so on a radio those three are 20 to 30 ms after the calibration */
+		RADIO_ProbeBegin();
+		(void)RADIO_ProbeRssi(14565000u, 100);
+		pll_off = true;
+		cal_n = 0;
+		RADIO_ProbeBack();
+		ticks(3);
+		pll_off = false;
+		ticks(5);
+		CHECK(cal_n == 1 && !RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed + 1u,
+		      "lock: back from a burst, the bit low for the first three steps: no new calibration, no note (%d, %u)",
+		      cal_n, RADIO_RxRelocks() - fixed);
 #else
 		ticks(100);
 		CHECK(cal_n == 0 && !RADIO_RxUnlocked() && RADIO_RxRelocks() == fixed, "lock: not looked at on NRF (%d)", cal_n);
