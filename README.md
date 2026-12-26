@@ -43,12 +43,12 @@ finished app under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases)
 | Kind | State |
 | --- | --- |
 | NRFB, hardware V1.7 | Runs on one radio up to Bandit 1.15. Bandit 1.17, this source, has been tested on the PC only |
-| NRF, hardware V1.7 | Builds. No Bandit has been tried on one |
+| NRF, hardware V1.7 | Tested on the PC only. No Bandit has ever run on one |
 
 Which kind a radio is: [Which radio](docs/OFFICIAL-README.md#which-radio).
 
-The finished file for NRFB is under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases). It updates a radio that already runs
-Open UV-5R Mini or Bandit. It is not for an NRF radio.
+The finished files, one for each kind, are under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases). They update a radio that
+already runs Open UV-5R Mini or Bandit. Neither is for the other kind.
 
 ## The Open UV-5R Mini website
 
