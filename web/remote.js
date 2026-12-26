@@ -1,5 +1,5 @@
 // remote.html: the link to the radio, the Apps tab (apps.js) and the remote control. lib/remote.js does the protocol.
-import { SerialRemote, BleRemote, parseScreen, Picture } from './lib/remote.js';
+import { SerialRemote, BleRemote, parseScreen, Picture, PicStream } from './lib/remote.js';
 import { Player } from './lib/audio.js';
 import { connected, disconnected, updating } from './apps.js';
 import * as tools from './tools.js';
@@ -12,7 +12,8 @@ const $ = id => document.getElementById(id);
 const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 let link = null, timer = null, polling = false, connecting = false;
-let pic = null, noPic = false, stateAt = 0, stream = false, streamAt = 0, seq = -1, dirty = false, noStream = false;   // noPic: the radio's firmware only knows the text screen
+let pic = null, noPic = false, stateAt = 0, dirty = false, noStream = false;   // noPic: the radio's firmware only knows the text screen
+let ps = new PicStream();                // the stream's keep-alive, its sequence and whether the radio offers the rich picture
 
 // the compact top bar: the state of the link and one button, Connect or Disconnect
 function connBar() {
@@ -41,27 +42,25 @@ function draw(rows) {
 // only answer (!pic)
 function gotPic(l) {
   if (!pic) return;
-  const n = parseInt(l[0], 16);
-  if (seq >= 0 && n !== (seq + 1 & 15)) streamAt = -1e9;   // one went missing: all of it again
-  seq = n;
-  if (!pic.feed([l.slice(1)]) || dirty) return;
+  if (!ps.got(l, pic, performance.now())) return;   // a gap or a line it could not read: all of it again (PicStream)
+  show();
+}
+function show() {
+  if (dirty) return;
   dirty = true;
   requestAnimationFrame(() => { dirty = false; if (pic) pic.draw($('lcd')); });
 }
 async function keepStream() {
   const now = performance.now();
-  if (stream && now - streamAt < 2000) return true;
-  const again = !stream || streamAt < 0;
+  if (!ps.due(now)) return true;
   if (!pic) pic = new Picture();
-  seq = -1;
-  const l = await link.cmd(again ? 'pic s 1' : 'pic s');
-  if (!l.some(x => x.startsWith('stream'))) { noStream = true; pic = null; return false; }
-  stream = true; streamAt = now;
-  return true;
+  if (await ps.keep(link, now)) return true;
+  noStream = true; pic = null;
+  return false;
 }
 async function stopStream() {
-  if (!stream) return;
-  stream = false; pic = null;
+  if (!ps.stream) return;
+  ps.stream = false; pic = null;
   try { await link?.cmd('pic 0'); } catch { /* it stops by itself */ }
 }
 
@@ -75,7 +74,9 @@ async function pollBody() {
   if ($('p-remote').hidden || document.hidden) { await stopStream(); return; }
   try {
     if (!$('live').checked) await stopStream();
-    if ($('live').checked && !noStream && await keepStream()) { /* it comes by itself */ }
+    if ($('live').checked && !noStream && await keepStream()) {   // it comes by itself, whole frames when it can
+      if (pic?.release(performance.now())) show();               // none came for a while: what there is
+    }
     else if ($('live').checked && !noPic) {
       try {
         for (let i = 0, more = true; more && link && !updating() && i < 60; i++) {
@@ -95,7 +96,7 @@ async function pollBody() {
       stateAt = performance.now();
       $('state').textContent = (await link.cmd('state')).join(' ');
     }
-  } catch (e) { pic = null; stream = false; if (link) msg('No reply. Check the radio is on its main screen.', 'bad'); }
+  } catch (e) { pic = null; ps.stream = false; if (link) msg('No reply. Check the radio is on its main screen.', 'bad'); }
 }
 
 // The CPS (cps.js, Tools) works on the page's one connection: it borrows the cable's raw bytes while it reads or writes
@@ -144,6 +145,7 @@ async function connect(kind, port = null) {       // port: one this page had ope
     await l.open(port);
     l.onEvent = e => log('# ' + e);
     l.onPic = gotPic;
+    l.onLine = line => ps.heard(line);
     if (!port) msg(kind === 'ble' ? 'Waiting. The code is on the radio’s screen.' : 'Waiting…');
     const pong = await l.cmd('ping', kind === 'ble' && !port ? 30000 : 3000);   // the first time there is a code to type
     link = l;
@@ -158,7 +160,7 @@ async function connect(kind, port = null) {       // port: one this page had ope
     $('b-listen').disabled = false;
     document.body.classList.add('linked');
     document.documentElement.classList.add('linked-app');
-    pic = null; noPic = noStream = stream = false; stateAt = 0;
+    pic = null; noPic = noStream = false; stateAt = 0; ps = new PicStream();
     timer = setInterval(poll, kind === 'ble' ? 1000 : 200);
     poll();
     connected(l, restarted).finally(() => { make.linkChanged(); sources.render(); });
@@ -293,7 +295,7 @@ for (const [k, label] of KEYS) {
   let down = 0;
   const press = ms => {
     if (!link) return msg('Connect first.', 'bad');
-    link.cmd(`key ${k} ${ms}`).then(() => stream || setTimeout(poll, ms + 150)).catch(e => msg(e.message, 'bad'));
+    link.cmd(`key ${k} ${ms}`).then(() => ps.stream || setTimeout(poll, ms + 150)).catch(e => msg(e.message, 'bad'));
   };
   b.addEventListener('pointerdown', () => { down = performance.now(); });
   b.addEventListener('pointerup', () => { if (down) press(performance.now() - down > 500 ? 800 : 70); down = 0; });

@@ -124,6 +124,9 @@ void        BT_LeAdvStop(void) {}
 
 void           BT_SetPairable(bool on) { (void)on; }
 void           BT_Quiet(bool on) { (void)on; }
+void           BT_KeepFast(bool on) { (void)on; }
+void           BTLE_Pump(void) {}
+unsigned       BT_Room(void) { return 0; }
 bool           BT_Pairable(void) { return false; }
 BT_PairState_t BT_PairState(void) { return BT_PAIR_NONE; }
 int32_t        BT_Passkey(void) { return -1; }

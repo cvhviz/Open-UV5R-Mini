@@ -71,6 +71,7 @@ bool APP_MemoryRemove(uint16_t n) { (void)n; return false; }
 static unsigned s_zone_side, s_zone_set;
 unsigned APP_Zone(unsigned side) { s_zone_side = side; return 0; }
 bool APP_ZoneSet(unsigned zone) { s_zone_set = zone; return false; }
+const char *APP_ZoneUse(unsigned zone) { return zone == 9u ? "no" : 0; }
 static const uint8_t *s_zone_wrote;
 bool APP_ZoneWrite(const uint8_t *sector) { s_zone_wrote = sector; return false; }
 
@@ -85,6 +86,13 @@ unsigned THEME_FontGet(void) { return 0; }
 bool THEME_FontSet(unsigned slot) { (void)slot; return false; }
 unsigned THEME_SysFontGet(void) { return 0; }
 bool THEME_SysFontSet(unsigned slot) { (void)slot; return false; }
+uint8_t UI_TagWidth(const char *s) { (void)s; return 0; }
+void UI_Keys(const char *s) { (void)s; }
+uint8_t UI_Tag(uint8_t x, uint8_t y, const char *s, uint16_t fill, uint16_t fg, uint16_t bg)
+{
+	(void)y; (void)s; (void)fill; (void)fg; (void)bg;
+	return x;
+}
 bool UFONT_SlotInfo(unsigned slot, char name[17], uint8_t *w, uint8_t *h)
 { (void)slot; (void)name; (void)w; (void)h; return false; }
 
@@ -154,6 +162,7 @@ int main(void)
 	   "the zone feature, at its revision and size");
 	ok(SYS_Feature(SYS_FEATURE_ZONE, ZONE_FEATURE_REV + 1) == 0, "a newer zone revision: NULL");
 	ok(zn && zn->get(1) == 0 && s_zone_side == 1, "the table's get is the system's APP_Zone");
+	ok(zn && zn->use(9) && !zn->use(1), "and its use is the system's APP_ZoneUse");
 	ok(zn && zn->set(3) == false && s_zone_set == 3, "and its set is the system's APP_ZoneSet");
 	{
 		static const uint8_t sec[4] = { 0 };

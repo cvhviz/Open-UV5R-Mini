@@ -63,6 +63,7 @@ bool APP_MemoryRemove(uint16_t n) { (void)n; return false; }
 /* app/app.c's: the zone table is in every build. The rules are in app.c, which this harness does not build. */
 unsigned APP_Zone(unsigned side) { (void)side; return 0; }
 bool APP_ZoneSet(unsigned zone) { (void)zone; return false; }
+const char *APP_ZoneUse(unsigned zone) { (void)zone; return 0; }
 bool APP_ZoneWrite(const uint8_t *sector) { (void)sector; return false; }
 
 /* ui/theme.c's: the theme table is in every build too (tests/theme_host.py tests the record) */
@@ -73,6 +74,13 @@ unsigned THEME_FontGet(void) { return 0; }
 bool THEME_FontSet(unsigned slot) { (void)slot; return false; }
 unsigned THEME_SysFontGet(void) { return 0; }
 bool THEME_SysFontSet(unsigned slot) { (void)slot; return false; }
+uint8_t UI_TagWidth(const char *s) { (void)s; return 0; }
+void UI_Keys(const char *s) { (void)s; }
+uint8_t UI_Tag(uint8_t x, uint8_t y, const char *s, uint16_t fill, uint16_t fg, uint16_t bg)
+{
+	(void)y; (void)s; (void)fill; (void)fg; (void)bg;
+	return x;
+}
 bool UFONT_SlotInfo(unsigned slot, char name[17], uint8_t *w, uint8_t *h)
 { (void)slot; (void)name; (void)w; (void)h; return false; }
 

@@ -31,13 +31,14 @@ const Variant_t gVariant = {
 
 const VariantRf_t gVariantRf = {
 	.reg40 = 0x050Au,
-	.agc13 = 0x03DEu,
 	.af = 0x6042u,
 	.narrow = 0x4008u,
 	.dcs_n = 0xA000u,       /* V0.04's listing (0x01E4DB00-0x01E4DB0C) has the two the other way round from V0.27's */
 	.dcs_i = 0x8000u,
 	.dtmf_rx = 0x87FFu,
 	.dtmf_tx = 0x87DFu,
+	.glitch_close = 0xA015u, /* as in the list above */
+	.glitch_open = 0x5C10u,
 	.air_stock = 1,
 };
 

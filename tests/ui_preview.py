@@ -41,10 +41,10 @@ def main():
     subprocess.run(['gcc', '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror',
                     '-Wno-attributes', '-I', os.path.join(ROOT, 'tests', 'stubs'), '-I', SRC,
                     os.path.join(ROOT, 'tests', 'ui_preview.c'), os.path.join(SRC, 'ui', 'screen_main.c'), os.path.join(SRC, 'ui', 'screen_menu.c'),
-                    os.path.join(SRC, 'ui', 'screen_apps.c'), os.path.join(SRC, 'ui', 'status.c'), os.path.join(SRC, 'ui', 'screen_help.c'),
+                    os.path.join(SRC, 'ui', 'screen_apps.c'), os.path.join(SRC, 'ui', 'screen_fm.c'), os.path.join(SRC, 'ui', 'status.c'), os.path.join(SRC, 'ui', 'screen_help.c'),
                     os.path.join(SRC, 'ui', 'helper.c'), os.path.join(SRC, 'ui', 'font.c'),
                     os.path.join(SRC, 'ui', 'userfont.c'),
-                    os.path.join(SRC, 'ui', 'icons.c'),
+                    os.path.join(SRC, 'ui', 'icons.c'), os.path.join(SRC, 'ui', 'island.c'), os.path.join(SRC, 'ui', 'island_text.c'), os.path.join(SRC, 'ui', 'island_gfx.c'), '-DUI_STYLE_DEFAULT=0',
                     os.path.join(SRC, 'app', 'weather.c'), os.path.join(SRC, 'app', 'heard.c'),
                     '-o', exe], check=True)
     r = subprocess.run([exe, OUT])

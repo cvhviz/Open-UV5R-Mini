@@ -387,7 +387,7 @@ def app_page(name, apps):
     category = next(c for c, (p, _) in APP_PAGES.items() if p == name)
     out = ['# %s' % APP_PAGES[category][1], '',
            'From [UV-5R-Mini-Apps](https://github.com/MegaTheLEGEND/UV-5R-Mini-Apps). An app\'s keys are on the radio: '
-           'hold the flashlight key with the app open.']
+           'hold EXIT with the app open.']
     for m in apps:
         if (m.get('category') if m.get('category') in APP_PAGES else 'Tools') != category:
             continue

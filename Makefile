@@ -46,6 +46,11 @@ BUILTINS := $(wildcard $(if $(TOOLCHAIN),$(TOOLCHAIN)/../lib/clang/*/lib/pi32v2/
 BASE_CFLAGS := --target=pi32v2 -Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
                -std=c11 -Wall -Wextra -Isrc -DSPLIT_IMAGE=1
 CFLAGS := $(BASE_CFLAGS) $(FEATURE_FLAGS)
+# Island edition: STYLE=classic builds the personal build's screens in place of the ISLAND ones, for the emulator tests
+# that read those.
+ifeq ($(STYLE),classic)
+CFLAGS += -DUI_STYLE_DEFAULT=0
+endif
 # the core is the same in every build: no feature switch reaches it
 CORE_CFLAGS := $(BASE_CFLAGS) -DCORE_BUILD=1
 LDFLAGS := -T src/firmware.ld --gc-sections --wrap=clk_set_default_osc_cap --wrap=ccm_memory_v2
@@ -81,17 +86,23 @@ CFG_HEX := $(if $(CFG_BITS),$(shell v=0; for b in $(CFG_BITS); do v=$$((v*2+b));
 
 # The build id in MENU -> ABOUT: the git commit, "-dirty" with uncommitted changes, the switches' code. version.o is
 # always rebuilt.
-FW_BUILD := $(shell git describe --always --dirty --abbrev=7 2>/dev/null || echo dev)$(if $(CFG_HEX),-c$(CFG_HEX))
+# This edition has a number of its own, in the file BANDIT, raised with each build handed out: bandit-1.2-5f3a9c1. The last
+# part is a hash of the sources, so two systems that differ never have one name. By git alone every build from a tree with
+# uncommitted changes was called the same, and a radio just updated seemed to run the old system (2026-12-24).
+BANDIT := $(strip $(shell cat BANDIT 2>/dev/null))
+SRC_ID := $(if $(BANDIT),$(shell find src web/extra features.mk -type f ! -name '.*' 2>/dev/null | LC_ALL=C sort | tr '\n' '\0' | xargs -0 cat | shasum | cut -c1-7))
+FW_BUILD := $(if $(BANDIT),bandit-$(BANDIT)-$(SRC_ID),$(shell git describe --always --dirty --abbrev=7 2>/dev/null || echo dev))$(if $(CFG_HEX),-c$(CFG_HEX))
 $(BUILD)/src/app/version.o: CFLAGS += -DFW_BUILD='"$(FW_BUILD)"'
 # what the screens show (app/version.c): v1.0.21 or v1.0.21-web as 1.0.21; a commit (v1.0.20-3-g1ed9e7e, 1ed9e7e-web) as 1ed9e7e
 FW_PARTS = $(subst -, ,$(FW_BUILD))
-FW_SHOW = $(patsubst v%,%,$(if $(filter g%,$(FW_PARTS)),$(patsubst g%,%,$(lastword $(filter g%,$(FW_PARTS)))),$(firstword $(FW_PARTS))))
+FW_SHOW = $(if $(filter bandit,$(firstword $(FW_PARTS))),$(word 2,$(FW_PARTS)),$(FW_SHOW_GIT))
+FW_SHOW_GIT = $(patsubst v%,%,$(if $(filter g%,$(FW_PARTS)),$(patsubst g%,%,$(lastword $(filter g%,$(FW_PARTS)))),$(firstword $(FW_PARTS))))
 $(BUILD)/src/app/version.o: CFLAGS += -DFW_SHOW='"$(FW_SHOW)"'
 
 # The system's files where size matters more than speed: a whole system has to fit the patch stage (tools/mkpatch.py)
 SMALL := $(addprefix $(BUILD)/src/,app/app.o app/version.o app/updater.o app/monitor.o app/remset.o app/program.o app/keytest.o \
-  app/taskman.o store/name.o store/channels.o store/zones.o app/btpair.o ui/screen_main.o ui/screen_copy.o radio/fcopy.o ui/screen_menu.o ui/status.o ui/screen_help.o ui/textentry.o bt/gatt.o bt/smp.o \
-  module/loader.o module/shelf.o app/apps.o app/bcast.o app/flat.o app/fmradio.o app/monpic.o app/textcore.o store/settings.o ui/screen_apps.o \
+  app/taskman.o store/name.o store/channels.o store/zones.o app/btpair.o ui/screen_main.o ui/screen_copy.o radio/fcopy.o ui/screen_menu.o ui/island.o ui/island_text.o ui/island_gfx.o ui/status.o ui/screen_help.o ui/textentry.o bt/gatt.o bt/smp.o \
+  module/loader.o module/shelf.o app/apps.o app/bcast.o app/flat.o app/fmradio.o app/monpic.o app/live.o app/textcore.o store/settings.o ui/screen_apps.o ui/screen_fm.o \
   bt/le_adv.o driver/crash.o driver/aes.o radio/aprs.o radio/ax25.o radio/dtmfseq.o radio/dualwatch.o radio/scan.o radio/scanskip.o radio/txlock.o \
   radio/txt.o radio/txtaes.o platform/jl_sdk/bt_glue.o platform/jl_sdk/fm_glue.o \
   platform/jl_sdk/bt_le.o radio/radio.o radio/rds.o app/rf.o app/apptx.o app/appdata.o driver/extflash.o driver/uart.o driver/crypt.o app/serialguard.o)
@@ -149,7 +160,7 @@ $(BUILD)/mod/%.elf: src/module/module.ld src/module/api.ld src/module/modules.mk
 
 $(BUILD)/mod/%.bin: $(BUILD)/mod/%.elf
 	$(OBJCOPY) -O binary $< $@
-	$(PYTHON) tools/modstamp.py --def src/module/modules.def --baseline tools/api.baseline --bin $@ $(MOD_OBJ_$*)
+	$(PYTHON) tools/modstamp.py --def src/module/modules.def --baseline tools/api.baseline --bin $@ $(MOD_STAMP_$*) $(MOD_OBJ_$*)
 
 # the system (its symbols are firmware.elf's)
 $(TARGET).elf: $(OBJ) src/firmware.ld src/module/vars.ld src/module/sysapi.ld
@@ -264,7 +275,11 @@ flashimg: ufw
 # Host syntax check with any GCC/Clang (no pi32v2 toolchain needed).
 check:
 	$(PYTHON) tests/battery_full_host.py
+	$(PYTHON) tests/rest_host.py
 	$(PYTHON) tests/beep_host.py
+	$(PYTHON) tests/toneseq_host.py
+	$(PYTHON) tests/txfade_host.py
+	$(PYTHON) tests/fmmix_host.py
 	$(PYTHON) tests/scan_candidate_host.py
 	$(PYTHON) tests/scan_next_host.py
 	$(PYTHON) tests/scan_view_host.py
@@ -303,6 +318,7 @@ check:
 	$(PYTHON) tests/version_host.py
 	$(PYTHON) tests/scan_view_host.py
 	$(PYTHON) tests/ui_preview.py
+	$(PYTHON) tests/island_preview.py
 	$(PYTHON) tests/flasher_guard.py
 	$(PYTHON) tests/extflash_fence_host.py
 	$(PYTHON) tests/zones_host.py
@@ -312,6 +328,9 @@ check:
 	$(PYTHON) tests/theme_host.py
 	$(PYTHON) tests/userfont_host.py
 	$(PYTHON) tests/monitor_host.py
+	$(PYTHON) tests/monpic_host.py
+	node tests/picstream_host.mjs
+	$(PYTHON) tests/scratch_users_host.py
 	$(PYTHON) tests/trim_wire_host.py
 	$(PYTHON) tests/nrfb_regs_host.py
 	gcc -fsyntax-only -std=c11 -Wall -Wextra -Isrc $(FEATURE_FLAGS) $(SRC)

@@ -105,17 +105,22 @@ void     FMRX_ClockBack(void);
 bool     FMRX_Open(uint32_t khz, uint32_t mode);   /* FMRX_DAC | FMRX_RX for the radio */
 void     FMRX_ToneFill(void);    /* DAC only: keep a 1 kHz test tone in the DAC buffer (call every tick) */
 /* Key beeps on the DAC. FMRX_BeepPrepare opens it for them (slow: at power-on, behind the picture) unless the FM
- * radio has it; FMRX_BeepOff closes it (the radio asleep). FMRX_Beep: false = no DAC now (the FM radio has it, or it
- * didn't open), so make the beep another way. FMRX_BeepTick every tick: it feeds the DAC, and turns the amp off when
+ * radio has it; FMRX_BeepOff closes it (the radio asleep). FMRX_Beep: with the FM radio playing, mixed into its
+ * station by the FM interrupt, the station ducked 12 dB under it (fmrx.c fm_mix); false = no DAC now (the FM radio
+ * has it without its receiver, or it didn't open), so make the beep another way. FMRX_BeepSeq and FMRX_Tone2 are
+ * not mixed over a station (false). FMRX_BeepTick every tick: it feeds the DAC, and turns the amp off when
  * the tone and 30 ms of silence behind it have gone in (it counts samples). dt_ms, the length of the pass before, is
- * only for the guard: 300 ms with the DAC taking nothing end the beep. While the amp is on, the LCD's driver feeds
- * the DAC too and turns the amp off the same way (gLcdAfter, driver/st7735s.h). FMRX_Beeping: the tone or that
- * silence. */
+ * only for the guard: 300 ms with the DAC taking nothing end the beep. FMRX_Pump, after each block the LCD's driver
+ * sends (app.c's gLcdAfter, driver/st7735s.h), feeds the DAC too while the amp is on and turns it off the same way.
+ * FMRX_Beeping: the tone or that silence; over a station, the tone and the 100 ms the station is held down. */
 bool     FMRX_BeepPrepare(void);
 void     FMRX_BeepOff(void);
 bool     FMRX_Beep(uint16_t hz, uint16_t ms);
 bool     FMRX_Tone2(uint16_t hz1, uint16_t hz2, uint16_t ms);   /* a sent tone heard locally; ms 0 = off */
+struct BeepNote;                   /* radio/radio.h */
+bool     FMRX_BeepSeq(const struct BeepNote *n, uint8_t count);   /* notes in turn; count 0: n faded out if it plays */
 void     FMRX_BeepTick(uint16_t dt_ms);
+void     FMRX_Pump(void);
 void     FMRX_BeepCancel(void);    /* the beep off now, the DAC stays open for the next one */
 bool     FMRX_Beeping(void);
 /* An app's own sound, 8 000 samples a second (decoded digital voice): FMRX_PcmStart opens the DAC as for the beeps and turns the
@@ -128,6 +133,16 @@ uint32_t FMRX_PcmQueued(void);
 void     FMRX_PcmStop(void);
 void     FMRX_PcmPump(void);                /* the system's: into the DAC */
 void     FMRX_Close(void);                  /* also takes the tap off */
+/* Listen without the receive-audio wire (app/audiolink.c). The DAC's right output and the radio chip's sound meet before the volume
+ * knob. true: the output is let go of and rests at its middle level, and the received sound comes back onto it, for the converter to
+ * read (WIRE_StartOut); a beep takes it for as long as it plays. false: the DAC's again. Answers whether it is let go of: not while
+ * the FM radio or an app's sound has the DAC. Called every tick with what is wanted. The DAC stays open, so Bluetooth may be on. */
+bool     FMRX_OutFree(bool on);
+/* Listen to a station (app/audiolink.c). FMRX_Playing: the FM receiver has the DAC. FMRX_Listen: f gets the station's sound too, before
+ * the volume and without the beeps: mono, 24 000 a second, 32 at a time, a quarter as large, in the FM interrupt. 0: nobody */
+bool     FMRX_Playing(void);
+void     FMRX_Listen(void (*f)(const int16_t *x, uint32_t n));
+void     FMGLUE_AdcOut(bool on);            /* driver/wire.c: the DAC's right output on the converter's channel 15 (fm_glue.c) */
 /* An app gets the raw samples (n = 512, about 600 000 a second: the demodulated FM signal) in the interrupt, instead of
  * JieLi's demodulator and RDS, and fills out with 32 left/right frames of sound, 37 500 a second. 0: as usual again. */
 typedef void (*FmrxTap_t)(const volatile int32_t *x, uint32_t n, int16_t *out);

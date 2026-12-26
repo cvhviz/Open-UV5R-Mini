@@ -15,10 +15,15 @@ void ST7735S_SetBacklight(bool on);
 /* While on, ST7735S_Init leaves the backlight off (power-on starts the LCD up to three times: one light, with the
  * picture, instead of 2-3 flashes; Sean, 2026-11-27). */
 void ST7735S_KeepDark(bool on);
+void ST7735S_Wake(bool shown);      /* awake again without the wait: false, then 120 ms later true */
 void ST7735S_Sleep(bool on);       /* panel off and asleep / awake again (blocks 120 ms) */
+/* The last box filled, but for single pixels (a badge's corners): ISLAND centers a badge's text in it (ui/island_text.c) */
+typedef struct { uint8_t x, y, w, h; } LcdBox_t;
+extern LcdBox_t gLcdBox;
 void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t color);
 void ST7735S_SetWindow(uint8_t x, uint8_t y, uint8_t w, uint8_t h);
 void ST7735S_PushPixel(uint16_t color);
+void ST7735S_PushRow(const uint16_t *c, unsigned n);   /* n of them, for a row that is ready (not in the core) */
 void ST7735S_End(void);            /* after the pixels of a window: send what is left, CS high */
 bool ST7735S_HardwareSpi(void);    /* SPI1 with DMA is in use (else bit-banged) */
 #if !CORE_BUILD

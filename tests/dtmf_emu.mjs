@@ -28,10 +28,10 @@ class Emu extends LineLink {
   async up() { return Number(/up_ms (\d+)/.exec(await this.state())[1]); }
   async idle(n) { for (let i = 0; i < n; i++) await this.cmd('ping'); }
   async wait(ms) { const t = await this.up(); while (await this.up() - t < ms) await this.idle(10); }
-  async row() {
-    for (const s of (await readConf(this)).sections) for (const x of await readSection(this, s.id)) if (x.name === 'WATCH MODE') return x;
+  async row(n = 'VIEW') {
+    for (const s of (await readConf(this)).sections) for (const x of await readSection(this, s.id)) if (x.name === n) return x;
   }
-  async mode(k) { return (await putSetting(this, (await this.row()).id, k)).value; }
+  async mode(k) { await putSetting(this, (await this.row('DUAL WATCH')).id, k === 2 ? 1 : 0); return (await putSetting(this, (await this.row()).id, k)).value; }
   async shot(name) {
     this.lcd = undefined;
     this.p.stdin.write('LCD\n');

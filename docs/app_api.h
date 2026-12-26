@@ -22,6 +22,8 @@
 #define SYS_FEATURE_ZONE 10u          /* app/zone.h: ZoneFeature_t, revision ZONE_FEATURE_REV */
 #define SYS_FEATURE_THEME 11u         /* ui/theme.h: ThemeFeature_t, revision THEME_FEATURE_REV */
 #define SYS_FEATURE_MENU 12u         /* app/menu.h: MenuFeature_t, revision MENU_FEATURE_REV */
+#define SYS_FEATURE_LIVE 201u        /* app/live.h: LiveFeature_t, revision 2: the firmware's own apps' */
+#define SYS_FEATURE_FM 200u          /* ui/screen_fm.h: FmFeature_t, revision FM_FEATURE_REV: the firmware's own FM RADIO's, no other app's */
 
 /* app/appdata.h */
 #define APPDATA_MAX        256u        /* revision 1 guarantee; kept for existing app sources */
@@ -131,13 +133,13 @@ typedef struct {
 	int         (*row)(int sec, int r);                      /* the id of its r-th setting; -1 after the last */
 	bool        (*get)(int id, SetRow_t *o);                 /* false: not in this radio */
 	const char *(*option)(int id, int k, char b[24]);        /* the k-th choice of a list setting */
-	/* 0, or why not. REGION, TX LOCK and HOME APP are refused: those stay with whoever holds the radio. */
+	/* 0, or why not. REGION and TX LOCK are refused: those stay with whoever holds the radio. */
 	const char *(*put)(int id, const char *v);
 	/* The main screen's scan on the selected side: 1 up, -1 down (started, or turned and off a signal it stopped
 	 * on), 0 stop. It ends when the app closes. */
 	void        (*scan)(int dir);
 	int         (*scanning)(void);                           /* 0 no, 1 scanning, 2 stopped on a signal */
-	bool        (*is_home)(void);                            /* the open app is the home app */
+	bool        (*is_home)(void);                            /* always false: this build has no home app */
 	/* The key lock (* held does the same): 1 lock, 0 unlock, -1 only read. -> whether it is on. While it is, only
 	 * PTT and * held reach anything. */
 	int         (*keylock)(int set);
@@ -145,8 +147,7 @@ typedef struct {
 	void        (*monitor)(void);
 	/* Take the person into the radio's own menu: the section by its name ("APPS", "CHANNEL", "SYSTEM", ...) and, in it,
 	 * the row of a setting id from row(), or -1 for the first row. Then return APPS_EXIT from the key handler: the
-	 * app closes and the menu opens there; leaving the menu goes on as from any menu (back to the home app, for a home
-	 * app). Not to REGION, TX LOCK or HOME APP. false: nothing is done. */
+	 * app closes and the menu opens there; leaving the menu goes on as from any menu. Not to REGION or TX LOCK. false: nothing is done. */
 	bool        (*open)(const char *section, int id);
 } MenuFeature_t;
 
@@ -179,7 +180,7 @@ typedef struct {
 } SerialFeature_t;
 
 /* app/zone.h */
-#define ZONE_FEATURE_REV 2u
+#define ZONE_FEATURE_REV 3u
 typedef struct {
 	uint16_t size, rev;
 	/* Side 0 is A and 1 is B: 0 all channels, 1 to the table's count. 0 for a side that is neither. */
@@ -194,10 +195,14 @@ typedef struct {
 	 * 24, a name that is empty, not printable or not zero padded, a build without saving, or programming going on.
 	 * Channels are not touched. A side in a zone past the new count is in all channels after. */
 	bool     (*write)(const uint8_t *sector);
+	/* Revision 3: the selected side into this zone to use it now, 0 all channels. A side on a frequency goes to channels; the
+	 * channel stays when it is in the zone, else it is the zone's next one; a scan ends; the main screen, where an app that
+	 * leaves after this comes out, says the zone's name for a moment. 0, or why not, and nothing changed. */
+	const char *(*use)(unsigned zone);
 } ZoneFeature_t;
 
 /* ui/theme.h */
-#define THEME_FEATURE_REV 3u
+#define THEME_FEATURE_REV 5u
 /* The table an app reads through SYS_Feature (module/feature.h, SYS_FEATURE_THEME). */
 typedef struct {
 	uint16_t size, rev;
@@ -211,6 +216,12 @@ typedef struct {
 	/* revision 3: the system font, the one every screen is drawn in */
 	unsigned (*sysfont_get)(void);
 	bool     (*sysfont_set)(unsigned slot);
+	/* revision 4: a badge as the system's, in the style chosen (ui/island.h UI_Tag): from the row over y to y + 9 at the
+	 * most; the x after it, without a gap. tag_w: how wide it will be */
+	uint8_t  (*tag)(uint8_t x, uint8_t y, const char *s, uint16_t fill, uint16_t fg, uint16_t bg);
+	uint8_t  (*tag_w)(const char *s);
+	/* revision 5: the keys of the bottom line as the system's, "MENU USE|EXIT BACK": '|' between, the last at the right */
+	void     (*keys)(const char *s);
 } ThemeFeature_t;
 
 /* ---- 2. Functions and variables ---- */
@@ -271,7 +282,7 @@ char *APPS_FormatMhz(char *b, uint32_t f);
 char *APPS_PutInt(char *b, int v);   /* frozen */
 
 /* ==== app/audiolink.h ==== */
-void AUDIO_Start(void);   /* frozen */
+void AUDIO_Start(void);                  /* for the apps too: at 6 kHz, or on as it is */   /* frozen */
 void AUDIO_Stop(void);   /* frozen */
 bool AUDIO_On(void);   /* frozen */
 
@@ -416,7 +427,7 @@ bool     WIRE_Start(WireTap_t tap);      /* false: it already runs for another *
 void     WIRE_Stop(void);   /* frozen */
 bool     WIRE_On(void);   /* frozen */
 uint32_t WIRE_Count(void);               /* samples since WIRE_Start (missed ones counted, filled in) */   /* frozen */
-uint32_t WIRE_Filled(void);              /* of those, the ones filled in for ADC_Sum */   /* frozen */
+uint32_t WIRE_Filled(void);              /* of those, the ones filled in: for ADC_Sum, and where the interrupt came late */   /* frozen */
 
 /* ==== module/feature.h ==== */
 /* The table for id, or NULL: no such feature, or its revision is older than min_rev. */
@@ -438,8 +449,14 @@ extern BtLeStats_t gBtLe;
 bool     FMRX_Open(uint32_t khz, uint32_t mode);   /* FMRX_DAC | FMRX_RX for the radio */   /* frozen */
 void     FMRX_ToneFill(void);    /* DAC only: keep a 1 kHz test tone in the DAC buffer (call every tick) */   /* frozen */
 /* Key beeps on the DAC. FMRX_BeepPrepare opens it for them (slow: at power-on, behind the picture) unless the FM
- * radio has it; FMRX_BeepOff closes it (the radio asleep). FMRX_Beep: false = no DAC now (the FM radio has it, or it
- * didn't open), so make the beep another way. FMRX_BeepTick every tick. */
+ * radio has it; FMRX_BeepOff closes it (the radio asleep). FMRX_Beep: with the FM radio playing, mixed into its
+ * station by the FM interrupt, the station ducked 12 dB under it (fmrx.c fm_mix); false = no DAC now (the FM radio
+ * has it without its receiver, or it didn't open), so make the beep another way. FMRX_BeepSeq and FMRX_Tone2 are
+ * not mixed over a station (false). FMRX_BeepTick every tick: it feeds the DAC, and turns the amp off when
+ * the tone and 30 ms of silence behind it have gone in (it counts samples). dt_ms, the length of the pass before, is
+ * only for the guard: 300 ms with the DAC taking nothing end the beep. FMRX_Pump, after each block the LCD's driver
+ * sends (app.c's gLcdAfter, driver/st7735s.h), feeds the DAC too while the amp is on and turns it off the same way.
+ * FMRX_Beeping: the tone or that silence; over a station, the tone and the 100 ms the station is held down. */
 bool     FMRX_BeepPrepare(void);   /* frozen */
 /* An app's own sound, 8 000 samples a second (decoded digital voice): FMRX_PcmStart opens the DAC as for the beeps and turns the
  * amp on; FMRX_PcmPut queues samples (returns how many fitted: 512 at most are queued, 64 ms; keep the rest and put it in as FMRX_PcmQueued falls); FMRX_PcmStop ends it. The DAC is
@@ -529,13 +546,14 @@ void         RADIO_ProbeListen(uint32_t freq);
 uint16_t     RADIO_ProbeLevel(void);
 /* Tones sent while transmitting (stock sub_01E510A2): code 0-15 = DTMF 0-9, A, B, C, D, *, #; 17-20 = one tone of
  * 1000, 1450, 1750 or 2100 Hz. Until RADIO_TxToneOff. monitor: heard locally with the mic left out (stock setting
- * 0x09 bit 0). Does nothing unless transmitting. */
+ * 0x09 bit 0). Does nothing unless transmitting. A tone fades in, and out at RADIO_TxToneSilence or RADIO_TxToneOff,
+ * over 3 ms (each call blocks that long); stock's levels. */
 bool         RADIO_TxTone(uint8_t code, bool monitor);   /* frozen */
 /* Two pitches in Hz on the channel while transmitting (0: that one silent), until RADIO_EndTx. False: not transmitting. */
 bool         RADIO_TxPitch(uint16_t hz1, uint16_t hz2);
 void         RADIO_TxToneOff(void);   /* frozen */
 bool         RADIO_SendAfsk(const uint8_t *frame, unsigned len, unsigned pre_flags);   /* APRS, while transmitting */   /* frozen */
-void         RADIO_TxToneSilence(void);        /* between the codes of a sequence (generator left on) */   /* frozen */
+void         RADIO_TxToneSilence(void);        /* between the codes of a sequence (faded out, the generator left on) */   /* frozen */
 
 /* ==== radio/rds.h ==== */
 /* the main loop: decode what the interrupt gathered; true when something shown changed */
@@ -638,9 +656,8 @@ void *memset(void *to, int v, size_t n);
 /* ---- 3. The helpers of app/userapp.h ---- */
 
 /* The app itself, once, at the end of the file: its name in the menu (capitals, 12 characters at most), its four
- * functions, and the help page the flashlight key held shows (lines of up to 21 characters, "\n" between them). */
-/* #define APP_HOME 1: the app can be the home screen (docs/HOME-APPS.md). The radio asks "SET AS HOME?" when it is
- * first opened. As the home screen it opens by itself, and APPS_EXIT from it opens the radio's menu. */
+ * functions, and the help page EXIT held shows (lines of up to 21 characters, "\n" between them). */
+/* #define APP_HOME 1 has no effect in this build: it has no home app, such an app opens and closes like any other. */
 /* #define APP_SHORTCUTS "PLAY,STOP" (up to 4 names; not with APP_MODE or APP_RF): BUTTON MAP lists "YOURAPP PLAY" and
  * a key set to it opens the app. APP_Shortcut(), called once in enter(), says which: 1 the first name, 0 none. */
 static inline int APP_Shortcut(void)

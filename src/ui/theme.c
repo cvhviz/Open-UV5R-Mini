@@ -32,6 +32,7 @@ static const uint16_t s_default[THEME_COUNT] = {
  * font's 384 bytes taken, ui/userfont.c), while .ram2 had 12 left, so the theme does not take .ram2's last bytes.
  * THEME_Init fills it at power-on all the same. */
 uint16_t gTheme[THEME_COUNT];
+uint16_t gThemeSoft;
 _Static_assert(sizeof gTheme == 2 * THEME_COUNT, "the colors' layout changed");
 
 /* The record's two font slots: the channel name's and the system's, 0 for the built-in font. A byte each: the fonts
@@ -88,10 +89,23 @@ static unsigned contrast(uint16_t a, uint16_t b)
 	return (unsigned)(r + g + l);
 }
 
+/* Secondary text as bright as three quarters of the way from the background to the text: this LCD loses the middle
+ * grays when it is looked at from the side (2026-12-23). A theme saved with a darker one is lifted as it is read. */
+static void legible(void)
+{
+	unsigned least = brightness_gap(gTheme[THEME_TEXT], gTheme[THEME_BG]) * 3u / 4u;
+	uint16_t dim = gTheme[THEME_DIM];
+
+	for (unsigned i = 1; i <= 8u && brightness_gap(gTheme[THEME_DIM], gTheme[THEME_BG]) < least; i++)
+		gTheme[THEME_DIM] = THEME_Mix(dim, gTheme[THEME_TEXT], i, 8);
+	gThemeSoft = THEME_Mix(gTheme[THEME_INFO], gTheme[THEME_TEXT], 1, 4);
+}
+
 static void defaults(void)
 {
 	for (unsigned i = 0; i < THEME_COUNT; i++)
 		gTheme[i] = s_default[i];
+	legible();
 }
 
 #if SETTINGS_ENABLE_SAVE
@@ -216,6 +230,7 @@ bool THEME_Set(const uint16_t *c, unsigned n)
 	s_last = gAppsUptimeMs;
 	for (unsigned i = 0; i < THEME_COUNT; i++)
 		gTheme[i] = c[i];
+	legible();
 	APP_ThemeChanged();
 	return true;
 }
@@ -320,6 +335,7 @@ void THEME_Init(bool read_flash)
 	if (read_flash && record_read(c, &slot, &sys)) {
 		for (unsigned i = 0; i < THEME_COUNT; i++)
 			gTheme[i] = c[i];
+		legible();
 		s_slot = (uint8_t)slot;
 		s_sys = (uint8_t)sys;
 	}

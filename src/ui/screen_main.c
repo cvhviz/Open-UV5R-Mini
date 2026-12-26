@@ -4,6 +4,7 @@
 #include "ui/helper.h"
 #include "ui/icons.h"
 #include "ui/status.h"
+#include "ui/level.h"
 #include "ui/theme.h"
 #include "ui/userfont.h"
 
@@ -248,9 +249,9 @@ static void display_frame(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t a
 static uint8_t panel_y(uint8_t side) { return (uint8_t)(PANEL_Y0 + side * (PANEL_H + PANEL_GAP)); }
 
 /* A signal in color by strength, cut hard from one color to the next (2026-12-15), on the S-meter's own scale
- * (UI_FormatSignal: VHF/UHF, S9 = -93 dBm): green below S9, yellow from S9, red from S9+20 (-73 dBm). A bar of n
+ * (UI_FormatSignal: VHF/UHF, S9 = -93 dBm), from red to green (ui/level.h). A bar of n
  * segments spans -130 to -50 dBm; segment i lights from -130 + (i + 1) * 80/n dBm and has the color of that level
- * (one side, 33 segments: 15 green, 8 yellow, 10 red). c other than COLOR_RX: all lit segments in c (sending). */
+ * c other than COLOR_RX: all lit segments in c (sending). */
 static uint16_t seg_color(int i, int n, int lit, uint16_t c)
 {
 	int at = -130 * n + (i + 1) * 80;           /* where it lights, in dBm times n */
@@ -259,7 +260,7 @@ static uint16_t seg_color(int i, int n, int lit, uint16_t c)
 		return COLOR_FAINT;
 	if (c != COLOR_RX)
 		return c;
-	return at >= -73 * n ? COLOR_TX : at >= -93 * n ? COLOR_WARN : COLOR_RX;
+	return LEVEL_Color(at / n, COLOR_TX, COLOR_WARN, COLOR_RX);
 }
 
 /* A signal bar as it is to be shown, so that only the segments whose color changed are painted (a bar of 42 segments
@@ -287,7 +288,7 @@ static uint16_t bar_seg(const Bar_t *b, int i, int n)
 		return COLOR_TEXT;
 	if (!b->fm)
 		return seg_color(i, n, b->lit, b->c);
-	return i >= b->lit ? COLOR_FAINT : i * 10 >= n * 9 ? COLOR_TX : i * 10 >= n * 7 ? COLOR_WARN : COLOR_RX;
+	return i >= b->lit ? COLOR_FAINT : LEVEL_Range(i * 10, n * 6, COLOR_TX, COLOR_WARN, COLOR_RX);
 }
 
 /* was: the bar that is on the screen in that place, 0 = none, or not known (a full redraw): every segment */
@@ -1027,7 +1028,7 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 			for (unsigned i = 0; t[i]; i++)
 				if (t[i] == ' ')
 					t[i] = 0;
-			tc = s->dbm >= -73 ? COLOR_TX : s->dbm >= -93 ? COLOR_WARN : COLOR_RX;
+			tc = LEVEL_Color(s->dbm, COLOR_TX, COLOR_WARN, COLOR_RX);
 		} else if (s->state == UI_STATE_RX) {
 			t[0] = 'R'; t[1] = 'X'; t[2] = 0;
 		}

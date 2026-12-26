@@ -100,8 +100,18 @@ typedef struct {
 	                                      * needle in the middle, and a glow behind the needle from level and stereo
 	                                      * (the tuning eye). Any other value is
 	                                      * the bars: an older module's UiFm_t ends before it */
+	uint16_t roll_mark;                  /* FM RADIO 2.13: UI_FM_ROLL, and roll is the whole radio text, which scrolls a */
+	const char *roll;                    /* pixel at a time where its part is: title's place, or without one rt's. 0: none.
+	                                      * Any other mark: an older module */
 } UiFm_t;
 
+#define UI_FM_ROLL 0x524Fu
+/* Both are in the FM RADIO app (ui/screen_fm.c), under names of its own: the system's entries UI_FmDraw and UI_RdsDraw stay
+ * where they were in the table (modules.def) and do nothing. No app of the apps repo calls them. */
+#ifdef THEME_LIVE
+#define UI_FmDraw  FMUI_Draw
+#define UI_RdsDraw FMUI_RdsDraw
+#endif
 void UI_FmDraw(const UiFm_t *f, bool full);
 /* Personal build: FM RADIO's panel under the frequency shows what SCOPE SHOWS says, BARS or WAVE: the main screen's own
  * (app.c wave_tick, fed with the FM receiver's sound while FM RADIO is open), so they move the same. The app draws

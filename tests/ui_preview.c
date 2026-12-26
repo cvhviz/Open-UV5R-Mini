@@ -18,11 +18,30 @@
 #include "app/app.h"
 #include "app/keys.h"
 #include "driver/system.h"
+#include "module/feature.h"
+#include "ui/island.h"
+
+/* the one table WEATHER asks for: the badge (module/feature.c) */
+const void *SYS_Feature(uint16_t id, uint16_t min_rev)
+{
+	static const ThemeFeature_t T = { .size = sizeof T, .rev = THEME_FEATURE_REV, .tag = UI_Tag, .tag_w = UI_TagWidth, .keys = UI_Keys };
+
+	return id == SYS_FEATURE_THEME && min_rev <= T.rev ? &T : 0;
+}
 
 /* no font installed: the previews draw channel names with the built-in font */
 void EXTFLASH_Read(uint32_t addr, uint8_t *b, uint32_t n) { (void)addr; memset(b, 0xFF, n); }
 unsigned THEME_FontGet(void) { return 0; }
 unsigned THEME_SysFontGet(void) { return 0; }
+
+#ifdef PIC_HOOK
+/* tests/monpicx_island.c: what the driver tells the remote's picture (driver/st7735s.c), and each picture saved */
+void PIC_HOOK_Window(uint8_t x, uint8_t y, uint8_t w, uint8_t h);
+void PIC_HOOK_Push(uint16_t c);
+void PIC_HOOK_Fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c);
+void PIC_HOOK_Shot(const char *path);
+static bool s_hook_fill;                 /* the driver sends a fill's pixels without PIC_Push */
+#endif
 
 bool test_pins[128];
 static uint16_t fb[LCD_HEIGHT][LCD_WIDTH];
@@ -36,6 +55,9 @@ void ST7735S_SetWindow(uint8_t x, uint8_t y, uint8_t w, uint8_t h)
 		printf("off screen: window %u,%u %ux%u\n", x, y, w, h);
 	}
 	wx = x; wy = y; ww = w; wh = h; wpos = 0;
+#ifdef PIC_HOOK
+	PIC_HOOK_Window(x, y, w, h);
+#endif
 }
 
 void ST7735S_PushPixel(uint16_t c)
@@ -45,8 +67,17 @@ void ST7735S_PushPixel(uint16_t c)
 		bad++;
 	else
 		fb[y][x] = c;
+#ifdef PIC_HOOK
+	if (!s_hook_fill)
+		PIC_HOOK_Push(c);
+#endif
 	drawn++;
 	wpos++;
+}
+void ST7735S_PushRow(const uint16_t *c, unsigned n)
+{
+	while (n--)
+		ST7735S_PushPixel(*c++);
 }
 
 void ST7735S_End(void)
@@ -57,11 +88,22 @@ void ST7735S_End(void)
 	}
 }
 
+char gRadioName[16];                     /* ui/island.c's bar has it */
+
 void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c)
 {
+	if (w * h > 1)
+		gLcdBox = (LcdBox_t){ x, y, w, h };
+#ifdef PIC_HOOK
+	PIC_HOOK_Fill(x, y, w, h, c);
+	s_hook_fill = true;
+#endif
 	ST7735S_SetWindow(x, y, w, h);
 	for (unsigned n = (unsigned)w * h; n; n--)
 		ST7735S_PushPixel(c);
+#ifdef PIC_HOOK
+	s_hook_fill = false;
+#endif
 }
 
 /* the WEATHER and HEARD apps (the real files) with a made-up receiver and list */
@@ -144,8 +186,8 @@ static int n_heard = 4;
 void APP_TimerSet(uint8_t which, const AppTimer_t *t) { (void)which; (void)t; }
 bool APP_Heard(int i, Reception_t *h)
 {
-	static const Reception_t H[4] = { { 46256250u, 395000u, 4000u, -1, 0 }, { 14652000u, 370000u, 63000u, -1, 1 },
-	                                  { 46271250u, 200000u, 12000u, 21, 0 }, { 14694000u, 20000u, 125000u, 998, 1 } };
+	static const Reception_t H[4] = { { 46256250u, 395000u, 4000u, -1, 0, 1 }, { 14652000u, 370000u, 63000u, -1, 1, 1 },
+	                                  { 46271250u, 200000u, 12000u, 21, 0, 1 }, { 14694000u, 20000u, 125000u, 998, 1, 1 } };
 	if (i < 0 || i >= n_heard)
 		return false;
 	*h = H[i];
@@ -163,6 +205,9 @@ bool CHANNEL_Load(uint16_t n, Channel_t *ch)
 
 static void dump(const char *path)
 {
+#ifdef PIC_HOOK
+	PIC_HOOK_Shot(path);
+#endif
 	FILE *f = fopen(path, "wb");
 	fprintf(f, "P6\n%d %d\n255\n", LCD_WIDTH, LCD_HEIGHT);
 	for (int y = 0; y < LCD_HEIGHT; y++)
@@ -1372,7 +1417,7 @@ int main(int argc, char **argv)
 		                                             * for each choice: the longest name of any setting whole in its row,
 		                                             * the choice large under the list, and no choice at the row's right
 		                                             * (13 letters leave room for 3) */
-			static const char *const RAD[] = { "A/B", "MEMORY", "WATCH MODE", "ZONE", "PRIORITY", "REPLY SIDE",
+			static const char *const RAD[] = { "A/B", "MEMORY", "WATCH MODE", "BANK", "PRIORITY", "REPLY SIDE",
 			                                   "TONE SEEN", "CALL BREAK-IN" };
 			static const char *const VAL[] = { "A", "003", "SCOPE VIEW", "ALL", "OFF", "OFF", "ON", 0 };
 			static const char *const PICK[] = { "ALL APPS", "NOT FM APP", "NEVER" };
@@ -1400,7 +1445,7 @@ int main(int argc, char **argv)
 		{                                           /* DISPLAY/SOUND on RX LIGHT (app.c SEC_DISP, row 41; personal build),
 		                                             * one picture for each choice: STAY DARK (9 letters) at the row's
 		                                             * right and large under the list */
-			static const char *const DSP[] = { "BACKLIGHT", "BRIGHTNESS", "RX LIGHT", "SHOW A AS", "SHOW B AS", "BATTERY",
+			static const char *const DSP[] = { "BACKLIGHT", "BRIGHTNESS", "RX LIGHT", "SHOW A", "SHOW B", "BATTERY",
 			                                   "SCOPE SHOWS", "AWAKE LED" };
 			static const char *const VAL[] = { "15S", "100%", 0, "NAME", "NAME", "ICON", "WAVE", "OFF" };
 			static const char *const PICK[] = { "ON", "STAY DARK" };
@@ -1564,6 +1609,40 @@ int main(int argc, char **argv)
 		UI_FmDraw(&fm, false);
 		snprintf(path, sizeof path, "%s/app_fm_title.ppm", dir);
 		dump(path);
+		if (gUiStyle == UI_STYLE_ISLAND) {   /* FM RADIO 2.13: the whole text scrolls, large, then small under the name */
+			fm.roll_mark = UI_FM_ROLL;
+			fm.roll = "Now playing: some song by a band with a long name   ";
+			for (int big = 1; big >= 0; big--) {
+				static uint16_t last[LCD_HEIGHT][LCD_WIDTH];
+				unsigned moves = 0, jumps = 0, other = 0, y0 = big ? 41 : 104, y1 = y0 + (big ? 16 : 8);
+				strcpy(fm.title, big ? "NOW PLAYIN" : "");
+				UI_FmDraw(&fm, false);
+				for (unsigned k = 0; moves < 60u && k < 4000u; k++) {
+					memcpy(last, fb, sizeof last);
+					gAppsUptimeMs += k % 100u ? 2u : 50u;
+					UI_FmDraw(&fm, false);
+					bool same = true;
+					for (unsigned y = 0; y < LCD_HEIGHT; y++)
+						if (memcmp(last[y], fb[y], sizeof fb[y])) {
+							if (y < y0 || y >= y1)
+								other++;
+							else
+								same = false;
+						}
+					if (same)
+						continue;
+					moves++;
+					for (unsigned y = y0; y < y1; y++)
+						jumps += memcmp(&last[y][3], &fb[y][2], 123u * sizeof fb[0][0]) != 0;
+				}
+				printf("%s  FM RADIO: the %s radio text goes a pixel at a time (%u steps, %u jumps, %u other rows)\n",
+				       moves == 60u && !jumps && !other ? "ok  " : "FAIL", big ? "large" : "small", moves, jumps, other);
+				bad += moves != 60u || jumps || other;
+				snprintf(path, sizeof path, "%s/app_fm_roll%d.ppm", dir, big);
+				dump(path);
+			}
+			fm.roll = 0;
+		}
 		fm.title[0] = 0;
 		strcpy(fm.rt, "NOW: OPEN-UV5R-MINI ");
 		UI_FmDraw(&fm, false);
@@ -2062,7 +2141,7 @@ int main(int argc, char **argv)
 		(void)UI_HelpEnd();
 		snprintf(path, sizeof path, "%s/help_main_down.ppm", dir);
 		dump(path);
-		UI_HelpBegin("MAIN", 15);
+		UI_HelpBegin("MAIN", 17);
 		UI_HelpAdd(MAIN_HELP);
 		(void)UI_HelpEnd();
 		snprintf(path, sizeof path, "%s/help_main_end.ppm", dir);

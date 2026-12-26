@@ -76,6 +76,7 @@ void GPIO_SetPullUp(uint8_t p, bool on) { (void)p; (void)on; }
 void GPIO_ConfigOutput(uint8_t p, bool v) { (void)p; (void)v; }
 void GPIO_ConfigInput(uint8_t p, bool v) { (void)p; (void)v; }
 void SYSTEM_DelayUs(uint32_t us)        { (void)us; }
+void SYSTEM_WaitUs(uint32_t us)         { (void)us; }
 
 /* ---- the scripted run the NRF golden hash covers: the start-up, then each set-up function this kind of radio has */
 static void scenario(bool init_only)

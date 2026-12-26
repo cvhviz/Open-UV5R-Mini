@@ -1,5 +1,6 @@
 /* Open-UV5R-Mini: the menu screen. See ui/screen_menu.h. */
 #include "ui/screen_menu.h"
+#include "ui/island.h"
 #include "driver/st7735s.h"
 #include "ui/helper.h"
 #include "ui/theme.h"
@@ -106,6 +107,21 @@ static uint8_t badge(const char *w, unsigned n, uint8_t x, uint8_t y, uint16_t b
 	return (uint8_t)(e + 1u);
 }
 
+bool UI_MenuColor(const char *s, uint16_t *c)
+{
+	unsigned v = 0;
+
+	if (*s != MENU_COLOR)
+		return false;
+	for (unsigned i = 1; i < 5u; i++) {
+		if (!s[i])
+			return false;
+		v = v << 4 | (unsigned)(s[i] >= 'A' ? s[i] - 'A' + 10 : s[i] - '0');
+	}
+	*c = (uint16_t)v;
+	return true;
+}
+
 static void row_name(const char *t, uint8_t x, uint8_t y, uint16_t bg, bool sel)
 {
 
@@ -170,7 +186,7 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 		}
 	}
 	if (corner_again)
-		UI_TitleRight(m->corner, m->corner_warn ? COLOR_WARN : COLOR_DIM);
+		UI_TitleRight(m->corner, m->corner_warn ? COLOR_WARN : COLOR_SOFT);
 
 	{
 		bool moved = all || m->top != s_menu_drawn.top || m->sel != s_menu_drawn.sel;
@@ -207,8 +223,15 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 				name[i] = 0;
 				row_name(name, nx, y, bg, sel);
 			}
-			if (rlen)
-				UI_PrintString(right, (uint8_t)(125 - 6 * rlen), y, sel ? COLOR_TEXT : COLOR_DIM, bg, 1);
+			if (rlen && right[0] == MENU_COLOR) {
+				unsigned k = 0;
+				uint16_t c[4];
+				for (; k < 4u && UI_MenuColor(right + 5u * k, &c[k]); k++)
+					;
+				for (unsigned i = 0; i < k; i++)
+					ST7735S_FillRect((uint8_t)(125u - 9u * (k - i)), y, 9, 7, c[i]);
+			} else if (rlen)
+				UI_PrintString(right, (uint8_t)(125 - 6 * rlen), y, sel ? COLOR_TEXT : COLOR_SOFT, bg, 1);
 		}
 	}
 
@@ -247,7 +270,7 @@ static void draw(const UiMenuSys_t *m, unsigned layout, bool full)
 			UI_KeyLineIn(note, 118, win, 3, 125);
 		else if (up) {
 			len = text_len(note);
-			UI_PrintString(note, (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0), 119, COLOR_DIM, win, 1);
+			UI_PrintString(note, (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0), 119, COLOR_SOFT, win, 1);
 		}
 		win_frame(wy, (uint8_t)(128u - wy));
 	}
@@ -287,5 +310,20 @@ void UI_MenuDraw(const UiMenu_t *a, bool full)
 	m.note = a->note;
 	m.warn = a->warn;
 	m.cursor = a->cursor;
+	if (gUiStyle == UI_STYLE_ISLAND) {   /* the rows of its own lists, fewer of them: those up to the chosen one */
+		unsigned d = a->sel - a->top >= ISL_LIST_ROWS ? (unsigned)(a->sel - a->top - ISL_LIST_ROWS + 1) : 0u;
+		for (unsigned r = 0; r < ISL_LIST_ROWS && d && r + d < UI_MENU_ROWS; r++) {
+			m.name[r] = m.name[r + d];
+			m.num[r] = m.num[r + d];
+			m.hidden[r] = m.hidden[r + d];
+			m.right[r] = m.right[r + d];
+		}
+		m.top = (uint8_t)(m.top + d);
+		m.app = m.raw_name = true;
+		for (unsigned r = 0; r < ISL_LIST_ROWS; r++)
+			m.raw[r] = true;
+		ISL_MenuDraw(&m, full);
+		return;
+	}
 	draw(&m, L_APP, full);
 }

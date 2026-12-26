@@ -20,6 +20,7 @@
 #define SHELF_MAX     64            /* 32 until 1.0.18 */
 #define SHELF_SECTORS 255u              /* for apps */
 #define SHELF_DATA    2u                /* sectors after the image: the app's own persistent record (app/appdata.h) */
+#define SHELF_ROOM    (SHELF_SECTORS - SHELF_DATA)   /* for apps: the last two are SDR's own record, a built-in app since 2026-12-23 */
 #define SHELF_MAGIC   0x31504158u       /* "XAP1" */
 
 typedef struct {
@@ -76,6 +77,8 @@ uint32_t          SHELF_SlotOf(const ShelfApp_t *a);   /* the one it runs in (MO
 const char       *SHELF_Begin(uint32_t size);
 const char       *SHELF_Page(uint32_t off, const uint8_t *p, uint32_t n);
 const char       *SHELF_End(uint32_t crc, bool (*ok)(const ModHead_t *h));
+/* What SHELF_Begin and SHELF_Page put there, read back: a built-in app bigger than the RAM waits there too (app/updater.c) */
+void              SHELF_Back(uint32_t off, void *to, uint32_t n);
 
 /* Apps that were built into the system until 1.0.17 and are apps of the apps repo now: the ids they keep (modules.def gaps), for
  * the places the system still knows one (the key actions, the call over a game). */

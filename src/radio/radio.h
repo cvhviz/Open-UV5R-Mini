@@ -56,7 +56,33 @@ void         RADIO_Init(void);
 void         RADIO_Apply(void);            /* after any change to gVfo */
 void         RADIO_Tick(void);             /* every 10 ms: squelch */
 void         RADIO_TickLate(void);         /* a 10 ms step owed after a slow tick, before the RADIO_Tick that ends the
-                                            * row: the lengths (beep, mute, roger) count, the chip is not read */
+                                            * row: the lengths (beep, mute) count, the chip is not read, unless
+                                            * RADIO_Sample has read it meanwhile */
+void         RADIO_Sample(void);           /* in the middle of a draw: reads the receiver when a step is due, for RADIO_TickLate */
+/* What the receiver read about the squelch, for a look from outside (app/live.h ~LT): why the noise after a station lasts, and where
+ * the squelch levels lie on this radio. Kept only while asked for (RADIO_TailTrace), in FM. Nothing here changes anything.
+ *   closed   the last readings before the squelch closed, one each 10 ms
+ *   opened   the first TAIL_FIRST after it opened
+ *   quiet    TAIL_READINGS within a second, 20 ms apart, every 5 s while it is closed, or with squelch 0 */
+#define TAIL_READINGS 48u
+#define TAIL_FIRST    10u
+typedef enum { TAIL_NONE, TAIL_CLOSED, TAIL_OPENED, TAIL_QUIET } TailWhat_t;
+typedef struct {
+	uint32_t ms, freq;                   /* SYSTEM_Ms() then; 10 Hz */
+	uint16_t set[4];                     /* REG_78, 4F, 4D and 4E, read back then */
+	uint8_t  what, waits;                /* TailWhat_t; for how many steps a closed one is kept yet */
+	uint8_t  id, n, at, late;            /* closings, counting up; how many readings; the oldest, when there are all 48; opened: steps
+	                                      * that were not kept before the first (the closing before was still on its way) */
+	uint8_t  squelch;                    /* the level set, 0 to 9 */
+	uint8_t  idle, noise, level;         /* the noise with no station (0 not known) and with this one; this one's RSSI / 2 */
+	uint8_t  r[TAIL_READINGS][3];        /* RSSI / 2 (dBm + 160); noise (REG_65), + 0x80 the chip's squelch open; glitch (REG_63) / 2,
+	                                      * + 0x80 the audio cut, or for a quiet one RSSI's lowest bit. FF FF FF: a step in which the
+	                                      * chip was not read */
+} TailTrace_t;
+void         RADIO_TailTrace(bool on);
+const TailTrace_t *RADIO_TailWaits(void);  /* one to send, or 0 */
+void         RADIO_TailSent(void);
+
 bool         RADIO_ToneHeard(void);        /* the receive tone is heard (true with no receive tone) */
 uint16_t     RADIO_ToneSeen(void);         /* with no receive tone set: the CTCSS or DCS heard on this signal (TONE_ value), 0 none yet */
 extern uint8_t gRadioToneLook;             /* TONE SEEN: look for it (app.c, MENU -> SCAN) */
@@ -71,6 +97,9 @@ uint16_t     RADIO_TscanTone(void);        /* the tone found (TONE_ value), 0 un
 bool         RADIO_Beeping(void);          /* a beep or a tone is playing (RADIO_Beep) */
 bool         RADIO_Carrier(void);          /* a signal is there (squelch or RSSI), whether or not its tone matches;
                                             * as RADIO_Tick last read it, so up to 10 ms old */
+bool         RADIO_Opening(void);          /* the chip's squelch is open and the noise fits so far, but not for long enough to be a
+                                            * carrier: what would take the receiver away waits for it (app.c: battery save,
+                                            * the spectrum, dual watch, PRIORITY CH) */
 char         RADIO_DtmfPoll(void);         /* a DTMF character heard, or 0 */
 bool         RADIO_CwKey(bool tone, uint16_t level, uint16_t *raw);   /* CW keyed on receive (radio/morse.h) */
 RadioState_t RADIO_State(void);
@@ -88,7 +117,6 @@ bool         RADIO_Air833(const Vfo_t *v);
 uint32_t     RADIO_Air833Name(uint32_t f);  /* the channel's name as a frequency, 10 Hz units (118.010 = 11801000) */
 uint32_t     RADIO_Air833Freq(uint32_t name);   /* a name typed (.005/.010/.015 in a 25 kHz) to the channel; else as is */
 uint32_t     RADIO_NextFreq(uint32_t f, int dir);   /* the next frequency on gVfo's step up (dir > 0) or down */
-extern bool  gRadioAmFix;                   /* AM FIX: the gain held where the AM demodulator isn't overloaded (app.c) */
 extern uint8_t gRadioMicTrim;                /* MIC GAIN: 0..30, 15 = as calibrated; each notch moves the chip's gain one step, 0.5 dB (radio.c) */
 bool         RADIO_TxAllowed(void);
 const char  *RADIO_TxRefusalAt(uint32_t freq);   /* the same checks for a frequency the app asked for */
@@ -111,13 +139,26 @@ bool         RADIO_CwCheckPll(void);       /* ends NRFB CW transmit if the synth
 bool         RADIO_CwPllFault(void);       /* the last CW prepare or key transition failed on lock */
 void APP_ContactPoll(void);                /* app.c, weak: the contacts inside a bounded CW wait; no bus or radio calls */
 void         RADIO_Beep(uint16_t hz, uint16_t ms);
+/* The key beep's pitch and length: fmrx.c knows a key beep from a warning by them (its level over broadcast FM) */
+#define RADIO_KEY_BEEP_HZ 1000u
+#define RADIO_KEY_BEEP_MS 40u
 void         RADIO_KeyBeep(void);        /* 1000 Hz, 40 ms; left out when only the BK4819 could play it and a station
                                           * is being heard (its tone takes the receive path off) */
 void         RADIO_BeepCancel(void);     /* the sidetone off now (the countdown, the beep amp) */
 /* When set and it returns true, it played the beep (the MCU's DAC, app.c); otherwise the BK4819's tone generator on
  * its transmit audio path does, which can put a blip on the air (Sean, 2026-11-27). */
 extern bool (*gRadioBeepHook)(uint16_t hz, uint16_t ms);
-void         RADIO_Monitor(bool on);        /* squelch held open while on */
+/* A local sound of several notes (END BEEP), played sample-exact by the MCU's DAC: each note lasts its ms, the
+ * phase runs on, a rest (hz 0) is silent with the amp kept on. RADIO_BeepSeqStop fades n out if it is still the
+ * sound playing (a new signal heard). The hook: count 0 is the stop. Without it, or with no DAC now, the BK4819
+ * plays the first note alone. */
+typedef struct BeepNote { uint16_t hz, ms; } BeepNote_t;
+void         RADIO_BeepSeq(const BeepNote_t *n, uint8_t count);
+void         RADIO_BeepSeqStop(const BeepNote_t *n);
+extern bool (*gRadioBeepSeqHook)(const BeepNote_t *n, uint8_t count);
+void         RADIO_Monitor(bool on);       /* squelch held open while on */
+void         RADIO_SetLevel(uint8_t level); /* the sound before the knob: 15 as it is, 0 silent; 15 again at power-on */
+uint8_t      RADIO_Level(void);
 void         RADIO_Overlay(bool on);        /* APP_RF: USB, 700 Hz beat, squelch open, gVfo unchanged */
 bool         RADIO_OverlayOn(void);
 /* The BK4819 asleep and left alone while the MCU's FM receiver plays broadcast FM on gVfo (app.c): RADIO_Apply
@@ -154,17 +195,21 @@ bool         RADIO_MonitorOn(void);
 
 /* Tones sent while transmitting (stock sub_01E510A2): code 0-15 = DTMF 0-9, A, B, C, D, *, #; 17-20 = one tone of
  * 1000, 1450, 1750 or 2100 Hz. Until RADIO_TxToneOff. monitor: heard locally with the mic left out (stock setting
- * 0x09 bit 0). Does nothing unless transmitting. */
+ * 0x09 bit 0). Does nothing unless transmitting. A tone fades in, and out at RADIO_TxToneSilence or RADIO_TxToneOff,
+ * over 3 ms (each call blocks that long); stock's levels. */
 bool         RADIO_TxTone(uint8_t code, bool monitor);
 /* Two pitches in Hz on the channel while transmitting (0: that one silent), until RADIO_EndTx. False: not transmitting. */
 bool         RADIO_TxPitch(uint16_t hz1, uint16_t hz2);
 void         RADIO_TxToneOff(void);
 bool         RADIO_SendAfsk(const uint8_t *frame, unsigned len, unsigned pre_flags);   /* APRS, while transmitting */
-void         RADIO_TxToneSilence(void);        /* between the codes of a sequence (generator left on) */
+void         RADIO_TxToneSilence(void);        /* between the codes of a sequence (faded out, the generator left on) */
 bool         RADIO_TxToneOn(void);
 /* Roger beep at the end of transmit (stock sub_01E4DCC2): 1000 Hz then 850 Hz, mic out, heard locally. It plays on
- * RADIO_Tick for 2 x RADIO_ROGER_NOTE_MS; tail_after: then the squelch tail (RADIO_TxTail). False: not transmitting.
- * RADIO_TxToneOff, RADIO_TxTone and RADIO_EndTx cut it short. */
+ * RADIO_TonePoll for 2 x RADIO_ROGER_NOTE_MS; tail_after: then the squelch tail (RADIO_TxTail). False: not
+ * transmitting. RADIO_TxToneOff, RADIO_TxTone and RADIO_EndTx cut it short. RADIO_TonePoll: at the top of every pass
+ * of the main loop and after every block the LCD's driver sends (app.c), so a long draw does not hold a note on; it
+ * moves one note at most, when the one playing has had its length on the clock (SYSTEM_Ms), and ends the roger
+ * after the last. Its edges fade over 3 ms as RADIO_TxTone's; after it the mic stays out until RADIO_EndTx. */
 #define RADIO_ROGER_NOTE_MS 100u
 bool         RADIO_Roger(bool tail_after);
 /* the same with another sound (personal build, 2026-12-18): RADIO_ROGER_STOCK as RADIO_Roger; CHIRP1 three 30 ms
@@ -175,6 +220,7 @@ enum { RADIO_ROGER_STOCK, RADIO_ROGER_CHIRP1, RADIO_ROGER_CHIRP2, RADIO_ROGER_ST
 bool         RADIO_RogerAs(uint8_t style, bool tail_after);
 uint16_t     RADIO_RogerMs(uint8_t style);
 bool         RADIO_RogerBusy(void);
+void         RADIO_TonePoll(void);
 /* When set, it plays a sent tone locally (1 or 2 pitches; both 0 = silence, ms 0 = off) and returns true (the MCU's
  * DAC, app.c); otherwise the BK4819's monitor does. */
 extern bool (*gRadioToneHook)(uint16_t hz1, uint16_t hz2, uint16_t ms);
@@ -183,6 +229,8 @@ void         RADIO_TxTail(void);
 /* Receive audio stays off for ms (stock "repeater tail clear", setting 0x15 x 100 ms after transmit ends). */
 void         RADIO_MuteRx(uint16_t ms);
 /* Stock keeps transmitting 400 ms after PTT is let go (sub_01E4DCC2 sets a 40-tick count, 0x01E4FB9E waits for it). */
-#define RADIO_TX_TAIL_MS 400u
+/* How long it still transmits after PTT is let go. Stock: 400 ms, with or without TAIL ELIM. Since 2026-12-24 as long as the
+ * tail tone takes to be heard by the other radio, and without it only what keeps the end of a word */
+#define RADIO_TX_TAIL_MS(elim) ((elim) ? 250u : 150u)
 
 #endif

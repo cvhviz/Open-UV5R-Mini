@@ -35,16 +35,22 @@ const ModHead_t *MODULES_Head(int i);           /* the i-th module, 0 after the 
 /* Apps of the shelf (module/shelf.h). The functions above give one's stand-in, and the real AppDef_t while it is in the run slot. */
 bool             MODULES_Row(int i, ModRow_t *r);       /* the i-th app that isn't part of the system, wherever it is; false after the last */
 bool             MODULES_RowOf(const AppDef_t *def, ModRow_t *r);
+/* One of the firmware's own apps (FM RADIO, ZONES, THEME and the rest): in the main flash, with the number of one of
+ * this build's modules (modules.def). It comes and goes with a firmware update only, never from the menu. An app of the
+ * main flash that an older build had and this one has not (one moved to the external flash since) can be deleted. */
+bool             MODULES_Firmware(const ModRow_t *r);
 /* A mode app's modes (map.h ModHead_t modes): their names, each ended by a 0, "" after the last; out[0] 0: it gives none */
 void             MODULES_ModeNames(uint8_t id, char out[20]);
 /* How many BUTTON MAP shortcuts the app of that id has (0 to 4); out gets their names, each ended by a 0. The count
  * is ModHead_t's zero byte and the names are in its modes (#define APP_SHORTCUTS; not with MOD_F_MODE). */
-#define MOD_ZERO_HOME    0x80u
-bool             MODULES_Home(uint8_t id);      /* it can be the home app (#define APP_HOME 1): ModHead_t zero bit 7 */
+#define MOD_ZERO_HOME    0x80u           /* #define APP_HOME 1: not used, this build has no home app; masked off the count */
 unsigned         MODULES_Shortcuts(uint8_t id, char out[20]);
 /* What can be run: def itself, or the app copied into the run slot, which takes up to a second. 0: it can't, *why says so */
 const AppDef_t  *MODULES_Ready(const AppDef_t *def, const char **why);
 void             MODULES_Evict(void);           /* the run slot is about to be written */
 void             MODULES_Reshelve(void);        /* the shelf changed: the list again */
+/* An app that was on the shelf and is part of the firmware now, by its name (SDR since 2026-12-23): the built-in one's id for
+ * the old copy's, which is not in the list any more; any other id as it is. */
+uint8_t          MODULES_Moved(uint8_t id);
 
 #endif

@@ -140,7 +140,11 @@ async function putSystem(link, p, progress) {
   await cmd(link, 'end', 60000);
 }
 
-// What differs between the radio (radioInfo) and an image.
+// The biggest built-in app a radio takes in an update in place. One from before SDR was built in (2026-12-23) takes 16 KB.
+export const biggest = have => have.shelf?.mod || 0x4000;
+
+// What differs between the radio (radioInfo) and an image. later: apps that are too big for the system the radio runs now;
+// once this image's system runs there, the next update in place sends them.
 export function compare(have, image) {
   const sys = systemOf(image);
   if (!sys) throw new Refused('this version is from before updates in parts');
@@ -148,9 +152,17 @@ export function compare(have, image) {
   if (h.kind !== have.kind) throw new Refused('this build is for the other kind of radio (NRF or NRFB)');
   if (h.layout !== have.layout) throw new Refused('this version needs one full cable update');
   const mods = modulesOf(image);
-  return { sys, head: h, system: sectorSum(sys) !== have.sum, mods,
-    changed: mods.filter(m => have.mods.some(x => x.id === m.id && (x.crc !== m.crc || x.at !== m.at))),
-    absent: mods.filter(m => !have.mods.some(x => x.id === m.id)) };
+  const takes = m => m.size <= biggest(have);
+  const changed = mods.filter(m => takes(m) && have.mods.some(x => x.id === m.id && (x.crc !== m.crc || x.at !== m.at)));
+  const absent = mods.filter(m => !have.mods.some(x => x.id === m.id));
+  // fresh: an app the image has built in and the radio has not, such as ZONES and THEME (built in on 2026-12-22) on a
+  // radio that ran an older build. It goes with the update too, where nothing of the radio is in its way but apps that
+  // move with it, and the radio has no app of its number in the external flash. Left out, an update in place never
+  // put it in the radio.
+  const fresh = absent.filter(m => takes(m) && !have.ext?.some(x => x.id === m.id)
+    && inTheWay(have, [m]).every(x => changed.some(c => c.id === x.id)));
+  const later = mods.filter(m => !takes(m) && !have.mods.some(x => x.id === m.id && x.crc === m.crc && x.at === m.at));
+  return { sys, head: h, system: sectorSum(sys) !== have.sum, mods, changed: [...changed, ...fresh], fresh, absent, later };
 }
 
 // Apps of the radio that must go before these can be put in: the same app at another place, or one in the way.

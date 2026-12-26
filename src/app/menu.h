@@ -25,13 +25,13 @@ typedef struct {
 	int         (*row)(int sec, int r);                      /* the id of its r-th setting; -1 after the last */
 	bool        (*get)(int id, SetRow_t *o);                 /* false: not in this radio */
 	const char *(*option)(int id, int k, char b[24]);        /* the k-th choice of a list setting */
-	/* 0, or why not. REGION, TX LOCK and HOME APP are refused: those stay with whoever holds the radio. */
+	/* 0, or why not. REGION and TX LOCK are refused: those stay with whoever holds the radio. */
 	const char *(*put)(int id, const char *v);
 	/* The main screen's scan on the selected side: 1 up, -1 down (started, or turned and off a signal it stopped
 	 * on), 0 stop. It ends when the app closes. */
 	void        (*scan)(int dir);
 	int         (*scanning)(void);                           /* 0 no, 1 scanning, 2 stopped on a signal */
-	bool        (*is_home)(void);                            /* the open app is the home app */
+	bool        (*is_home)(void);                            /* always false: this build has no home app */
 	/* The key lock (* held does the same): 1 lock, 0 unlock, -1 only read. -> whether it is on. While it is, only
 	 * PTT and * held reach anything. */
 	int         (*keylock)(int set);
@@ -39,8 +39,7 @@ typedef struct {
 	void        (*monitor)(void);
 	/* Take the person into the radio's own menu: the section by its name ("APPS", "CHANNEL", "SYSTEM", ...) and, in it,
 	 * the row of a setting id from row(), or -1 for the first row. Then return APPS_EXIT from the key handler: the
-	 * app closes and the menu opens there; leaving the menu goes on as from any menu (back to the home app, for a home
-	 * app). Not to REGION, TX LOCK or HOME APP. false: nothing is done. */
+	 * app closes and the menu opens there; leaving the menu goes on as from any menu. Not to REGION or TX LOCK. false: nothing is done. */
 	bool        (*open)(const char *section, int id);
 } MenuFeature_t;
 

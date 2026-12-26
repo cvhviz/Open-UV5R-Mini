@@ -91,7 +91,6 @@ for (let b = 0; b < built.length; b += BATCH) {
     let s = await r.state();
     check(s.includes(`app ${x.m.name.replace(/ /g, '_')}`), `${x.m.name} ${x.m.ver >> 8}.${x.m.ver & 255} opens: ${s}`);
     check(r.texts.length > 0, `${x.m.name} draws its first frame (${r.texts.length} lines)`);
-    if (/^[ \t]*#[ \t]*define[ \t]+APP_HOME[ \t]+1/m.test(appCode(x.dir))) await r.key('EXIT');   // "SET AS HOME?": no
     await r.key('EXIT');
     s = await r.state();
     check(s.includes('screen MAIN') && !s.includes(' mode '), `${x.m.name} leaves on EXIT: ${s}`);

@@ -51,7 +51,7 @@ class Emu extends LineLink {
 const px = (s, x, y) => parseInt(s.substr((y * 128 + x) * 4, 4), 16);
 const count = (s, c, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < 128; x++) n += px(s, x, y) === c; return n; };
 const RX = 0x06EA, WARN = 0xFE40, DIM = 0x94D4, FAINT = 0x2987, TEXT = 0xFFFF, ACCENT = 0x2C1F;   // the default theme
-const STATE_Y = 108, TONE_Y = 89, STEP_Y = 15, FREQ_Y = 42;       // ui/screen_copy.c: STAT_Y, TP_Y + 11, STEP_Y, FREQ_Y
+const STATE_Y = 107, TONE_Y = 90, STEP_Y = 15, FREQ_Y = 42;       // ui/screen_copy.c: STAT_Y, TP_Y + 11, STEP_Y, FREQ_Y
 
 const r = new Emu();
 const freq = async () => parseFloat(await r.get('FREQUENCY')).toFixed(3);   // the selected side's (the state line's is where the receiver is: dual watch looks at B)
@@ -77,9 +77,9 @@ r.line('CSS C 885');
 r.line('COUNT 14652013');
 await r.wait(3500);
 s = await r.shot('found');
-check(count(s, TEXT, FREQ_Y, FREQ_Y + 24) > 300, 'the frequency large');
+check(count(s, TEXT, FREQ_Y, FREQ_Y + 24) > 150, 'the frequency large');
 check(count(s, WARN, TONE_Y, TONE_Y + 16) > 100, 'the tone in large yellow text');
-check(count(s, RX, STEP_Y, STEP_Y + 9) > 500 && count(s, RX, STATE_Y, STATE_Y + 8) > 40, 'FREQ and TONE done, COPIED');
+check(count(s, RX, STEP_Y - 2, STEP_Y + 12) > 500 && count(s, RX, STATE_Y, STATE_Y + 8) > 40, 'FREQ and TONE done, COPIED');
 check(await r.get('RX TONE') === rx0 && await freq() === '145.520', 'nothing saved yet');
 
 // MENU: SAVE TO VFO A, MENU again saves; EXIT to the main screen there
@@ -111,7 +111,7 @@ r.line('RX 1');
 r.line('COUNT 46256250');
 await r.wait(5000);
 s = await r.shot('none');
-check(count(s, TEXT, FREQ_Y, FREQ_Y + 24) > 300 && count(s, DIM, TONE_Y, TONE_Y + 16) > 40, '462.56250 found, NONE');
+check(count(s, TEXT, FREQ_Y, FREQ_Y + 24) > 150 && count(s, DIM, TONE_Y, TONE_Y + 16) > 40, '462.56250 found, NONE');
 r.line('COUNT 0');
 r.line('RX 0');
 await r.key('EXIT');

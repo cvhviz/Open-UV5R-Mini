@@ -1,5 +1,5 @@
 /* Open-UV5R-Mini: what an app of your own includes (docs/MAKE-APPS.md). The page's app maker (web/make.js) builds one C file
- * against it. Nothing of the firmware itself uses this file. */
+ * against it. ZONES and THEME, which were such apps, use it too. */
 #ifndef APP_USERAPP_H
 #define APP_USERAPP_H
 
@@ -45,9 +45,8 @@ extern const AppDef_t APP_USER;
 #endif
 
 /* The app itself, once, at the end of the file: its name in the menu (capitals, 12 characters at most), its four
- * functions, and the help page the flashlight key held shows (lines of up to 21 characters, "\n" between them). */
-/* #define APP_HOME 1: the app can be the home screen (docs/HOME-APPS.md). The radio asks "SET AS HOME?" when it is
- * first opened. As the home screen it opens by itself, and APPS_EXIT from it opens the radio's menu. */
+ * functions, and the help page EXIT held shows (lines of up to 21 characters, "\n" between them). */
+/* #define APP_HOME 1 has no effect in this build: it has no home app, such an app opens and closes like any other. */
 /* #define APP_SHORTCUTS "PLAY,STOP" (up to 4 names; not with APP_MODE or APP_RF): BUTTON MAP lists "YOURAPP PLAY" and
  * a key set to it opens the app. APP_Shortcut(), called once in enter(), says which: 1 the first name, 0 none. */
 static inline int APP_Shortcut(void)

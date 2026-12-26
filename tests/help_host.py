@@ -6,7 +6,14 @@ OUT = os.path.join(ROOT, 'build', 'help_host')
 C = r'''
 #include <stdio.h>
 #include <string.h>
+#define UI_STYLE_DEFAULT 0               /* the keys as one string, not in badges */
 #include "ui/screen_help.c"
+uint8_t ISL_Tag(uint8_t x, uint8_t y, uint8_t h, const char *s, uint16_t f, uint16_t c, uint16_t b) { (void)y; (void)h; (void)s; (void)f; (void)c; (void)b; return x; }
+uint8_t ISL_Key(uint8_t x, uint8_t y, const char *s, uint16_t f, uint16_t b) { (void)y; (void)s; (void)f; (void)b; return x; }
+uint8_t ISL_TagWidth(uint8_t h, const char *s) { (void)s; return h; }
+void ISL_Text(uint8_t x, uint8_t y, uint8_t w, const char *s, uint16_t f, uint16_t b, bool r) { (void)x; (void)y; (void)w; (void)s; (void)f; (void)b; (void)r; }
+unsigned ISL_TextWidth(const char *s) { return 6u * (unsigned)strlen(s); }
+uint8_t ISL_KeyBar(const char *s) { (void)s; return 112; }
 void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 void UI_TitleBar(const char *a, const char *b) { (void)a; (void)b; }
 void UI_KeyLine(const char *s, uint8_t y) { (void)s; (void)y; }   /* personal build: the bottom line (screen_apps.c) */

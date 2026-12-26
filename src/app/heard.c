@@ -1,4 +1,5 @@
-/* Open-UV5R-Mini: HEARD (ENABLE_APP_HEARD): the last receptions, newest first: side, channel or frequency, how long,
+/* Open-UV5R-Mini: HEARD (ENABLE_APP_HEARD): the last receptions, newest first, one row a channel (in VFO a
+ * frequency: heard again, the row moves to the top with the new time): side, channel or frequency, how long,
  * how long ago (app.c keeps the list; lost at power-off, as there is no clock). MENU tunes to one, 0 clears the list.
  *
  * Personal build (1.1): drawn by the menu's list (UI_MenuDraw, ui/screen_menu.c), so HEARD has the menu's look and
@@ -17,7 +18,8 @@
 
 static uint8_t  s_sel;
 static uint16_t s_ms;
-static uint32_t s_first;                 /* when the newest one ended: a new one moves the choice down with its row */
+static int16_t  s_key_ch;                /* the chosen row's channel, or -1 and its frequency: the choice stays on it */
+static uint32_t s_key_f;                 /* as rows move; 0: none chosen yet */
 
 static char *span(char *o, uint32_t s)   /* "45S", "12M", "3H" */
 {
@@ -38,18 +40,27 @@ static char *put(char *o, const char *s)
 static void draw(bool full)
 {
 	static const UiMenu_t ZERO;
-	char        rows[UI_MENU_ROWS][22], ago[UI_MENU_ROWS][6], val[12], note[24], *o;   /* note: "9999H LONG, 9999H AGO" */
+	char        rows[UI_MENU_ROWS][22], ago[UI_MENU_ROWS][6], val[12], note[24], *o;   /* note: "9999H LONG  255+X" */
 	UiMenu_t    m = ZERO;
 	Reception_t h;
 	Channel_t   c;
-	int         n = 0;
+	int         n = 0, top;
 
 	m.title = "HEARD";
 	m.cursor = -1;
-	for (; n < UI_MENU_ROWS && APP_Heard(n, &h); n++) {
+	while (n < HEARD_MAX && APP_Heard(n, &h))
+		n++;
+	if (s_sel >= n && n)
+		s_sel = (uint8_t)(n - 1);
+	top = s_sel < UI_MENU_ROWS ? 0 : s_sel - UI_MENU_ROWS + 1;   /* the list scrolls (as UI_MenuTop, which an app
+	                                                               * module does not have): HEARD_MAX rows, UI_MENU_ROWS shown */
+	for (int i = top; i < n && i < top + UI_MENU_ROWS; i++) {
+		int r = i - top;
+
+		(void)APP_Heard(i, &h);
 		/* the main screen's "(B) [003] PMR3": the side and the channel's number (VFO for a frequency) as badges
 		 * (ui/screen_menu.c, MENU_BADGE), then the name, or the frequency */
-		o = rows[n];
+		o = rows[r];
 		*o++ = MENU_BADGE;
 		*o++ = h.side ? 'B' : 'A';
 		*o++ = ' ';
@@ -69,52 +80,67 @@ static void draw(bool full)
 				o = APPS_FormatMhz(o, h.freq);
 		}
 		*o = 0;
-		m.name[n] = rows[n];
-		(void)span(ago[n], (gAppsUptimeMs - h.end) / 1000u);
-		m.right[n] = ago[n];
+		m.name[r] = rows[r];
+		(void)span(ago[r], (gAppsUptimeMs - h.end) / 1000u);
+		m.right[r] = ago[r];
 	}
 	if (!n) {
 		m.count = 1;
-		m.name[0] = "NOBODY YET";
+		m.name[0] = "Nobody yet";
 		m.value = "-";
 		m.note = "RECEPTIONS SHOW HERE";
 		UI_MenuDraw(&m, full);
 		return;
 	}
-	if (s_sel >= n)
-		s_sel = (uint8_t)(n - 1);
 	m.count = (uint8_t)n;
 	m.sel = s_sel;
+	m.top = (uint8_t)top;
 	o = APPS_PutInt(m.corner, s_sel + 1);
 	*o++ = '/';
 	(void)APPS_PutInt(o, n);
 	(void)APP_Heard(s_sel, &h);
 	(void)APPS_FormatMhz(val, h.freq);
 	m.value = val;
-	o = put(span(note, h.len_ms / 1000u), " LONG, ");   /* the side is on the row */
-	(void)put(span(o, (gAppsUptimeMs - h.end) / 1000u), " AGO");
+	o = put(span(note, h.len_ms / 1000u), " LONG");      /* the side and how long ago are on the row */
+	if (h.times > 1u) {                  /* heard before: how many times in all, short to fit beside the frequency */
+		o = put(o, "  ");
+		o = APPS_PutInt(o, h.times);
+		o = put(o, h.times == 255u ? "+X" : "X");
+	}
 	m.note = note;
 	UI_MenuDraw(&m, full);
 }
 
-static void follow(void)                 /* a new reception on top: the choice moves down with its own */
+static void remember(void)
 {
 	Reception_t h;
 
-	if (APP_Heard(0, &h)) {
-		if (s_first && h.end != s_first && s_sel + 1 < UI_MENU_ROWS && APP_Heard(s_sel + 1, &h))
-			s_sel++;
-		(void)APP_Heard(0, &h);
-		s_first = h.end;
+	if (APP_Heard(s_sel, &h)) {
+		s_key_ch = h.ch;
+		s_key_f = h.freq;
 	} else
-		s_first = 0;
+		s_key_f = 0;
+}
+
+static void follow(void)                 /* rows move (a new one on top, one heard again to the top): the choice with its own */
+{
+	Reception_t h;
+
+	for (int i = 0; s_key_f && i < HEARD_MAX && APP_Heard(i, &h); i++)
+		if (s_key_ch >= 0 ? h.ch == s_key_ch : h.ch < 0 && h.freq == s_key_f) {
+			s_sel = (uint8_t)i;
+			break;
+		}
+	while (s_sel && !APP_Heard(s_sel, &h))
+		s_sel--;
+	remember();
 }
 
 static void enter(void)
 {
 	s_sel = 0;
 	s_ms = 0;
-	s_first = 0;
+	s_key_f = 0;
 	follow();
 }
 
@@ -133,7 +159,6 @@ static AppsResult_t key(KEY_Code_t k)
 	else if (k == KEY_0) {
 		APP_HeardClear();
 		s_sel = 0;
-		s_first = 0;
 	} else if (k == KEY_ACT_MENU && APP_Heard(s_sel, &h)) {
 		if (h.ch >= 0) {
 			gAppsChannel = h.ch;
@@ -142,6 +167,7 @@ static AppsResult_t key(KEY_Code_t k)
 		gAppsTune = h.freq;
 		return APPS_TUNE;
 	}
+	remember();
 	draw(true);
 	return APPS_STAY;
 }
@@ -157,6 +183,6 @@ static AppsResult_t tick(bool full)
 }
 
 const AppDef_t APP_HEARD = { "HEARD", enter, key, tick, leave, false, false,
-	"WHO WAS HEARD, NEWEST\nFIRST: HOW LONG, AND\nHOW LONG AGO\nUP/DN   CHOOSE\nMENU    TUNE THERE\n"
+	"WHO WAS HEARD, NEWEST\nFIRST, ONE ROW EACH:\nHOW LONG, HOW OFTEN\nAND HOW LONG AGO\nUP/DN   CHOOSE\nMENU    TUNE THERE\n"
 	"0       CLEAR\nEXIT    LEAVE", 0 };
 #endif

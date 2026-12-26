@@ -14,6 +14,10 @@ times a second.
 
 The AUDIO LINK app (under Bluetooth) sends that sound to a phone; the Remote page's Listen button plays it.
 
+Listen alone does not need the wire in the Island edition (2026-12-24): on a radio without it, the processor reads the same sound
+from its own audio output while Listen is on (RE-NOTES, "The received sound on the DAC's output"). The decoders (P25, NXDN) still
+use the wire.
+
 ## You need
 
 - A resistor of about 1 kΩ (anything from 470 Ω to 2.2 kΩ works; a through-hole one on thin wire is easiest to handle).

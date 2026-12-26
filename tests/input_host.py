@@ -45,7 +45,7 @@ def main():
 
     rc |= ok('#include "app/input.h"' in app, 'app.c: the input feature is there')
     tick = body(app, 'void APP_Tick(void)')
-    sample = 'INPUT_Tick(gAppsUptimeMs, s_key_held, app_ptt, raw_ptt | s_ptt_filtered);'
+    sample = 'INPUT_Tick(gAppsUptimeMs, s_key_dark ? KEY_INVALID : s_key_held, app_ptt, raw_ptt | s_ptt_filtered);'
     rc |= ok(sample in tick and tick.index('k = key_event();') < tick.index(sample),
              'app.c: the contacts are read every tick, after the keys, with a separate handoff level')
     at = app.rindex('static void app_open(')
@@ -63,7 +63,7 @@ def main():
              'app.c: raw paddle levels go to any app while it owns both contacts, and to no app by name')
     poll = body(app, 'void APP_ContactPoll(void)')
     rc |= ok('uint32_t shown = INPUT_PttShown(raw, s_ptt_filtered, PTT_PADDLE, s_ptt_armed, PTT_LOCKED);' in poll
-             and 'INPUT_Tick(gAppsUptimeMs, s_key_held, shown, raw | s_ptt_filtered);' in poll,
+             and 'INPUT_Tick(gAppsUptimeMs, s_key_dark ? KEY_INVALID : s_key_held, shown, raw | s_ptt_filtered);' in poll,
              'app.c: the contacts inside a CW wait use the same startup, lock and paddle gate')
     leave = body(app, 'static void app_leave(')
     lv = body(app, 'static void app_leave(const AppDef_t *a)')

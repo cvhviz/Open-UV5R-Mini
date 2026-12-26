@@ -1,6 +1,9 @@
 /* The BLE backend's serial link on the PC (src/platform/jl_sdk/bt_le.c with the real GATT server and pairing, a pretend controller):
  * a burst of packets between two ticks is kept whole, and the connection is asked to be fast while much goes over it and slow after;
- * and the check of received packets: the counter is put right after one that came twice or never.
+ * and the check of received packets: the counter is put right after one that came twice or never; and BT_SendStart (the
+ * picture's and the sound's lines) sends only on a credit, also after a second without one, while BT_Send still does; and
+ * BT_Send on a link that gives no credits back gives up after SEND_WAIT_MS in one pass of the main loop, clearing the watchdog;
+ * the line after one it cut short starts with CR LF; and BTLE_SendAll (a programming session's replies) waits up to 2 s.
  *
  *   gcc -std=c11 -DBT_LE_ENABLE=1 -DENABLE_BT_LE=1 -Isrc -Wno-attributes -o build/btrate_host tests/btrate_host.c src/bt/gatt.c src/bt/smp.c && build/btrate_host */
 #include <stdio.h>
@@ -8,15 +11,30 @@
 #include "platform/jl_sdk/bt_le.c"
 
 static uint32_t now;
-static unsigned req_fast, req_slow, frees, got;
+static unsigned req_fast, req_slow, frees, got, sent, wd;
+static uint32_t step;                    /* ms that one turn of the controller takes (BT_Send's wait), 0: none */
+static bool full;                        /* the controller keeps every credit: as if it were full */
+static uint32_t back_at;                 /* then all of them come back at this time (the controller's run loop), 0: never */
 static int bad;
 static uint8_t last[256];
+static uint8_t note[20];                 /* the last notification's value */
+static int note_n;
+static unsigned crlf;                    /* notifications that were CR LF alone */
 
 uint32_t SYSTEM_Ms(void) { return now; }
+void SYSTEM_WatchdogClear(void) { wd++; }
 void ll_hci_private_free_dma_rx(const uint8_t *p) { (void)p; frees++; }
 int le_hci_send_acl_packet(const uint8_t *p, uint16_t n)
 {
 	uint8_t back[7] = { 0x13, 5, 1, p[0], p[1] & 0x0F, 1, 0 };   /* Number Of Completed Packets: at once */
+	sent++;
+	if (n >= 11 && n - 11 <= 20 && p[6] == 4 && p[8] == 0x1B) {   /* ATT Handle Value Notification */
+		note_n = n - 11;
+		memcpy(note, p + 11, (size_t)note_n);
+		crlf += note_n == 2 && note[0] == '\r' && note[1] == '\n';
+	}
+	if (full)
+		return 0;
 	if (n >= 20 && p[6] == 5 && p[8] == 0x12) {           /* L2CAP signalling, Connection Parameter Update Request */
 		unsigned lo = p[12] | p[13] << 8, hi = p[14] | p[15] << 8;
 		if (lo == 12 && hi == 12) req_fast++;
@@ -31,7 +49,16 @@ uint8_t __btram_data_start[4], __btram_data_end[4], __btram_data_load[4], __btra
 int config_btctler_le_roles, config_btctler_le_hw_nums;
 char gRadioName[16] = "TEST";
 int os_taskq_pend(const char *t, int *m, int n) { (void)t; (void)m; (void)n; return 0; }
-void hci_controller_run_loop(void) { }
+void hci_controller_run_loop(void)
+{
+	uint8_t b[7] = { 0x13, 5, 1, 0x40, 0, CREDITS, 0 };
+
+	now += step;
+	if (back_at && (int32_t)(now - back_at) >= 0) {
+		back_at = 0;
+		hci_packet_handler(4, b, sizeof b);
+	}
+}
 uint8_t CALIB_Byte(uint16_t a) { (void)a; return 0; }
 uint32_t FLASH_Read(uint32_t a, uint8_t *b, uint32_t n) { (void)a; memset(b, 0, n); return n; }
 
@@ -155,6 +182,104 @@ int main(void)
 		run(2000);
 	}
 	check(!s_fast && req_fast == 1, "a command now and then: stays slow");
+	req_fast = req_slow = 0;                              /* the sound is on (Listen), and the channel quiet */
+	BT_KeepFast(true);
+	run(600);
+	check(s_fast && req_fast == 1, "the sound on: fast asked before any of it");
+	interval(12);
+	run(60000);
+	check(s_fast && req_fast == 1 && !req_slow, "  and a quiet minute later still fast");
+	BT_KeepFast(false);
+	run(4000);
+	check(s_fast && !req_slow, "the sound off: fast for a while");
+	run(2000);
+	check(!s_fast && req_slow == 1, "  then slow");
+	interval(24);
+	{                                                     /* notifications on, then a controller that gives no credits back */
+		uint8_t a[5] = { 0x12, (uint8_t)GATT_H_TX_CCCD, (uint8_t)(GATT_H_TX_CCCD >> 8), 1, 0 };
+		const uint8_t line[20] = "~0xAAAAAAAAAAAAAAAAA";
+		int k = 0;
+		phone(4, a, 5);
+		run(10);
+		full = true;
+		sent = 0;
+		for (int i = 0; i < 6; i++)
+			k += BT_SendStart(line, 20) == 20;
+		check(GATT_NotifyOn() && k == 6 && sent == 6 && BT_SendStart(line, 20) == 0, "BT_SendStart: 6 notifications on the 6 credits, then none");
+		now += 1500;
+		check(BT_SendStart(line, 20) == 0 && sent == 6, "  and none after a second without a credit back either");
+		now += 1500;
+		check(BT_Send(line, 20) == 0 && sent == 7, "  a reply (BT_Send) still goes out then");
+		{                                                 /* the link stalls: no credit comes back */
+			static const uint8_t reply[60] = "@screen MAIN freq 146.520 RX rssi -130 quiet MR 0 up_ms 1234";
+			uint8_t back[7] = { 0x13, 5, 1, 0x40, 0, CREDITS, 0 };   /* Number Of Completed Packets */
+			uint32_t t;
+			step = 1;
+			wd = 0;
+			BTLE_Tick();                                  /* a new pass of the main loop */
+			t = now;
+			check(BT_Send(reply, 60) == -1 && now - t >= SEND_WAIT_MS && now - t < SEND_WAIT_MS + 10 && sent == 7,
+			      "a stalled link: BT_Send gives up after SEND_WAIT_MS");
+			check(wd >= SEND_WAIT_MS - 10, "  and clears the watchdog as it waits");
+			t = now;
+			check(BT_Send(reply, 20) == -1 && now - t < 3 && sent == 7, "  the next reply in the same pass does not wait");
+			BTLE_Tick();                                  /* the next pass, and the credits come back */
+			hci_packet_handler(4, back, sizeof back);
+			k = (int)sent;
+			check(BT_Send(reply, 60) == 0 && sent >= (unsigned)k + 3, "  a new pass with credits back: it sends again");
+			step = 0;
+		}
+		full = false;
+		s_credits = CREDITS;
+		k = (int)sent;
+		check(BT_SendStart(line, 20) == 20 && sent == (unsigned)k + 1, "credits back: it sends again");
+		run(10);
+	}
+	{                                                     /* a line cut short by BT_Send: the next one starts on its own */
+		static const uint8_t pic[40] = "~3xAAAABBBBCCCCDDDDEEEEFFFFGGGGHHHH12\r\n", next[40] = "~4xIIIIJJJJKKKKLLLLMMMMNNNNOOOOPPPP34\r\n";
+		static const uint8_t ok[] = "@ok\r\n", pong[] = "@pong\r\n", reply[60] = "@screen MAIN freq 146.520 RX rssi -130 quiet MR 0 up_ms 1234";
+		uint8_t back[7] = { 0x13, 5, 1, 0x40, 0, CREDITS, 0 };
+		uint32_t t;
+		int k;
+		full = true;
+		step = 1;
+		s_credits = 1;
+		BTLE_Tick();                                      /* a pass */
+		check(BT_SendStart(pic, 39) == 20 && s_open, "a picture line part sent on the last credit");
+		t = now;
+		check(BT_Send(ok, 5) == -1 && now - t >= SEND_WAIT_MS && s_cut, "  a reply then dropped: the line is cut");
+		BTLE_Tick();
+		s_credits = 1;
+		crlf = 0;
+		k = (int)sent;
+		check(BT_SendStart(next, 39) == 0 && crlf == 1 && sent == (unsigned)k + 1 && !s_cut && !s_open,
+		      "  then a CR LF of its own first, on the one credit");
+		hci_packet_handler(4, back, sizeof back);
+		check(BT_SendStart(next, 39) == 20 && note_n == 20 && !memcmp(note, next, 20) && crlf == 1, "  then the next line as it is");
+		check(BT_SendStart(next + 20, 19) == 19 && !s_open, "  its end: no line part sent");
+		s_credits = 0;
+		BTLE_Tick();
+		check(BT_Send(ok, 5) == -1 && !s_cut, "a reply dropped between lines: nothing cut");
+		BTLE_Tick();
+		hci_packet_handler(4, back, sizeof back);
+		check(BT_Send(pong, 7) == 0 && note_n == 7 && note[0] == '@' && crlf == 1, "  the next one goes as it is");
+		s_credits = 0;
+		BTLE_Tick();
+		back_at = now + 800;
+		t = now;
+		wd = 0;
+		check(BTLE_SendAll(pong, 7) == 0 && now - t >= 800 && now - t < 810 && wd >= 790 && note[0] == '@',
+		      "BTLE_SendAll (programming) waits past SEND_WAIT_MS for room");
+		s_credits = 0;
+		BTLE_Tick();
+		t = now;
+		check(BTLE_SendAll(reply, 60) == -1 && now - t > 2000 && now - t < 2010 && !s_cut, "  and gives up after 2 s, cutting nothing");
+		full = false;
+		step = 0;
+		back_at = 0;
+		s_credits = CREDITS;
+		run(10);
+	}
 	got = 0;
 	for (int i = 0; i < 40; i++)
 		write20(1);

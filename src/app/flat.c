@@ -55,8 +55,8 @@ static void show(uint16_t mv)
 	UI_PrintString(b, 22, 72, COLOR_TEXT, COLOR_BG, 1);
 	volts(put(b, "ON FROM "), FLAT_BACK_MV);
 	UI_PrintString(b, 22, 84, COLOR_TEXT, COLOR_BG, 1);
-	UI_PrintString("CHARGE IT, OR SWITCH", 2, 104, COLOR_DIM, COLOR_BG, 1);
-	UI_PrintString("IT OFF", 2, 115, COLOR_DIM, COLOR_BG, 1);
+	UI_PrintString("CHARGE IT, OR SWITCH", 2, 104, COLOR_SOFT, COLOR_BG, 1);
+	UI_PrintString("IT OFF", 2, 115, COLOR_SOFT, COLOR_BG, 1);
 }
 
 void FLAT_Run(void)

@@ -1,4 +1,4 @@
-// A station being heard is not cut by a key that changes nothing the receiver is set up with: WATCH MODE through its
+// A station being heard is not cut by a key that changes nothing the receiver is set up with: VIEW through its
 // three views (F then 8, and the menu row), from side B too, the tuning step (F 1) and the power (F 6). Cut means
 // RADIO_Apply or BK4819_RxOn called, REG_30 written 0, the audio set again (BK4819_SetAF: the amp's vote and the
 // green LED go with it) or the green LED's pin (PB9) low. A typed frequency must show all of it, or the test sees nothing.
@@ -70,19 +70,19 @@ await r.key('AB');
 for (const c of '446000') await r.key(c);
 await r.wait(1700);
 await r.key('AB');
-check(await r.set('WATCH MODE', 0) === 'SCOPE VIEW' && await r.freq() === '145.520', 'SCOPE VIEW, A on 145.520, B on 446.000');
+check(await r.set('VIEW', 0) === 'SCOPE VIEW' && await r.set('DUAL WATCH', 0) === 'OFF' && await r.freq() === '145.520', 'SCOPE VIEW, A on 145.520, B on 446.000');
 r.p.stdin.write('RX 14552000\n');
 await r.wait(1500);
 cuts();
 check(await heard(r), 'a station on 145.520 is heard');
 
-const view = async () => (await r.row('WATCH MODE')).value;
+const view = async () => (await r.row('VIEW')).value;
 const f8 = async () => { await r.key('#'); await r.key('8'); return view(); };
 check(await quiet(r, 'F 8 to SINGLE VFO', f8) === 'SINGLE VFO', 'SINGLE VFO');
-check(await quiet(r, 'F 8 to DUAL WATCH', f8) === 'DUAL WATCH', 'DUAL WATCH');
+check(await quiet(r, 'F 8 to SPLIT VIEW', f8) === 'SPLIT VIEW', 'SPLIT VIEW');
 check(await quiet(r, 'F 8 to SCOPE VIEW', f8) === 'SCOPE VIEW', 'SCOPE VIEW');
-for (const [k, name] of [[2, 'DUAL WATCH'], [1, 'SINGLE VFO'], [0, 'SCOPE VIEW']])
-  check(await quiet(r, `the WATCH MODE row to ${name}`, () => r.set('WATCH MODE', k)) === name, name);
+for (const [k, name] of [[2, 'SPLIT VIEW'], [1, 'SINGLE VFO'], [0, 'SCOPE VIEW']])
+  check(await quiet(r, `the VIEW row to ${name}`, () => r.set('VIEW', k)) === name, name);
 await quiet(r, 'SCOPE SHOWS BARS', () => r.set('SCOPE SHOWS', 1));
 await quiet(r, 'SCOPE SHOWS WAVE', () => r.set('SCOPE SHOWS', 0));
 await quiet(r, 'F 1 (the tuning step)', async () => { await r.key('#'); await r.key('1'); });
@@ -95,7 +95,7 @@ await quiet(r, 'MENU and EXIT', async () => { await r.key('MENU'); await r.key('
 // what the receiver is tuned to already
 r.p.stdin.write('RX 0\n');
 await r.wait(1500);
-await r.set('WATCH MODE', 2);
+await r.set('VIEW', 2); await r.set('DUAL WATCH', 1);
 await r.key('AB');
 check(await r.freq() === '446.000' || (await r.wait(400), await r.freq() === '446.000'), 'DUAL WATCH, B selected (446.000)');
 r.p.stdin.write('RX 44600000\n');

@@ -66,6 +66,7 @@ void GPIO_SetPullUp(uint8_t p, bool on) { (void)p; (void)on; }
 void GPIO_ConfigOutput(uint8_t p, bool v) { (void)p; (void)v; }
 void GPIO_ConfigInput(uint8_t p, bool v) { (void)p; (void)v; }
 void SYSTEM_DelayUs(uint32_t us)        { (void)us; }
+void SYSTEM_WaitUs(uint32_t us)         { (void)us; }
 
 static uint32_t tuned(void) { return (uint32_t)regs[BK4819_REG_39] << 16 | regs[BK4819_REG_38]; }
 

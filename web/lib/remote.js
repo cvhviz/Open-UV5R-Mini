@@ -218,11 +218,42 @@ export class BleRemote extends LineLink {
 
 // The picture from "!pic" lines (src/app/monpic.h): "pRRRRGGGG..." the palette (RGB565), "t IIC ..." / "t IIPPPP<base64>"
 // 8x8 tiles. Keeps the tiles; draw() paints the whole 128x128.
+// The rich lines ("!pic s x", asked for with streamCommand): "x" and base64 of records, true colors (feedX). The kind of
+// line says which picture it is: an old line after rich ones (the radio went back to the old picture) starts it again.
+// With frames ("!pic s x2"): once the radio has sent the end of a frame ("81 N") it shows whole frames only, the screen
+// as it was at one draw, and what came after the last end only when no end has come for HOLD_MS (a slow link still
+// moves). After a lost line (gap) it shows what it had and reads no rich line until the radio sends everything again
+// (thaw): before 2026-12-22 the lines in between drew indices whose colors were in the lost line in their old colors.
+// With moves ("!pic s x3") a record "82" between two frames moves a rectangle of what came so far (a name that scrolls).
+// HOLD_MS was 500 until 2026-12-23: a frame takes longer than that whenever it is big (every tile after "pic s 1", a new
+// screen: about 1.1 s on the cable) or the link is slow (Bluetooth), and what was shown then was half the old picture
+// and half the new one, the tearing seen on the Mac.
+export const HOLD_MS = 1500;
 export class Picture {
-  constructor() { this.pal = [0]; this.tiles = Array.from({ length: 256 }, () => ({ p: [0, 0, 0, 0], b: new Uint8Array(16) })); }
-  feed(lines) {
+  constructor() {
+    this.pal = [0]; this.tiles = Array.from({ length: 256 }, () => ({ p: [0, 0, 0, 0], b: new Uint8Array(16) }));
+    this.rich = false;                             // the last picture lines were "x" lines
+    this.px = new Uint16Array(16384);              // rich: RGB565, y * 128 + x, as the lines came
+    this.shown = new Uint16Array(16384);           // rich: what is shown, with frames or after a gap
+    this.xpal = new Uint16Array(256); this.xdef = new Uint8Array(256);
+    this.wantAll = false;                          // a line it could not read: the page asks for every tile again
+    this.richReset();
+  }
+  richReset() {
+    this.frames = false;                           // an end of frame came: whole frames only
+    this.frozen = false;                           // a gap: shown stays until thaw()
+    this.heldAt = -1;                              // frames: when the first tile after the last shown frame came
+    this.frame = -1;                               // the last end of frame read (its N)
+    this.ends = 0;                                 // ends of frames read
+  }
+  feed(lines, now = Date.now()) {
     let seen = false;
     for (const l of lines) {
+      if (l[0] === 'x') { if (this.feedX(l.slice(1), now)) seen = true; continue; }
+      if (this.rich && (l[0] === 'p' || l[0] === 't')) {   // the old picture again: it comes whole
+        this.rich = false; this.pal = [0]; this.richReset();
+        this.tiles = Array.from({ length: 256 }, () => ({ p: [0, 0, 0, 0], b: new Uint8Array(16) }));
+      }
       if (l[0] === 'p') this.pal = (l.slice(1).match(/.{4}/g) || []).map(h => parseInt(h, 16));
       else if (l[0] === 't') for (const w of l.split(' ').slice(1)) {
         const t = this.tiles[parseInt(w.slice(0, 2), 16)];
@@ -246,7 +277,88 @@ export class Picture {
     }
     return seen;
   }
+  // One rich line after its "x": records "80 i HI LO" (a palette index), "k t i0..ik bits" (a tile of k + 1 colors,
+  // 0-4 bits a pixel), "10 t" + 64 indices, "11 t c0 c1" + 32 bytes of 4-bit steps, "81 N" the end of frame N, "82 x y
+  // w h d" the rectangle's pixels d to the left, its last d columns kept (src/app/monpic.h). A kind it does not know,
+  // a record cut short or a rectangle off the screen: the rest of the line is left and wantAll set.
+  // True: what is shown changed.
+  feedX(s, now = Date.now()) {
+    let b;
+    try { b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch { this.wantAll = true; return false; }
+    if (!this.rich) { this.rich = true; this.px.fill(0); this.shown.fill(0); this.xdef.fill(0); this.richReset(); }
+    if (this.frozen) return false;
+    const col = i => { if (this.xdef[i]) return this.xpal[i]; this.wantAll = true; return 0; };
+    let i = 0, seen = false, whole = false;
+    while (i < b.length) {
+      const k = b[i];
+      if (k === 0x80) {
+        if (i + 4 > b.length) break;
+        this.xpal[b[i + 1]] = b[i + 2] << 8 | b[i + 3]; this.xdef[b[i + 1]] = 1; i += 4; continue;
+      }
+      if (k === 0x81) {                    // the end of a frame: what came so far is the screen at one draw
+        if (i + 2 > b.length) break;
+        this.frame = b[i + 1]; this.ends++; this.frames = true; this.heldAt = -1;
+        this.shown.set(this.px); whole = true; i += 2; continue;
+      }
+      if (k === 0x82) {                    // a move: x + j takes x + j + d, j < w - d, in each row of the rectangle
+        if (i + 6 > b.length) break;
+        const x = b[i + 1], y = b[i + 2], w = b[i + 3], h = b[i + 4], d = b[i + 5];
+        if (!h || !d || d >= w || x + w > 128 || y + h > 128) break;
+        for (let r = y; r < y + h; r++) this.px.copyWithin(r * 128 + x, r * 128 + x + d, r * 128 + x + w);
+        i += 6; seen = true;
+        if (this.frames && this.heldAt < 0) this.heldAt = now;
+        continue;
+      }
+      if (k > 0x11 || i + 2 > b.length) break;
+      const x0 = (b[i + 1] & 15) * 8, y0 = (b[i + 1] >> 4) * 8;
+      const n = k <= 0x0F ? k + 1 : 0;
+      const bpp = k === 0x10 ? 8 : k === 0x11 ? 4 : n < 2 ? 0 : n < 3 ? 1 : n < 5 ? 2 : n < 9 ? 3 : 4;
+      const head = 2 + (k <= 0x0F ? n : k === 0x11 ? 2 : 0), len = head + 8 * bpp;
+      if (i + len > b.length) break;
+      const d = b.subarray(i + head, i + len);
+      let list = null, ends = null;
+      if (k <= 0x0F) list = Array.from(b.subarray(i + 2, i + 2 + n), col);
+      else if (k === 0x11) ends = [col(b[i + 2]), col(b[i + 3])];
+      for (let r = 0; r < 8; r++) {
+        const w = bpp === 3 ? d[3 * r] | d[3 * r + 1] << 8 | d[3 * r + 2] << 16 : 0;
+        for (let x = 0; x < 8; x++) {
+          let v;
+          if (bpp === 0) v = 0;
+          else if (bpp === 1) v = d[r] >> x & 1;
+          else if (bpp === 2) v = d[2 * r + (x >> 2)] >> 2 * (x & 3) & 3;
+          else if (bpp === 3) v = w >> 3 * x & 7;
+          else if (bpp === 4) v = d[4 * r + (x >> 1)] >> 4 * (x & 1) & 15;
+          else v = d[8 * r + x];
+          this.px[(y0 + r) * 128 + x0 + x] = k === 0x10 ? col(v) : k === 0x11 ? mix(ends[0], ends[1], v, 15)
+            : v < n ? list[v] : (this.wantAll = true, list[0]);
+        }
+      }
+      i += len; seen = true;
+      if (this.frames && this.heldAt < 0) this.heldAt = now;
+    }
+    if (i < b.length) this.wantAll = true;
+    if (!this.frames) return seen;
+    return this.release(now) || whole;
+  }
+  // frames: no end for HOLD_MS since the first tile after the last frame shown: what there is now. True: shown changed
+  release(now) {
+    if (!this.rich || !this.frames || this.frozen || this.heldAt < 0 || now - this.heldAt < HOLD_MS) return false;
+    this.shown.set(this.px); this.heldAt = -1;
+    return true;
+  }
+  // a line was lost or could not be read: what is shown stays, and the rich lines wait for every tile again (thaw)
+  gap() {
+    if (!this.rich || this.frozen) return;
+    if (!this.frames) this.shown.set(this.px);
+    this.frozen = true;
+  }
+  // the radio's answer that it sends every tile again (its colors too): the lines after it are read
+  thaw() {
+    if (!this.frozen) return;
+    this.frozen = false; this.xdef.fill(0); this.heldAt = -1;
+  }
   pixel(x, y) {
+    if (this.rich) return (this.frames || this.frozen ? this.shown : this.px)[y * 128 + x];
     const t = this.tiles[(y >> 3) * 16 + (x >> 3)];
     return this.pal[t.p[t.b[(y & 7) * 2 + (x >> 2 & 1)] >> (x & 3) * 2 & 3]] || 0;
   }
@@ -259,6 +371,71 @@ export class Picture {
     }
     if (canvas.width !== 128) canvas.width = canvas.height = 128;
     g.putImageData(img, 0, 0);
+  }
+}
+
+// THEME_Mix (src/ui/theme.h): per 5/6/5-bit field of RGB565, (b * (d - n) + a * n) / d
+export function mix(b, a, n, d) {
+  const f = (s, m) => ((((b >> s & m) * (d - n) + (a >> s & m) * n) / d) | 0) << s;
+  return f(11, 31) | f(5, 63) | f(0, 31);
+}
+
+// The rich picture is asked for, never the default: only a radio that answers "!caps" with "picx" gets "pic s x", with
+// "picx2" "pic s x2" (the ends of frames; a client that does not know them drops their lines, so the radio sends them
+// only to one that asks), and with "picx3" "pic s x3" (frames and moves, record "82"). The answer says which it streams:
+// "stream x3" / "stream 1 x3" with moves, "stream x2" / "stream 1 x2" rich with frames, "stream x" (or "stream 1 x")
+// rich, "stream" / "stream 1" the old lines. The page goes by the lines themselves (Picture.feed), as the picture can
+// change kind between two answers; streamsRich is for other clients that want the answer's word (the tests pin it).
+export const offersRich = lines => lines.some(l => /^caps\b.*\bpicx\b/.test(l));
+export const offersFrames = lines => lines.some(l => /^caps\b.*\bpicx2\b/.test(l));
+export const offersMoves = lines => lines.some(l => /^caps\b.*\bpicx3\b/.test(l));
+export const streamCommand = (again, rich, frames = false, moves = false) =>
+  (again ? 'pic s 1' : 'pic s') + (rich ? frames ? moves ? ' x3' : ' x2' : ' x' : '');
+export const streamsRich = lines => lines.some(l => /^stream\b.*\bx[23]?$/.test(l));
+
+// The page's side of "!pic s" (web/remote.js; tests/picstream_host.mjs): when to send the keep-alive and when to ask
+// for every tile. A sequence gap or a line the picture could not read asks for all of it at the next poll, and the
+// picture keeps what it shows until then (Picture.gap). The digit is checked across plain keep-alives (the radio's
+// counter goes on). After an answer that sends every tile ("pic s 1", or "@stream 1": the radio started again) the
+// lines from before it ask for nothing: the new start covers them.
+export class PicStream {
+  constructor() { this.stream = false; this.at = 0; this.seq = -1; this.needAll = false; this.covered = false; this.picx = null; this.picx2 = false; this.picx3 = false; this.pic = null; }
+  // one picture line (after its "~"): false when it changed nothing to draw
+  got(l, pic, now = Date.now()) {
+    const n = parseInt(l[0], 16);
+    this.pic = pic;
+    if (this.seq >= 0 && n !== (this.seq + 1 & 15)) this.lost();
+    this.seq = n;
+    const seen = pic.feed([l.slice(1)], now);
+    if (pic.wantAll) { pic.wantAll = false; this.lost(); }
+    return seen;
+  }
+  lost() { if (!this.covered) this.needAll = true; this.pic?.gap(); }
+  // every line off the link, in order (LineLink.onLine): the answer to "pic s 1" ends the lines it covers
+  heard(line) {
+    if (line.startsWith('@stream') && (this.covered || /^@stream 1\b/.test(line))) {
+      this.covered = this.needAll = false; this.seq = -1; this.pic?.thaw();
+    }
+  }
+  due(now) { return !this.stream || this.needAll || now - this.at >= 2000; }
+  // the keep-alive if it is due; false: the radio has no "!pic s"
+  async keep(link, now) {
+    if (!this.due(now)) return true;
+    // "!caps" once per link; no answer at all is asked again next time, "@err" (an older radio) is the old picture
+    if (this.picx === null) {
+      const c = await link.cmd('caps').catch(e => e.message === 'no reply' ? null : []);
+      this.picx = c && offersRich(c);
+      this.picx2 = !!c && offersFrames(c);
+      this.picx3 = !!c && offersMoves(c);
+    }
+    const again = !this.stream || this.needAll;
+    this.needAll = false;
+    this.covered = again;
+    let l;
+    try { l = await link.cmd(streamCommand(again, this.picx, this.picx2, this.picx3)); } finally { this.covered = false; }
+    if (!l.some(x => x.startsWith('stream'))) return false;
+    this.stream = true; this.at = now;
+    return true;
   }
 }
 

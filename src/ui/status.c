@@ -1,5 +1,6 @@
 /* Open-UV5R-Mini: the shared top bar. See ui/status.h. */
 #include "ui/status.h"
+#include "ui/island.h"
 #include "driver/st7735s.h"
 #include "ui/helper.h"
 #include "ui/icons.h"
@@ -47,7 +48,9 @@ void UI_StatusMainBar(bool on, uint16_t bg)
 	s_main_bg = bg;
 }
 
-static uint16_t bar_bg(void) { return s_main ? s_main_bg : COLOR_BAR; }
+bool gIslBar;                            /* ISLAND's own bar is on screen (ui/island.c), not this one */
+
+static uint16_t bar_bg(void) { return s_main ? s_main_bg : gUiStyle == UI_STYLE_ISLAND ? COLOR_BG : COLOR_BAR; }
 
 void UI_DrawFKey(uint8_t what)
 {
@@ -56,12 +59,19 @@ void UI_DrawFKey(uint8_t what)
 
 void UI_DrawFKeyAt(uint8_t x, uint8_t what)
 {
+	bool isl = gUiStyle == UI_STYLE_ISLAND;
+
+	if (what != UI_F_KEY || isl)
+		ST7735S_FillRect(x, 1, isl ? 10 : 9, 9, bar_bg());
 	if (what != UI_F_KEY) {
-		ST7735S_FillRect(x, 1, 9, 9, bar_bg());
 		if (what == UI_F_NEWS)
 			UI_DrawIcon(&ICON_STATUS_NEWS, x, 1, COLOR_WARN, bar_bg());
 		else if (what)
 			UI_DrawIcon(&ICON_STATUS_BT, (uint8_t)(x + 2u), 1, what == UI_F_BT ? COLOR_INFO : COLOR_DIM, bar_bg());
+		return;
+	}
+	if (isl) {
+		ISL_Tag(x, 1, 9, "F", COLOR_WARN, COLOR_BG, bar_bg());
 		return;
 	}
 	ST7735S_FillRect(x, 1, 9, 9, COLOR_WARN);   /* "F" in a yellow tag, corners off */
@@ -140,7 +150,7 @@ void UI_TitleRight(const char *right, uint16_t color)
 	s_right_color = color;
 	if (gUiStatus.call[0])
 		return;
-	ST7735S_FillRect(s_title_end, 0, (uint8_t)(UI_BAR_RIGHT_END + 2u - s_title_end), UI_BAR_H, COLOR_BAR);
+	ST7735S_FillRect(s_title_end, 0, (uint8_t)(UI_BAR_RIGHT_END + 2u - s_title_end), UI_BAR_H, bar_bg());
 	room = (UI_BAR_RIGHT_END - s_title_end - 3u) / 6u;
 	if (!n || !room)
 		return;
@@ -155,7 +165,7 @@ void UI_TitleRight(const char *right, uint16_t color)
 	for (unsigned i = 0; i < n; i++)
 		b[i] = right[i];
 	b[n] = 0;
-	UI_PrintString(b, (uint8_t)(UI_BAR_RIGHT_END - 6u * n), 2, color, COLOR_BAR, 1);
+	UI_PrintString(b, (uint8_t)(UI_BAR_RIGHT_END - 6u * n), 2, color, bar_bg(), 1);
 }
 
 void UI_TitleBar(const char *title, const char *right)
@@ -168,17 +178,18 @@ void UI_TitleBar(const char *title, const char *right)
 		keep(s_title, title, sizeof s_title);
 	if (right != s_right) {
 		keep(s_right, right, sizeof s_right);
-		s_right_color = COLOR_DIM;
+		s_right_color = COLOR_SOFT;
 	}
 	s_bar = true;
+	gIslBar = false;
 	if (gUiStatus.call[0]) {
 		s_drawn = gUiStatus;
 		s_title_end = (uint8_t)(12u + 6u * n);
 		draw_call(&s_drawn, true);
 		return;
 	}
-	ST7735S_FillRect(0, 0, LCD_WIDTH, UI_BAR_H, COLOR_BAR);
-	UI_PrintString(s_title, 12, 2, COLOR_TEXT, COLOR_BAR, 1);
+	ST7735S_FillRect(0, 0, LCD_WIDTH, UI_BAR_H, bar_bg());
+	UI_PrintString(s_title, 12, 2, COLOR_TEXT, bar_bg(), 1);
 	s_title_end = (uint8_t)(12u + 6u * n);
 	if (s_title_end > UI_BAR_RIGHT_END)
 		s_title_end = UI_BAR_RIGHT_END;
@@ -188,7 +199,7 @@ void UI_TitleBar(const char *title, const char *right)
 	UI_DrawFKey(s_drawn.fkey);
 	UI_DrawBattery(&s_drawn);
 	if (s_drawn.locked)                 /* where the main screen has it (ui/screen_main.c) */
-		UI_DrawIcon(&ICON_STATUS_LOCK, 92, 1, COLOR_WARN, COLOR_BAR);
+		UI_DrawIcon(&ICON_STATUS_LOCK, 92, 1, COLOR_WARN, bar_bg());
 }
 
 void UI_StatusRefresh(void)
@@ -218,7 +229,7 @@ void UI_StatusRefresh(void)
 			UI_TitleBar(s_title, s_right);
 			return;
 		}
-		UI_DrawIcon(&ICON_STATUS_LOCK, 92, 1, COLOR_WARN, COLOR_BAR);
+		UI_DrawIcon(&ICON_STATUS_LOCK, 92, 1, COLOR_WARN, bar_bg());
 	}
 	s_drawn = *v;
 }

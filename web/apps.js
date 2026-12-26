@@ -404,7 +404,10 @@ async function runningSystem() {
 async function sendSystem(image, mods = null, removes = []) {
   const c = compare(have, image), old = c.system ? await runningSystem() : null;
   msg('Sending. Keep the radio on.');
-  await install(link, have, c, { system: c.system, mods: mods || c.changed, removes, old, log, progress: bar });
+  // the site's apps, and the apps the image has built in that the radio has not yet (ZONES and THEME on a radio from before them)
+  const send = mods ? [...mods, ...c.fresh.filter(f => !mods.some(m => m.id === f.id))] : c.changed;
+  await install(link, have, c, { system: c.system, mods: send, removes, old, log, progress: bar });
+  if (c.later.length) log(`${c.later.map(m => m.name).join(', ')}: too big for the system the radio ran. Update once more after the restart to put it in.`);
   sent(c.system);
 }
 
@@ -412,7 +415,7 @@ const updateSystem = () => run(async () => {
   const image = await buildSystem(), c = compare(have, image), p = pending();
   const site = !own && version?.sha === p.sha;          // the apps come as the site has them, so nothing is left to update after
   const ups = site ? apps().filter(x => x.mod && (x.state === 'update' || (x.state === 'old' && !x.ours))) : [];
-  const n = site ? ups.length : c.changed.length;
+  const n = site ? ups.length + c.fresh.filter(f => !ups.some(x => x.id === f.id)).length : c.changed.length;
   if (!c.system && !n) { msg('The radio has exactly this already.', 'good'); return; }
   const mods = site ? await getApps(ups) : null;
   await menu(c.system, n, c.head.build.slice(0, 20), own ? [] : newsOf({ ...p, system: c.system, ups }));

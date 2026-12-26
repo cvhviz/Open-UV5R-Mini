@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "bsp/ac695n.h"
+#include "driver/crash.h"
 #include "driver/irq.h"
 #include "driver/system.h"
 #include "platform/jl_sdk/fmrx.h"
@@ -238,10 +239,25 @@ void *calloc(size_t a, size_t b) { return zalloc(a * b); }
 /* ------------------------------------------------------------------------------------------- interrupts */
 static uint32_t s_irq_was;
 static volatile int s_irq_depth;
+static bool s_irq_mask;                  /* held by priority (IRQ_Mask), not all switched off */
 void (*gFmDacIrqHandler)(void);          /* the DAC driver's handler: kept, not turned on */
+
+/* How the libraries' critical parts hold the interrupts: by priority, as JieLi's own code does, or, as here until 2026-12-24, all of
+ * them. With all of them off the sound's timer missed about 1 ms in each of Bluetooth's 15 ms: 7 % of the samples were never taken,
+ * a cut in the voice 67 times a second (one NRF radio, 21 s of Listen recorded by cable and by Bluetooth). Changed only by bt_le.c's
+ * start and stop, outside of any critical part */
+void FMGLUE_IrqMask(bool on)
+{
+	s_irq_mask = on;
+}
 
 void local_irq_disable(void)
 {
+	if (s_irq_mask) {
+		IRQ_Mask(true);                  /* first: nothing of the libraries runs between this and the count */
+		s_irq_depth++;
+		return;
+	}
 	uint32_t w = IRQ_Save();
 	if (s_irq_depth++ == 0)
 		s_irq_was = w;
@@ -249,6 +265,11 @@ void local_irq_disable(void)
 
 void local_irq_enable(void)
 {
+	if (s_irq_mask) {
+		if (s_irq_depth > 0 && --s_irq_depth == 0)
+			IRQ_Mask(false);
+		return;
+	}
 	if (s_irq_depth > 0 && --s_irq_depth == 0)
 		IRQ_Restore(s_irq_was);
 }
@@ -328,6 +349,15 @@ static void adc_mux(uint32_t ch)
 	default:
 		break;
 	}
+}
+
+/* The DAC's right output on the converter's channel 15 (driver/wire.c's WIRE_StartOut), or every source off it again */
+void FMGLUE_AdcOut(bool on)
+{
+	uint32_t irq = IRQ_Save();           /* some of these registers are Bluetooth's too */
+
+	adc_mux(on ? 1u << 20 | 1u << 16 | 0xFu : 0xFu << 16);
+	IRQ_Restore(irq);
 }
 
 /* The library polls the done bit with no time limit and interrupts off, so a conversion that never ends hangs the
@@ -433,7 +463,16 @@ int printf(const char *f, ...) { (void)f; return 0; }
 int puts(const char *s) { (void)s; return 0; }
 int putchar(int c) { return c; }
 void log_print(int level, const char *tag, const char *fmt, ...) { (void)level; (void)tag; (void)fmt; }
-void cpu_assert_debug(void) { glue_show(7); gFmAsserts++; }
+void cpu_assert_debug(void)
+{
+	uint32_t at = 0;
+#ifdef __PI32V2__
+	__asm__ volatile("%0 = rets" : "=r"(at));
+#endif
+	CRASH_Assert(at);                    /* kept over a restart: a failed check may be what a crash begins with */
+	glue_show(7);
+	gFmAsserts++;
+}
 /* JieLi's libraries reset the chip when an allocation fails; we count it and carry on (the FM screen shows it) */
 void p33_soft_reset(void) { glue_show(8); gFmResets++; }
 void cpu_reset(void) { glue_show(9); gFmResets++; }

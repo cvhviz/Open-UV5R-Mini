@@ -68,6 +68,15 @@ ENABLE_APP_SYSINFO  ?= 1
 ENABLE_APP_WEATHER  ?= 1
 # HEARD: the last receptions, with how long and how long ago (src/app/heard.c).
 ENABLE_APP_HEARD    ?= 1
+# ZONES: the zones on the radio, added, renamed and deleted there (src/app/zones.c).
+ENABLE_APP_ZONES    ?= 1
+# THEME: the colors and fonts of the radio's screens (src/app/theme.c).
+ENABLE_APP_THEME    ?= 1
+# SDR: a panadapter, receive only (src/app/sdr.c).
+ENABLE_APP_SDR      ?= 1
+# CHANNELS: the memory channels in a list, picked, renamed and deleted there (src/app/channels.c). ENABLE_APP_CHANNELS above
+# was the old one's.
+ENABLE_APP_CHANS    ?= 1
 # FM broadcast radio, 64-108 MHz through the speaker (src/app/fmradio.c, src/platform/jl_sdk/fmrx.c). Needs JieLi's
 # FM and DAC libraries from their public SDK in build/sdk/ (sh tools/sdk/fm_libs.sh <sdk clone>); without them it is
 # left out with a warning. The image then holds JieLi's closed (Apache-2.0) library code: docs/THIRD-PARTY.md.
@@ -112,9 +121,18 @@ ENABLE_DEBUGGING    ?= 0
 # over the cable and over Bluetooth once BT SERIAL's REMOTE is on (src/app/monitor.c). Reads, key presses, settings and the power-on picture;
 # ENABLE_DEBUGGING adds memory and register writes.
 ENABLE_REMOTE       ?= 1
+# The picture on the radio's screen, sent to a program that draws it as it is ("!pic", src/app/monpic.c; ENABLE_REMOTE): 7.6 KB.
+# Off (the user, 2026-12-26): only the web remote showed it. Bandit Control draws its own screens from what "!live" says.
+# Not with ?=: those are counted in the build name's code, whose last place tells Bandit Control which PTT is which.
+override ENABLE_SCREEN_PICTURE := 0
 # Receive priority: a call while an app is open plays and takes over the app's top bar, the app stays open (one that has
 # the receiver checks the side once a second, a few ms each, and waits while the call lasts). Never during cable programming or transmitting.
 ENABLE_RX_PRIORITY  ?= 1
+# For apps of other people only, so off on this edition (the user, 2026-12-23): an app's own transmit control (src/app/rf.c, the
+# MORSE app of the apps repo) and the encryption calls (src/driver/crypt.c, BITCHAT). Off, SYS_Feature answers NULL for
+# the first and the calls of the second answer 0: those two apps do not work. 9 KB.
+ENABLE_APP_RF       ?= 0
+ENABLE_CRYPT        ?= 0
 # Morse heard on receive read live on the main screen, on the bottom line as DTMF ("CW ..."; src/radio/morse.c).
 ENABLE_CW_DECODE    ?= 1
 # scanning looks only at the level until something is there, as OneOfEleven's fast scan on the UV-K5 (app.c, scan_hop)
@@ -129,7 +147,7 @@ ENABLE_INPUT        ?= 1
 # issue 62). The update mode is not changed: it keeps reading PA4.
 ENABLE_SWAP_PTT     ?= 0
 
-FEATURE_FLAGS := -DINPUT_ENABLE=$(ENABLE_INPUT) -DPROGRAM_ENABLE=$(ENABLE_CHIRP) -DPROGRAM_SCREEN_TEST=$(ENABLE_SCREEN_TEST) \
+FEATURE_FLAGS := -DINPUT_ENABLE=$(ENABLE_INPUT) -DAPP_RF_ENABLE=$(ENABLE_APP_RF) -DPROGRAM_ENABLE=$(ENABLE_CHIRP) -DPROGRAM_SCREEN_TEST=$(ENABLE_SCREEN_TEST) \
                  -DSETTINGS_ENABLE_SAVE=$(ENABLE_SAVE) -DRADIO_ENABLE_TX=$(ENABLE_TX) -DLCD_HW_SPI=$(ENABLE_LCD_SPI) \
                  -DTXLOCK_REGIONS=$(ENABLE_REGIONS) -DTXLOCK_REGION=$(REGION) -DTXLOCK_UNLOCK=$(ENABLE_TX_UNLOCK) \
                  -DKEYTEST_ENABLE=$(ENABLE_KEYTEST) \
@@ -142,7 +160,7 @@ FEATURE_FLAGS := -DINPUT_ENABLE=$(ENABLE_INPUT) -DPROGRAM_ENABLE=$(ENABLE_CHIRP)
                  -DAPP_BTSCAN_ENABLE=$(ENABLE_APP_BTSCAN) -DAPP_BTINFO_ENABLE=$(ENABLE_APP_BTINFO) \
                  -DAPP_BTBEACON_ENABLE=$(ENABLE_APP_BTBEACON) -DAPP_FINDHUB_ENABLE=$(ENABLE_APP_FINDHUB) -DAPP_TEXT_ENABLE=$(ENABLE_APP_TEXT) -DAPP_BTSERIAL_ENABLE=$(ENABLE_APP_BTSERIAL) \
                  -DAPP_BTCHIRP_ENABLE=$(ENABLE_APP_BTCHIRP) -DBT_LE_ENABLE=$(ENABLE_BT_LE) -DBT_PAIRED_ONLY=$(ENABLE_BT_PAIRED_ONLY) \
-                 -DDEBUGGING=$(ENABLE_DEBUGGING) -DRX_PRIORITY=$(ENABLE_RX_PRIORITY) -DCW_DECODE=$(ENABLE_CW_DECODE) -DFAST_SCAN=$(ENABLE_FAST_SCAN) -DREMOTE_ENABLE=$(ENABLE_REMOTE) -DSWAP_PTT=$(ENABLE_SWAP_PTT)
+                 -DDEBUGGING=$(ENABLE_DEBUGGING) -DRX_PRIORITY=$(ENABLE_RX_PRIORITY) -DCW_DECODE=$(ENABLE_CW_DECODE) -DFAST_SCAN=$(ENABLE_FAST_SCAN) -DREMOTE_ENABLE=$(ENABLE_REMOTE) -DSCREEN_PICTURE=$(ENABLE_SCREEN_PICTURE) -DSWAP_PTT=$(ENABLE_SWAP_PTT)
 # CHIRP over the BLE serial link (the BT CHIRP app of the apps repo): the BLE backend and CHIRP programming
 ifeq ($(ENABLE_BT_LE)$(ENABLE_CHIRP),11)
 FEATURE_FLAGS += -DPROGRAM_BT=1

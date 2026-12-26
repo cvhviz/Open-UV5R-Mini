@@ -55,7 +55,7 @@ USER_APP("MY APP", enter, key, tick, leave, "EXIT   LEAVE");
 | `key` | Runs at each key press. Return `APPS_EXIT` to close the app, `APPS_STAY` to go on. **EXIT has to close it**, or only switching off will. |
 | `tick` | Runs about every 10 ms. Draw here. `full` is true when the whole screen has to be drawn: at the start, and after a call or the help page was over it. |
 | `leave` | Runs when the app closes. Put back what you changed in the radio. |
-| `USER_APP` | The name in the menu (capitals, at most 12 characters), the functions, and the help page shown when the flashlight key is held. |
+| `USER_APP` | The name in the menu (capitals, at most 12 characters), the functions, and the help page shown when EXIT is held. |
 | `APP_VERSION` | What the menu and the Apps page show. 1.0 if you leave it out. |
 | `USER_APP_RX` | Instead of `USER_APP`: the app has the receiver to itself, so a call doesn't come over it and dual watch waits. |
 | `APP_WARN` | Optional, a sentence in quotes: shown on the app's card. |
@@ -160,7 +160,7 @@ There is no `printf`; `malloc` and `free` are the app's own heap (see [The app i
 
 ### The help page
 
-The last text of `USER_APP` is what the flashlight key held shows. The radio draws it as a table that UP and DOWN
+The last text of `USER_APP` is what EXIT held shows. The radio draws it as a table that UP and DOWN
 scroll. Write it the same way in every app:
 
 ```c
@@ -186,7 +186,7 @@ USER_APP("MYAPP", enter, key, tick, leave,
 | Notes | a line that does not start with a key name goes across the table, up to 20 characters a row |
 | Continuation | a line that starts with a space continues the one before it |
 
-The radio adds `#` (F) and `LAMP` (light) at the end, then the BUTTON MAP buttons that open this app. Do not list them.
+The radio adds `#` (F) and, while BUTTON MAP has it there, `LAMP` (light) at the end, then the BUTTON MAP buttons that open this app. Do not list them.
 
 ### Shortcuts for BUTTON MAP
 
@@ -321,18 +321,19 @@ The full behaviour of a table is under [Features an app can do without](#feature
 | `light` | `level` | brightness 0 to 100 of `LIGHT_SCREEN`, `LIGHT_FLASHLIGHT`, `LIGHT_GREEN`; `LIGHT_RED` is on or off. Revision 2: check `size` | `light->level(LIGHT_GREEN, 25);` |
 | `zone` | `get` | the side's zone (0 is A, 1 is B): 0 all channels, 1 to the count; 0 if the side is neither | `unsigned z = zone->get(0);` |
 | `zone` | `set` | the selected side into that zone; false, and nothing changed, when there are no zones, the side shows a VFO, the number is past the count, or the zone has no filled channel | `zone->set(z);` |
+| `zone` | `use` | revision 3: the same, to use it now: a side on a frequency goes to channels, a scan ends, and the main screen says the zone's name. 0, or why not | `if ((why = zone->use(z)) != 0)` |
 | `theme` | `get` | the color of one role, `THEME_BG` to `THEME_WARN`, in the order of the `COLOR_*` macros; 0 for a role that is not there | `uint16_t bg = theme->get(THEME_BG);` |
 | `theme` | `set` | all ten colors (`THEME_COUNT`) in `THEME_*` order; false, and nothing changed, when the count is not 10 or a color would be unreadable on `THEME_BG` | `uint16_t c[THEME_COUNT] = { COLOR_BG, COLOR_BAR, COLOR_TEXT, COLOR_DIM, COLOR_FAINT, COLOR_ACCENT, COLOR_INFO, COLOR_RX, COLOR_TX, COLOR_WARN }; theme->set(c, THEME_COUNT);` |
 | `theme` | `reset` | the defaults, written over the record | `theme->reset();` |
 | `menu` | `sections`, `row` | the settings, as the web page's settings tab lists them: the number of sections, and the id of the r-th setting of a section (-1 after the last) | `int id = menu->row(0, 0);` |
 | `menu` | `get` | one setting as a `SetRow_t`: `name`, `value`, `kind` (`SETK_LIST`, `SETK_TEXT`, `SETK_NUM`, `SETK_DEC`, `SETK_STEP`), `a`, `b`; false if this radio has no such setting | `SetRow_t r; if (menu->get(id, &r)) ...` |
 | `menu` | `option` | the k-th choice of a list setting, in `b` (24 bytes) | `char b[24]; menu->option(id, 2, b);` |
-| `menu` | `put` | writes a setting: a list setting takes its number as text, `SETK_STEP` takes `"+"` or `"-"`. 0, or the reason it was refused. REGION, TX LOCK and HOME APP are always refused | `menu->put(id, "3");` |
+| `menu` | `put` | writes a setting: a list setting takes its number as text, `SETK_STEP` takes `"+"` or `"-"`. 0, or the reason it was refused. REGION and TX LOCK are always refused | `menu->put(id, "3");` |
 | `menu` | `scan` | the main screen's scan on the selected side: 1 up, -1 down, 0 stop. It ends when the app closes | `menu->scan(1);` |
 | `menu` | `scanning` | 0 not scanning, 1 scanning, 2 stopped on a signal | `if (menu->scanning()) ...` |
-| `menu` | `is_home` | true when the open app is the home app | `bool home = menu->is_home();` |
+| `menu` | `is_home` | always false in Bandit, which has no home app | `bool home = menu->is_home();` |
 | `menu` | `keylock` | the key lock: 1 lock, 0 unlock, -1 only read; gives whether it is on | `menu->keylock(1);` |
-| `menu` | `open` | takes the person into the radio's own menu: the section by name (`"APPS"`, `"CHANNEL"`, `"SYSTEM"`, as the radio's menu names them) and a setting id from the menu's row list to start on, or -1 for the first row. Then return `APPS_EXIT` from the key handler: the app closes and the menu opens there, and leaving it goes on as from any menu (back to the home app, for a home app). Any app can use it. False, and nothing done, for an unknown section, a row that is not in the section, or REGION, TX LOCK and HOME APP. Check `menu->size >= 48` first | `if (menu->open("APPS", -1)) return APPS_EXIT;` |
+| `menu` | `open` | takes the person into the radio's own menu: the section by name (`"APPS"`, `"CHANNEL"`, `"SYSTEM"`, as the radio's menu names them) and a setting id from the menu's row list to start on, or -1 for the first row. Then return `APPS_EXIT` from the key handler: the app closes and the menu opens there, and leaving it goes on as from any menu. Any app can use it. False, and nothing done, for an unknown section, a row that is not in the section, or REGION and TX LOCK. Check `menu->size >= 48` first | `if (menu->open("APPS", -1)) return APPS_EXIT;` |
 | `menu` | `monitor` | the squelch open for as long as the key just pressed stays down. Call it from the key handler | `if (k == KEY_EQUALS) menu->monitor();` |
 
 ## The interface, and what a system promises
@@ -612,6 +613,11 @@ and writes them.
 - `sysfont_set(slot)` chooses it, with the current colors and fonts. Only a slot of at most 6 columns by 8 rows can be
   the system font, because every screen's layout assumes the built-in 6 x 8 cell; the glyph is drawn in its top left
   and the rest of the cell is background. False like `font_set`, and also for a slot whose font is larger.
+- `tag(x, y, text, fill, fg, bg)` draws a badge as the system's (revision 4, the Island edition only): it takes the rows
+  `y - 1` to `y + 9`, `bg` is the color around its corners, and it returns the x after it. `tag_w(text)` is its width. Ask
+  for revision 4 and draw your own badge when the answer is NULL.
+- `keys(text)` draws the bottom line's keys as the system's (revision 5, the Island edition only): `"MENU USE|EXIT BACK"`,
+  each a key, a space and its word, the last at the right edge.
 
 The colors and the two font slots are kept in the radio's external flash and survive a restart. An app that was built into the system, or
 installed from the page, keeps the colors it was written with: its own `COLOR_*` are the defaults, not the radio's.
@@ -622,6 +628,8 @@ Holding EXIT at power-on starts with the defaults and leaves the record alone.
 `SYS_FEATURE_MENU` (`MenuFeature_t`, `app/menu.h`). It lets an app be the radio's home screen, as a launcher is on a
 phone, and gives it the settings and the scan to build a short menu of its own. SIMPLE HOME, in the apps repository,
 is the example (`simplehome/simplehome.c`). [docs/HOME-APPS.md](HOME-APPS.md) has the design.
+
+Bandit has no home app since 1.13: the next two points are for the official firmware.
 
 - **Becoming the home app.** `#define APP_HOME 1` in the source marks the app. When it is opened and is not the home app,
   the system asks `SET AS HOME?`; MENU says yes and EXIT no. The app cannot set itself. MENU, SYSTEM, `HOME APP` changes

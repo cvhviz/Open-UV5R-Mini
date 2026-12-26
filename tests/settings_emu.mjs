@@ -95,19 +95,15 @@ for (const s of conf.sections) s.rows = await readSection(link, s.id);
 check(row('FREQUENCY').value === '146.94 MHZ' && row('RX TONE').value === 'D754I' && row('= PRESS').value === 'WEATHER' && row('APRS SSID').value === '7',
   'read again: the changes are there');
 
-// the screen: the radio sends it by itself
+// the picture of the screen is not in this build (features.mk ENABLE_SCREEN_PICTURE): refused like any word it does not know, and the
+// link goes on
 {
-  const pic = new Picture(); let seq = -1, gaps = 0, tiles = 0, pal = 0;
-  link.onPic = l => {
-    const n = parseInt(l[0], 16); gaps += seq >= 0 && n !== (seq + 1 & 15); seq = n;
-    pal += l[1] === 'p'; tiles += l[1] === 't' ? l.split(' ').length - 1 : 0; pic.feed([l.slice(1)]);
-  };
-  const a = await link.cmd('pic s 1');
-  check(a[0] === 'stream 1', 'the screen starts');
-  for (let i = 0; i < 150 && tiles < 256; i++) await link.cmd("ping");
-  check(tiles === 256 && pal >= 1 && !gaps, `the whole screen came by itself: ${tiles} tiles, ${gaps} lines missing`);
-  check((await link.cmd('pic s'))[0] === 'stream', 'kept on');
-  await link.cmd('pic 0');
+  let said = ''; const lines = []; link.onPic = l => lines.push(l);
+  try { said = (await link.cmd('pic s 1')).join(); } catch (e) { said = 'refused'; }
+  check(said === 'refused', 'the picture is refused: ' + said);
+  for (let i = 0; i < 20; i++) await link.cmd('ping');
+  check(!lines.length, 'and none of it is sent');
+  check((await link.cmd('caps')).join().trim() === 'caps live bank scope appsound', 'nor offered');
   link.onPic = null;
 }
 for (let i = 0; i < 6; i++) await link.cmd('key EXIT 70');

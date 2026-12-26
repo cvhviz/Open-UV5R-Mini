@@ -1,4 +1,4 @@
-// WATCH MODE in the built image in the emulator: SINGLE VFO draws one side, A/B switches it, dual watch brings both
+// VIEW and DUAL WATCH in the built image in the emulator: SINGLE VFO draws one side, A/B switches it, dual watch brings both
 // back, a signal on both sides shows the edge and the bottom line, and the choice is kept over power-off. The screens are written to build/ui/watch_*.hex.
 //   node tests/watch_emu.mjs
 import { spawn } from 'node:child_process';
@@ -32,10 +32,11 @@ class Emu extends LineLink {
   async wait(ms) { const t = await this.up(); while (await this.up() - t < ms) await this.idle(10); }
   async key(k, ms = 70) { await this.cmd(`key ${k} ${ms}`); await this.wait(ms + 300); }
   async freq() { return /freq (\S+)/.exec(await this.state())[1]; }
-  async row() {
-    for (const s of (await readConf(this)).sections) for (const x of await readSection(this, s.id)) if (x.name === 'WATCH MODE') return x;
+  async row(n = 'VIEW') {
+    for (const s of (await readConf(this)).sections) for (const x of await readSection(this, s.id)) if (x.name === n) return x;
   }
-  async mode(k) { return (await putSetting(this, (await this.row()).id, k)).value; }
+  // 2: both sides, with dual watch, as WATCH MODE's DUAL WATCH was
+  async mode(k) { await putSetting(this, (await this.row('DUAL WATCH')).id, k === 2 ? 1 : 0); return (await putSetting(this, (await this.row()).id, k)).value; }
   // the panels' rows only: the status bar and the bottom line change by themselves
   async shot(name) {
     await this.wait(600);
@@ -74,14 +75,14 @@ check(badge(r.last) === badgeA, 'still side A (the A badge)');
 await r.key('AB');
 check(await r.shot('one_a2') === oneA && await r.freq() === '145.520', 'A/B back: the first channel again, on A');
 // B selected on two sides, then SINGLE VFO: B's channel moves to A and is shown there
-check(await r.mode(2) === 'DUAL WATCH', 'DUAL WATCH, B selected');
+check(await r.mode(2) === 'SPLIT VIEW', 'SPLIT VIEW, B selected');
 await r.key('AB');
 check(await r.mode(1) === 'SINGLE VFO', 'SINGLE VFO again');
 await r.shot('one_from_b');
 check(await r.freq() === '446.000' && badge(r.last) === badgeA, "B's channel (446.000) shown as A");
 await r.key('AB');
 check(await r.shot('one_a3') === oneA, 'A/B: 145.520 on A again');
-check(await r.mode(2) === 'DUAL WATCH', 'DUAL WATCH');
+check(await r.mode(2) === 'SPLIT VIEW', 'SPLIT VIEW');
 const both = await r.shot('dual');
 check(both !== oneA && both !== scope, 'dual watch shows both sides');
 // a signal on both sides: the side heard gets its bar across the panel (rows 31-33 of the panel, x 4 on), no edge at

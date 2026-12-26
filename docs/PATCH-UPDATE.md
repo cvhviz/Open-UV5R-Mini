@@ -36,9 +36,23 @@ cable update. Apps in the external flash built for layout 3 keep working if they
 - **App modules**: each app is linked alone for its own place, with a header (`MOD1`). The loader
   (`src/module/loader.c`) finds them at power-on. An app that isn't there isn't in the menu.
 - **Deleting an app.** EXIT held on an app in the APPS or BLUETOOTH menu asks `DELETE?`; MENU deletes it
-  (`UPD_Delete`), from the main flash or the external flash, without a restart. A built-in app goes too: it is only
-  the copy the image carries, and what the system needs of it (FM RADIO's receiver, RDS and the VFO's WFM) is in
-  the system.
+  (`UPD_Delete`), from the main flash or the external flash, without a restart. An app that is part of the firmware
+  (in the main flash, with the number of one of this build's modules in `modules.def`: `MODULES_Firmware`) is refused
+  there, `PART OF THE FIRMWARE`: only a firmware update would put it back. Over the cable
+  (`up rm`) it can still go, as an update moves apps.
+- **Apps new to a radio.** An update in place sends the built-in apps the image has and the radio has not (ZONES and
+  THEME on a radio that ran a build from before them: `web/lib/updater.js` compare, `fresh`), unless an app of the
+  radio that stays is in the way, or the radio has an app of that number in the external flash.
+- **Space (2026-12-23).** The system was down to 2 KB free. FM RADIO's screens went from the system into the app
+  (`src/ui/screen_fm.c`, a second source of its line in `modules.def`), which made 6 KB there and 0.6 KB of RAM. They reach
+  what they need of the system through `SYS_FEATURE_FM`. The app takes 12 KB now, the last of the modules area, and TASK
+  MANAGER went to `0x01E5B000` (`place` in `modules.def`), so SDR, THEME and ZONES stay where they are. An update in place
+  takes both out and puts them back; a radio with PC INSTALL at APPS+SYS refuses that. The entries `UI_FmDraw` and
+  `UI_RdsDraw` keep their places and do nothing: no app of the apps repo calls them.
+- **A built-in app over 16 KB** (SDR, 2026-12-23) does not fit the RAM an app comes into. `!up mod` puts it in free sectors
+  of the app area first, a page at a time, and at `!up end` checks it there and copies it to its place, its header last. The
+  radio says how big an app it takes in `@shelf ... mod=`; one that does not say takes 16 KB, and `compare` puts a bigger
+  app in `later`: the system goes first, and the next update in place sends the app. A full cable update has all of it.
 - **Getting one back.** A full cable update puts the built-in apps back; so does **Install** on the Apps page, then **Apply**, when the chosen version has it as an app (FM RADIO is one); or over the cable alone, `python tools/radio_update.py apps --port COM5 --image build/fw/firmware.bin --only "FM RADIO"` (the radio asks, MENU, then it restarts).
 
 A small app takes one unit and may share its 4 KB flash sector with one other small app; a bigger one has whole sectors.
@@ -201,7 +215,7 @@ On the remote's link (`src/app/monitor.c`), in builds with `ENABLE_REMOTE`. Ever
 
 | Command | What |
 | --- | --- |
-| `!up info` | `@sys kind= layout= api= sum= end= stage= batt= build=`, then `@mod ADDR ID SIZE CRC NAME` and `@ver ID VERSION` (`0102` = 1.2) for each app; with an external flash `@shelf run= len= free= of= max=` (free and of: 4 KB sectors) and `@xapp ID VERSION SIZE CRC SECTORS NAME` for each app there |
+| `!up info` | `@sys kind= layout= api= sum= end= stage= batt= build=`, then `@mod ADDR ID SIZE CRC NAME` and `@ver ID VERSION` (`0102` = 1.2) for each app; with an external flash `@shelf run= len= free= of= max= mod=` (free and of: 4 KB sectors; mod: the biggest built-in app it takes) and `@xapp ID VERSION SIZE CRC SECTORS NAME` for each app there |
 | `!up ask SYS N LABEL` | the question on the radio's screen; a label `DELETE NAME` or `DELETE APPS` makes it about deleting |
 | `!up note TEXT` | after `ask`: one more line of what is new, shown under the question (UP and DOWN scroll) |
 | `!up state` | `@up idle`, `ask`, `go`, `no` or `busy` |

@@ -124,6 +124,7 @@ void BACKLIGHT_FadeOut(void)
 }
 
 bool BACKLIGHT_Fading(void) { return s_fade != 0u; }
+bool BACKLIGHT_Lit(void) { return lit(); }
 
 void BACKLIGHT_Refresh(uint16_t ms)
 {

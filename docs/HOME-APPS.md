@@ -1,5 +1,8 @@
 # Launchers and widgets
 
+Not in Bandit: launchers were taken out in 1.13 (HOME APP, SET AS HOME? and `src/app/home.c`). An app made as a home
+app opens and closes like any other. What follows describes the official firmware.
+
 Launchers are built. The first one, SIMPLE HOME, has been tried on one radio by one person (squelch, key lock, theme colors and the short menu; typing a frequency in VFO mode was not yet). Widgets are a design only.
 
 Apps should be able to change the home screen, as on a phone:

@@ -9,6 +9,8 @@
 void     BTLE_Tick(void);
 bool     BTLE_IsOn(void);
 uint32_t BTLE_Reports(void);
+/* BT_Send for a programming session: it waits up to 2 s for room, where BT_Send gives up after 0.5 s in a main-loop pass */
+int      BTLE_SendAll(const uint8_t *data, uint16_t len);
 
 /* for the cable monitor and BT INFO: how far the start got and what came back */
 typedef struct {

@@ -41,6 +41,10 @@ void IRQ_SetVector(uint8_t n, void (*h)(void));
 void IRQ_GlobalOn(void);
 void IRQ_GlobalOff(void);
 bool IRQ_GlobalIsOn(void);
+bool IRQ_IsMasked(void);                 /* some priorities are held off (IRQ_Mask, a library's critical part) */
+/* Every interrupt but those of priority 7 is held while on, as in JieLi's own local_irq_disable: what has to be on time (the sound's
+ * samples, driver/wire.c) goes on in the middle of the Bluetooth library's critical parts. Only after WIRE_MaskTest said that it is so */
+void IRQ_Mask(bool on);
 /* Interrupts serviced since IRQ_Init (any number), for the FM screen's diagnostics. */
 extern volatile uint32_t gIrqCount[IRQ_COUNT];
 

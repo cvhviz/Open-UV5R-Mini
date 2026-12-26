@@ -49,6 +49,12 @@ static int gain_db(uint16_t r)           /* as the chip's gain bits are describe
 	return S[r >> 8 & 3] + L[r >> 5 & 7] + M[r >> 3 & 3] + P[r & 7] + 7;
 }
 static int level(void) { return rssi + 2 * gain_db(regs[0x13]); }
+uint8_t BK4819_GetNoise(void) { return 0; }
+uint8_t BK4819_GetGlitch(void) { return 0; }
+uint8_t BK4819_NoiseClose(void) { return 0x37; }
+uint8_t BK4819_NoiseOpen(void) { return 0x32; }
+uint8_t BK4819_GlitchClose(void) { return 0xFF; }
+bool BK4819_SquelchGate(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { (void)a; (void)b; (void)c; (void)d; return false; }
 uint16_t BK4819_GetRSSI(void) { return front ? (uint16_t)(level() < 0 ? 0 : level() > 511 ? 511 : level()) : rssi; }
 uint16_t BK4819_GetVoiceLevel(void) { return 0; }
 static uint16_t reg78;
@@ -169,6 +175,8 @@ static uint16_t tx_w1, tx_w2, tx_log[8][2];
 static uint32_t delay_ms;
 uint16_t BK4819_ToneWord(uint16_t hz) { return (uint16_t)(((uint32_t)hz * 1032444u + 50000u) / 100000u); }
 void BK4819_TxTonesOn(bool dual) { tx_tones_on = dual ? 2 : 1; }
+uint16_t BK4819_TxTonesQuiet(bool dual) { tx_tones_on = dual ? 2 : 1; return dual ? 0xE0E0u : 0xBC00u; }
+void BK4819_TxToneFade(uint16_t w, bool up) { (void)w; (void)up; }
 void BK4819_TxTonePair(uint16_t a, uint16_t b)
 {
 	tx_w1 = a; tx_w2 = b;
@@ -182,11 +190,13 @@ static uint32_t raw_step = 50u;
 static bool     clock_frozen;
 static uint32_t tps = 375000u;
 uint32_t SYSTEM_Raw(void) { return clock_frozen ? raw_clock : (raw_clock += raw_step); }   /* RADIO_SendAfsk and CW wait on it */
+uint32_t SYSTEM_Ms(void) { return raw_clock / 375u; }   /* the roger's deadlines (RADIO_TonePoll) */
 uint32_t SYSTEM_TicksPerSec(void) { return tps; }
 void SYSTEM_WatchdogClear(void) {}
 static int tail_mode = -1;     /* -1 none, 0 55 Hz, 1 DCS */
 void BK4819_TailTone(bool dcs, uint8_t level) { (void)level; tail_mode = dcs; }
 void BK4819_Beep(uint16_t hz) { if (hz) { reg30 = 0x0302; beeps++; } }
+void BK4819_BeepLevel(bool up) { (void)up; }
 void IO_Init(void) {}
 void IO_Amp(uint8_t who, bool on) { (void)who; amp = on; }
 void IO_LedRx(bool on) { led_rx = on; }

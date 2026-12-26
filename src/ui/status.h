@@ -35,6 +35,7 @@ typedef struct {
 } UiStatus_t;
 
 extern UiStatus_t gUiStatus;
+extern bool gIslBar;
 
 #define UI_CALL_BARS    7
 #define UI_BAR_H        11u

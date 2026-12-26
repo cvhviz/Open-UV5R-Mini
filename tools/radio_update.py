@@ -83,6 +83,8 @@ def info(link):
         elif w[0] == '@mod':
             d['mods'].append({'at': int(w[1], 16), 'id': int(w[2], 16), 'size': int(w[3], 16), 'crc': int(w[4], 16),
                               'name': ' '.join(w[5:]), 'ver': 0})
+        elif w[0] == '@shelf':
+            d['biggest'] = next((int(x[4:], 16) for x in w[1:] if x.startswith('mod=')), 0x4000)
         elif w[0] == '@ver' and d['mods']:
             d['mods'][-1]['ver'] = int(w[2], 16)
     if 'sum' not in d:
@@ -159,6 +161,10 @@ def plan(have, image, only=None):
     old = {m['at']: m for m in have['mods']}
     mods = [m for m in P.modules_of(image) if (only is None or m['name'].upper() in only)
             and (m['at'] not in old or old[m['at']]['crc'] != m['crc'])]
+    big = [m for m in mods if m['size'] > have.get('biggest', 0x4000)]
+    for m in big:                                  # SDR, on a radio from before it was built in (2026-12-23)
+        print('%s is too big for the system the radio runs now: update once more after the restart' % m['name'])
+        mods.remove(m)
     return mods, P.sector_sum(P.system_of(image)) != have['sum']
 
 

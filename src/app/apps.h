@@ -127,7 +127,7 @@ typedef struct {
 	void         (*leave)(void);
 	bool         ptt_tunes;              /* PTT transmits on gAppsTune (the spectrum's centre), on the selected side */
 	bool         ptt_stays;              /* PTT transmits on the selected side and the app stays open */
-	const char  *help;                   /* the key help page (lamp held): lines of up to 21 characters, "\n" between */
+	const char  *help;                   /* the key help page (EXIT held): lines of up to 21 characters, "\n" between */
 	bool         (*busy)(void);          /* 0, or: in the middle of something, so dual watch waits (MORSE); FIND HUB: its
 	                                      * background tick */
 } AppDef_t;
@@ -163,12 +163,15 @@ void        APP_OwnSide(void);              /* back on the selected side: before
 bool        APP_CopySave(uint32_t f, uint16_t tone, int ch);   /* FREQ COPY: into the VFO (ch -1) or channel ch */
 
 /* receptions of half a second and more, newest first (HEARD) */
-#define HEARD_MAX 7
+#define HEARD_MAX 20                        /* one row a channel (in VFO a frequency), the oldest going when full */
 typedef struct {
-	uint32_t freq, end, len_ms;             /* 10 Hz; gAppsUptimeMs when it ended; how long */
+	uint32_t freq, end, len_ms;             /* 10 Hz; gAppsUptimeMs when it ended; how long, the last time */
 	int16_t  ch;                            /* 0-based, -1 = a frequency */
 	uint8_t  side;                          /* 0 A, 1 B */
+	uint8_t  times;                         /* how many times heard, 255 at most; in what was padding, so the size
+	                                         * apps were built with stays (0 from a system before this) */
 } Reception_t;
+_Static_assert(sizeof(Reception_t) == 16u, "Reception_t: apps copy 16 bytes");
 bool        APP_Heard(int i, Reception_t *h);   /* false: no such one */
 void        APP_HeardClear(void);
 
@@ -252,6 +255,10 @@ extern const AppDef_t APP_WEATHER;
 #if APP_HEARD_ENABLE
 extern const AppDef_t APP_HEARD;
 #endif
+extern const AppDef_t APP_ZONES;         /* app/zones.c and app/theme.c: modules only, as TASK MANAGER */
+extern const AppDef_t APP_THEME;
+extern const AppDef_t APP_SDR;           /* app/sdr.c, the same */
+extern const AppDef_t APP_CHANS;         /* app/channels.c, the same: CHANNELS */
 #if APP_SNAKE_ENABLE
 extern const AppDef_t APP_SNAKE;
 #endif

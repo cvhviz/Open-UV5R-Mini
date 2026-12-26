@@ -62,7 +62,7 @@ for (const c of '146520') await r.key(c);
 await r.wait(1700);                    // the typed frequency is taken after a pause
 const rx0 = await r.set('RX TONE', 5), tx0 = await r.set('TX TONE', 7);
 check(rx0 !== 'OFF' && tx0 !== 'OFF', `tones before: RX ${rx0}, TX ${tx0}`);
-check(await r.set('TSCAN SAVE', 0) === 'RX+TX', 'TSCAN SAVE: RX+TX');
+check(await r.set('TONE SAVE', 0) === 'RX+TX', 'TSCAN SAVE: RX+TX');
 
 // F then * does nothing now
 await r.key('#'); await r.key('*');
@@ -108,7 +108,7 @@ r.line('RX 0');
 await r.wait(1000);
 
 // UP looks again: the tone found goes, waiting while the signal is away; RX only by TSCAN SAVE; DCS
-check(await r.set('TSCAN SAVE', 1) === 'RX', 'TSCAN SAVE: RX');
+check(await r.set('TONE SAVE', 1) === 'RX', 'TSCAN SAVE: RX');
 r.line('CSS D 763813');
 await open();
 r.line('RX 1');

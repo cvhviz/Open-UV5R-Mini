@@ -113,6 +113,8 @@ typedef struct {
 typedef struct {
 	UiSide_t side[2];       /* 0 = A, 1 = B */
 	uint8_t  active;        /* the side keys act on */
+	uint32_t ms;            /* the time, for a name that scrolls (ISLAND) */
+	bool     still;         /* it stays at its start: scanning, or the backlight off */
 	bool     single;        /* WATCH MODE SINGLE VFO or SCOPE VIEW: only the active side is drawn, with more room */
 	bool     simple;        /* personal build: WATCH MODE SINGLE VFO (with single), the name and frequency larger */
 	char     entry[10];     /* typed digits, shown large on the active side; "" when not typing */
@@ -140,6 +142,7 @@ typedef struct {
 	uint8_t  col[UI_SCOPE_N];          /* wave: half heights 0..UI_WAVE_MAX (going by: oldest first); spectrum: 0..UI_SPEC_MAX */
 	uint8_t  col_mark;                 /* spectrum: the strongest column, in yellow; UI_SCOPE_N = none */
 	bool     col_tx;                   /* wave: the microphone's level (sending) */
+	char     chan[2][13];              /* each side's channel name, whatever is large (ui/island.c); "" = none, or a VFO */
 } UiMain_t;
 
 /* Draw what differs from the last call; full = everything (after another screen was shown). */

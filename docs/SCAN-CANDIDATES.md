@@ -20,6 +20,18 @@ Changes of 2026-12-21 (scan audit):
 | Squelch 0 | Tuned in full at each hop with a 60 ms listen, and the scan took the always open audio for a signal | The level look as for squelch 1, then the same check; the chip's own squelch says whether a signal is there, with squelch 1's thresholds in `REG_78` (`squelch_levels`) and three readings in a row to stop a moving scan. Not seen on a radio: see `testing.md` |
 | A build without the fast sweep (`FAST_SCAN=0`) | 60 ms a hop | The same |
 
+Change of 2026-12-22 (Island edition): noise far over the open level on every frequency. A radio beside a computer
+read about -83 dBm all over VHF at squelch 1 and scanned about 7 steps a second. Four hits in a row left as noise,
+within 12 dB of each other, now set the band's noise average to the lowest of them (`HIT_RUN`, `HIT_SPREAD`), and the
+rule "12 dB over the open level is always a hit" holds only while the average is under the open level. A signal less
+than 4 dB over such noise is passed by the scan.
+
+With that change the same radio passed about 14 channels a second and still stopped about 290 ms on many empty ones
+(read over the cable). Where the noise average is at or over the open level, a hit now also needs two more readings, 2 ms
+apart, that stand 4 dB over the average. A hit gets the 300 ms only when it is 12 dB over the open level or the noise
+average, whichever is higher, and `RADIO_ProbeStill` compares with the noise in the same way. Where the noise is under
+the open level nothing changed.
+
 This follows the quick-probe/longer-confirmation approach used by
 [UV-K1/K5 V3 firmware](https://github.com/armel/uv-k1-k5v3-firmware-custom/blob/f8dc1c4e4a01508ddcb2b92ed6f4860a06a205e6/App/app/chFrScanner.c#L1013-L1017).
 That project's optional faster channel scan uses 90 ms and

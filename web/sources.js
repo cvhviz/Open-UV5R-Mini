@@ -10,7 +10,7 @@ import { installOwn, removeOwn, radioApps, radioHave, ourNames, marketVersion, c
 
 const $ = id => document.getElementById(id);
 const STORE = 'uv5r-repos';                         // [{repo, sha, date, at, apps, skipped, error}]
-const SITE = () => [...APPS.filter(a => !a.moved).map(a => a.name), ...ourNames()];
+const SITE = () => [...APPS.filter(a => !a.moved).flatMap(a => a.was ? [a.name, a.was] : [a.name]), ...ourNames()];
 let busy = false;
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

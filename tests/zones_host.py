@@ -191,6 +191,35 @@ def main():
     tail[0x400 + 124] |= 0x80
     tail[0x400 + 127] = 0xFF
     check('bits from 999 on are cleared, not refused', [w.ZONES_Write(bytes(tail)), w.ZONES_Check()], [True, 1])
+    # the skip mark: bit 0 of the byte after the member count (ZONES_Skips, ZONES_LeftOut)
+    w.ZONES_Skips.restype = ctypes.c_uint32
+    w.ZONES_LeftOut.restype = ctypes.c_bool
+
+    def left(skips, zones=3):
+        b = ctypes.create_string_buffer(128)
+        some = w.ZONES_LeftOut(zones, ctypes.c_uint32(skips), b)
+        got = [n for n in range(1024) if b.raw[n >> 3] >> (n & 7) & 1]
+        return got if some == bool(got) else (some, got)
+    marked = bytearray(image([('A', [0, 5]), ('B', [5, 9]), ('C', [500, 998])]))
+    marked[0x200 + 14] = 0xFF
+    marked[0x210 + 14] = 0xFE
+    marked[0x220 + 15] = 0xFF
+    check('a table with a mark is written', [w.ZONES_Write(bytes(marked)), w.ZONES_Check()], [True, 3])
+    check('only its bit is kept', [FLASH[0xC20E], FLASH[0xC21E], FLASH[0xC22F]], [1, 0, 0])
+    check('the marked zones', [w.ZONES_Skips(3), w.ZONES_Skips(0)], [1, 0])
+    check('a channel put in keeps it', [w.ZONES_Member(0, 9, True), w.ZONES_Skips(3)], [True, 1])
+    check('and out again', [w.ZONES_Member(0, 9, False), w.ZONES_Skips(3)], [True, 1])
+    check('left out: only in the skipped zone', left(1), [0])
+    check('two of them: what is in both too', left(3), [0, 5, 9])
+    check('all of them', left(7), [0, 5, 9, 500, 998])
+    check('none', left(0), [])
+    check('a skipped zone past the count', left(8), [])
+    sec = bytearray(FLASH[0xC000:0xD000])
+    sec[0x200:0x210], sec[0x220:0x230] = sec[0x220:0x230], sec[0x200:0x210]
+    sec[0x400:0x480], sec[0x500:0x580] = sec[0x500:0x580], sec[0x400:0x480]
+    check('moved: the mark goes along', [w.ZONES_Write(bytes(sec)), w.ZONES_Skips(3), left(w.ZONES_Skips(3))], [True, 4, [0]])
+    table([('OLD', [1]), ('TABLE', [2])])
+    check('a table from before: no marks', [w.ZONES_Check(), w.ZONES_Skips(2)], [2, 0])
     big = image([('Z%d' % i, [i]) for i in range(24)])
     check('24 zones', [w.ZONES_Write(big), w.ZONES_Check()], [True, 24])
     check('25 refused', w.ZONES_Write(b'\0' * 5 + b'\x19' + b'\0' * 4090), False)

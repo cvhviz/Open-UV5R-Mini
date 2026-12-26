@@ -7,13 +7,18 @@
 #define M_PI 3.14159265358979323846
 #endif
 #include "app/audiolink.h"
+#include "driver/adc.h"
 #include "driver/wire.h"
 #include "radio/radio.h"
 
 bool WIRE_Start(WireTap_t f) { (void)f; return false; }
 void WIRE_Stop(void) {}
+bool WIRE_StartOut(WireTap_t f) { (void)f; return false; }
+uint16_t ADC_Read(uint8_t ch, uint8_t n) { (void)ch; (void)n; return 470; }
 bool WIRE_On(void) { return false; }
+bool RADIO_ProbeListening(void) { return false; }
 RadioState_t RADIO_State(void) { return RADIO_RX_OPEN; }
+void RADIO_TailTrace(bool on) { (void)on; }
 
 int main(void)
 {

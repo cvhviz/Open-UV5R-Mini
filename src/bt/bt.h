@@ -47,6 +47,11 @@ void BT_WaitMs(uint32_t ms); /* wait while the Bluetooth stack runs (the SDK's O
 typedef enum { BT_PAIR_NONE, BT_PAIR_PAIRING, BT_PAIR_PAIRED, BT_PAIR_FAILED } BT_PairState_t;
 void           BT_SetPairable(bool on);  /* pairing mode on or off */
 bool           BT_Pairable(void);
+void           BTLE_Pump(void);          /* the controller's events alone, in the middle of a draw: room comes back for BT_SendStart */
+unsigned       BT_Room(void);            /* how many notifications it takes now (20 with an empty queue), 0 without a link */
+void           BT_KeepFast(bool on);     /* the link stays at its fast rate also while little goes over it: the sound is on (app/audiolink.h) and starts
+                                          * at any moment. From rest a Mac takes 1 to 2 s to be fast again, and at 48.75 ms half of the sound has room
+                                          * (one NRF radio, 2026-12-24) */
 void           BT_Quiet(bool on);        /* while transmitting: no advertising from the radio, whose bursts are heard in the audio; a link in use is left alone */
 BT_PairState_t BT_PairState(void);       /* of the link now: PAIRED = encrypted with a paired phone's key */
 int32_t        BT_Passkey(void);         /* the six digits to show while a phone pairs by passkey, or -1 */

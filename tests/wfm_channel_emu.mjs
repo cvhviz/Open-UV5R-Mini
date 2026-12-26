@@ -71,7 +71,7 @@ const r = new Emu('build/tmp/wfm_ext.bin');
 await r.cmd('ping');
 await r.wait(3000);
 await r.home();
-await r.put('WATCH MODE', 1);                       // one side
+await r.put('VIEW', 1); await r.put('DUAL WATCH', 0);                       // one side
 if (!/ MR \d/.test(await r.state())) await r.key('VM');
 await r.wait(500);
 check(/ MR 0 /.test(await r.state()) && (await r.state()).includes('freq 98.100'), 'on channel 1, 98.1: ' + await r.state());

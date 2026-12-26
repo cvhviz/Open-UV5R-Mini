@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define ZONE_FEATURE_REV 2u
+#define ZONE_FEATURE_REV 3u
 
 typedef struct {
 	uint16_t size, rev;
@@ -23,10 +23,15 @@ typedef struct {
 	 * 24, a name that is empty, not printable or not zero padded, a build without saving, or programming going on.
 	 * Channels are not touched. A side in a zone past the new count is in all channels after. */
 	bool     (*write)(const uint8_t *sector);
+	/* Revision 3: the selected side into this zone to use it now, 0 all channels. A side on a frequency goes to channels; the
+	 * channel stays when it is in the zone, else it is the zone's next one; a scan ends; the main screen, where an app that
+	 * leaves after this comes out, says the zone's name for a moment. 0, or why not, and nothing changed. */
+	const char *(*use)(unsigned zone);
 } ZoneFeature_t;
 
 unsigned APP_Zone(unsigned side);
 bool     APP_ZoneSet(unsigned zone);
 bool     APP_ZoneWrite(const uint8_t *sector);
+const char *APP_ZoneUse(unsigned zone);
 
 #endif

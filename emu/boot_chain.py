@@ -14,6 +14,7 @@ the emulator lacks, are Python here: the same calls, on a raw flash image with t
 import argparse
 import os
 import struct
+import subprocess
 import sys
 import zlib
 
@@ -28,6 +29,7 @@ from fm_cost import symbols  # noqa: E402
 from jl_ufw_unpack import jl_crypt  # noqa: E402
 
 APP, APP_END = 0x4000, 0x7C000             # flash.bin (its app area at 0x3000) sits at flash 0x1000
+BLE_IN = 0x3FE00                            # --ble-link: a received packet (128 bytes), in the emulator's RAM only
 
 
 def crypt(at, b):
@@ -45,14 +47,24 @@ def main():
     ap.add_argument('--ticks', type=int, default=3)
     ap.add_argument('--serve', action='store_true')
     ap.add_argument('--ble-link', action='store_true', help='with --serve: model Bluetooth monitor input; UART hex injects wired data')
+    ap.add_argument('--air', default='', help='with --ble-link: MS,N,C: the link has an interval of MS ms and takes N notifications in each; the radio has C credits (bt_le.c CREDITS), and has them back only when it runs the controller (BTLE_Tick, BTLE_Pump)')
     ap.add_argument('--bt', action='store_true', help='with --serve: Bluetooth goes on and off, with nothing behind it')
     ap.add_argument('--ext')
     ap.add_argument('--calib', action='store_true', help='with --serve: a made-up transmit calibration, so that it transmits')
     ap.add_argument('--ptt-no-pulls', action='store_true', help='model lost paddle pull-ups at startup and trace CW sidetone')
     ap.add_argument('--texts', action='store_true', help='with --serve: what is printed, and the power-hold latch (PB10), as event lines')
     ap.add_argument('--lcd', action='store_true', help='with --serve: the display is drawn, and LCD prints the screen')
-    ap.add_argument('--tones', action='store_true', help='with --serve: the BK4819 tone registers (0x30, 0x70-0x72) and the DAC sidetone (FMRX_Tone2, answered as played) as event lines')
+    ap.add_argument('--tones', action='store_true', help='with --serve: the BK4819 tone registers (0x30, 0x70-0x72; 0x24, and the squelch tail 0x51, 0x07, 0x52), the squelch levels (0x78) and the DAC sidetone (FMRX_Tone2, answered as played) as event lines')
+    ap.add_argument('--af', action='store_true', help='with --serve: "#af MS N" when the receive audio is switched (REG_47 bits 8-11, 0 muted) and "#tx MS ON" when the transmitter is; SQHOLD n: the squelch bit stays n ms after the signal ended, as the chip notices late')
+    ap.add_argument('--lively', action='store_true', help='with --serve: what is received goes up and down in level and loudness, so that the main screen moves all the time')
+    ap.add_argument('--slow', type=int, default=0, help='with --listen: every third pass of the main loop takes so many ms more, as a radio that draws and packs a picture')
+    ap.add_argument('--every', type=int, default=3, help='with --slow: every so many passes instead of every third')
+    ap.add_argument('--draws', action='store_true', help='with --slow: that time is a draw: gLcdAfter is called every 2 ms of it, as after each block for the display')
+    ap.add_argument('--baud', type=int, default=0, help='with --serve: the cable takes this long: UART_SendStart says no while the last bytes are on their way (0: no time at all)')
+    ap.add_argument('--listen', choices=('out', 'wire'), help='with --serve: the received sound for !audio, a 600 Hz tone of 150 counts, on the DAC\'s right output once it is let go of (out) or on PC6 (wire); #pin lines when the output, its switch or the sampling changes')
     ap.add_argument('--fmplay', action='store_true', help='with --serve: the FM receiver (bcast.c) starts and plays, its sound rising and falling (BCAST_AudioPeak), as the emulator has no FM block')
+    ap.add_argument('--bcast', action='store_true', help='with --fmplay: broadcast FM on the main screen by bcast.c itself (it parks the BK4819), on a made-up FMRX_*')
+    ap.add_argument('--rds', help='with --fmplay: a file of what the station sends, lines "MS PS TEXT" and "MS RT TEXT" (ms since FM RADIO opened)')
     ap.add_argument('--calls', default='', help='with --serve: a #call NAME line each time one of these system functions (comma-separated) starts')
     ap.add_argument('--pins', action='store_true', help='with --serve: changes of the lamp/backlight/LED pins and the P33 red LED, as event lines')
     ap.add_argument('--drop', type=lambda x: int(x, 16), help='a module address to leave empty')
@@ -172,6 +184,7 @@ def main():
             rom_call(c)
     m.rom.call = ram
     low = ()
+    ptt_lcd = [0]                                # PTTLCD: the picture is asked for when PTT is let go
     ptt = [0, 0]                                 # the PTT switches: PA4 and PA12, held low; [1] clock ms to let go at
     for at in (0x1E5004, 0x1E5044, 0x1E5084, 0x1E50C4):      # the ports' inputs: nothing pressed
         p.read_hooks[at] = lambda base: 0xFFFF
@@ -179,6 +192,11 @@ def main():
     def ptt_now():                               # a timed hold ends by itself (the link is not read while sending)
         if ptt[1] and clock[0] >= ptt[1]:
             ptt[0] = ptt[1] = 0
+            if a.af:
+                print('#ptt %d 0' % clock[0], flush=True)
+            if ptt_lcd[0]:                       # PTTLCD: the picture at the end of the transmission
+                ptt_lcd[0] = 0
+                print('#txlcd ' + b''.join(struct.pack('>128H', *m.lcd.ram[y][32:160]) for y in range(128)).hex(), flush=True)
         return ptt[0]
     p.read_hooks[0x1E5004] = lambda base: 0xFFFF & ~ptt_now()
     pa_pull_up, ptt_pins = 0x1E5010, 0x1010        # PA pull-up register, PA4 and PA12
@@ -192,6 +210,85 @@ def main():
 
         m.observe[sysm['RADIO_Beep']] = cw_sidetone
     p.read_hooks[0x1E3100] = lambda base: p.regs[base] | 0x80
+    station_on = [0]                             # --fmplay: the FM receiver plays
+    if a.listen:
+        # The DAC's right output rests at 402 and, with its two enables off (DAA_CON1 bits 21, 25), carries the radio chip's sound; driven
+        # it holds still (measured, tests/soundpin_app.c). Timer 1's interrupt is not modelled: at each AUDIO_Tick the samples it
+        # would have taken since the last go to its tap.
+        import math
+        t_, was, busy, up, due, slow_ = [0], [None], [0], [0], [0, 0], [0]
+        nm_ = [l.split() for l in subprocess.check_output([nm, os.path.join(a.dir, 'firmware.elf')], text=True).splitlines()]
+        at = lambda name: [int(x[0], 16) for x in nm_ if x[-1] == name]
+        beep_at = at('s_beep')[0]
+        open_at = max(x for x in at('s_open') if x < beep_at)          # fmrx.c's, beside it
+        taps, tap_fns = at('s_tap'), at('tap')
+        lis = at('s_lis')                    # a station's sound for Listen (FMRX_Listen): with --fmplay, 1000 Hz, while FMRX_Open has the receiver
+
+        def heard():
+            c = p.regs.get(0x1E3100, 0) >> 8 & 15
+            v = 150 * math.sin(2 * math.pi * 600 * t_[0] / 24000)
+            t_[0] += 1
+            if c == 11:
+                return int(round(470 + v)) if a.listen == 'wire' else 967
+            if c == 15:
+                if p.regs.get(0x1E19EC, 0) >> 24 & 0x7F != 0x71:
+                    return 0
+                return int(round(402 + (0 if p.regs.get(0x1E19C4, 0) & (1 << 21 | 1 << 25) else v)))
+            return 700
+        p.read_hooks[0x1E3104] = lambda base: heard()
+
+        def audio_tick(c):
+            if not up[0]:                # the DAC open for the beeps, as at power-on; its registers as read on a radio
+                up[0] = 1
+                bus.write(open_at, bytes([1]))
+                bus.write(beep_at, bytes([1]))
+                for i, v in enumerate((0x03A41403, 0x266E739C, 0x33100000, 0x0001A000)):
+                    p.regs[0x1E19C0 + 4 * i] = v
+            now = (p.regs.get(0x1E19C4, 0), p.regs.get(0x1E19EC, 0) >> 24 & 0x7F, p.regs.get(0x1E0500, 0) & 1, p.regs.get(0x1E3100, 0) >> 8 & 15)
+            if now != was[0]:
+                was[0] = now
+                print('#pin con1 %08X mux %02X timer %d ch %d' % now, flush=True)
+            if busy[0]:
+                return
+            slow_[0] += 1
+            if a.slow and slow_[0] % a.every == 0:
+                f = struct.unpack('<I', bytes(bus.read(sysm['gLcdAfter'], 4)))[0] if a.draws else 0
+                end = clock[0] + a.slow
+                if f:
+                    busy[0] = 1
+                    keep = list(cpu.R), cpu.sp, cpu.rets, cpu.pc
+                    while clock[0] < end:
+                        clock[0] += 2
+                        m.call(f, [], stack=keep[1] - 512)
+                    cpu.R[:] = keep[0]
+                    cpu.sp, cpu.rets, cpu.pc = keep[1:]
+                    busy[0] = 0
+                clock[0] = max(clock[0], end)
+            due[1] += min(clock[0] - due[0], 250) * 24   # samples since the last tick
+            due[0] = clock[0]
+            f_lis = struct.unpack('<I', bytes(bus.read(lis[0], 4)))[0] if lis and station_on[0] else 0
+            if not now[2] and not f_lis:
+                due[1] = 0
+                return
+            busy[0] = 1
+            keep = list(cpu.R), cpu.sp, cpu.rets, cpu.pc
+            sp = keep[1] - 512
+            while due[1] >= 32:
+                due[1] -= 32
+                if f_lis:
+                    bus.write(sp, struct.pack('<32h', *(int(4000 * math.sin(2 * math.pi * 1000 * (t_[0] + i) / 24000)) for i in range(32))))
+                    t_[0] += 32
+                    m.call(f_lis, [sp, 32], stack=sp - 64)
+                    continue
+                bus.write(sp, struct.pack('<32h', *((heard() - 512) * 16 for _ in range(32))))
+                for l in taps:
+                    f = struct.unpack('<I', bytes(bus.read(l, 4)))[0]
+                    if f in tap_fns:
+                        m.call(f, [sp, 32], stack=sp - 64)
+            cpu.R[:] = keep[0]
+            cpu.sp, cpu.rets, cpu.pc = keep[1:]
+            busy[0] = 0
+        m.observe[sysm['AUDIO_Tick']] = audio_tick
     if a.equals:                                 # = alone held at power-on: the menu at its hidden items
         p.read_hooks[0x1E5084] = lambda base: 0xFFFB
     if a.held:
@@ -207,8 +304,13 @@ def main():
         clock[0] += 1
         ret(clock[0])
     m.observe[sysm['SYSTEM_Ms']] = ms
+    waits = [0, 0, 0]                            # between two passes: going round, the CPU stopped, stopped and at the sleep's pace
     if 'SYSTEM_WaitUntil' in sysm:
-        m.observe[sysm['SYSTEM_WaitUntil']] = lambda c: ret()
+        def wait_until(c):
+            on = [n in sysm and bus.read(sysm[n], 1)[0] for n in ('gSystemRest', 'gSystemNap')]
+            waits[2 if on[0] else 1 if on[1] else 0] += 1
+            ret()
+        m.observe[sysm['SYSTEM_WaitUntil']] = wait_until
     if low:
         m.observe[core['UPDATE_Requested']] = lambda c: ret(1)
     lcd_text = []
@@ -227,6 +329,8 @@ def main():
     if a.serve:
         ext = bytearray(open(a.ext, 'rb').read() if a.ext else bytes([255]) * 0x200000)
         waiting, held = [], [0, 0]
+        key_ms, key_until = [0], [0]             # KEY n ms: how long, and the clock ms to let the key go at
+        key_at = [0]                             # KEY n ms after: the clock ms it goes down at, 0 = at the next reading
         ble_in = bytearray()
         cable_paused = False
 
@@ -240,7 +344,20 @@ def main():
             if later[0] >= 0 and not pb10[0]:
                 held[:] = [later[0], 60]
                 later[0] = -1
-            if held[1]:
+            if key_ms[0] and key_at[0] < 0:  # KEY n ms after: after counts from the first reading of the keys
+                key_at[0] = clock[0] - key_at[0]
+            if key_ms[0] and clock[0] < key_at[0]:
+                ret(255)
+            elif key_ms[0]:                  # KEY n ms: its time runs from the first reading that sees it, and it
+                if not key_until[0]:         # is read at least 8 times (an answer on the cable can take the time of
+                    key_until[0], held[1] = clock[0] + key_ms[0], 8   # a short press with no reading of the keys in it)
+                held[1] -= held[1] > 0
+                if clock[0] >= key_until[0] and not held[1]:
+                    key_ms[0] = key_until[0] = 0
+                    ret(255)
+                else:
+                    ret(held[0])
+            elif held[1]:
                 held[1] -= 1
                 ret(held[0])
             else:
@@ -273,8 +390,14 @@ def main():
             line = sys.stdin.readline()
             if not line or line.startswith('QUIT'):
                 raise StopIteration
-            if line.startswith('KEY '):      # KEY n: a key of the radio's own held for a while, once the keys are read
-                held[:] = [int(line[4:]), 60]
+            if line.startswith('KEY '):      # KEY n: a key of the radio's own held for a while, once the keys are read;
+                w = line[4:].split()         # KEY n ms: held for ms of the radio's clock, as a finger does;
+                held[:] = [int(w[0]), 60]    # KEY n ms after: it goes down after ms more (in a transmission, where
+                key_ms[0], key_until[0] = int(w[1]) if len(w) > 1 else 0, 0   # the radio reads no line: send it before PTT)
+                key_at[0] = -int(w[2]) if len(w) > 2 else 0
+                line = ''
+            if line.startswith('PTTLCD'):    # PTTLCD, before PTT a ms (--lcd): #txlcd and the picture, as LCD's, when it is let go
+                ptt_lcd[0] = 1               # (the radio reads no line while it transmits, so LCD comes too late)
                 line = ''
             if line.startswith('PTT '):      # PTT a|b|ab|- [ms]: the PTT switches, held as a finger does (PA4, PA12 low), let go after ms
                 w = line[4:].split()
@@ -287,6 +410,10 @@ def main():
             if line.startswith('EXT '):      # the external flash as it is now, into a file
                 open(line[4:].strip(), 'wb').write(ext)
                 line = ''
+            if line.startswith('MAIN '):     # the main flash as it is now, plain, as firmware.bin has it (from 0x1E00100, to the
+                b = bytes(xip[0x100:]).rstrip(b'\xff')      # last byte written): --add 0x1E00100=file, for after a restart
+                open(line[5:].strip(), 'wb').write(b + b'\xff' * (len(image) - len(b)))
+                line = ''
             if line.startswith('SWITCH '):
                 sw[0] = int(line[7:])
                 line = ''
@@ -294,7 +421,27 @@ def main():
                 w = line[3:].split()         # RX f level: REG_67 reads level there (180 if not given; nothing is 60)
                 signal[0] = int(w[0])
                 level[0] = int(w[1]) if len(w) > 1 else 180
-                sq_at[0] = clock[0]
+                sq_at[0] = sq_end[0] = clock[0]
+                if a.af:
+                    print('#sig %d %d' % (clock[0], signal[0]), flush=True)
+                line = ''
+            if line.startswith('TRACK '):    # TRACK file: a receiver's readings from now on, over RX: JSON, a list of [ms, RSSI (REG_67), noise
+                t = line[6:].strip()         # (REG_65), glitch (REG_63), squelch bit (REG_0C bit 1), 1 while the station sends], each from its ms on,
+                track[:] = [] if t == '0' else __import__('json').load(open(t))   # the last one stays. With --af "#sig MS N" when the station
+                track_at[0] = [clock[0], -1]   # comes and goes. TRACK 0: none. (tests/tail_track_emu.mjs)
+                line = ''
+            if line.startswith('CHIP '):     # CHIP n: with TRACK, the squelch bit is the chip's own verdict on the readings and its limits as written
+                chip_ms[0] = int(line[5:])   # (REG_4F, 4D, 4E): shut at each receiver start (REG_30), open once they fit for n ms on end, shut
+                chip_at[:] = [0, clock[0], 0]    # again after 80 ms over one of them. CHIP -1: the track's bit, as at first
+                line = ''
+            if line.startswith('MIC '):      # MIC n n n ..: what REG_64 reads while sending, each for 10 ms, then from the first again
+                mic[:] = [int(x) for x in line[4:].split()]
+                line = ''
+            if line.startswith('UPTIME '):   # UPTIME ms: the radio has run that long (up_ms of !state): the times in HEARD are then longer
+                bus.write(sysm['gAppsUptimeMs'], struct.pack('<I', int(line[7:])))
+                line = ''
+            if line.startswith('SQHOLD '):   # SQHOLD n: with --af
+                sq_hold[0] = int(line.split()[1])
                 line = ''
             if line.startswith('SQDELAY '):  # SQDELAY n: the squelch bit (REG_0C bit 1) opens only n ms after the last
                 sq_delay[0] = int(line[8:])  # receiver start (REG_30 written non-zero) and after the signal came; 0: at once
@@ -308,6 +455,37 @@ def main():
                 line = ''
             if line.startswith('NOISE '):    # NOISE n: one RSSI read in n is a spike (static), the squelch stays shut; 0 = none
                 noise[0] = int(line[6:])
+                line = ''
+            if line.startswith('FLOOR '):    # FLOOR n: what REG_67 reads where nothing is (60 unless said): the band's noise
+                floor[0] = int(line[6:])
+                line = ''
+            if line.startswith('SKIRT '):    # SKIRT w level [jitter]: within w (10 Hz) of RX's frequency, but not on it, REG_67 reads
+                skirt[:] = ([int(x) for x in line[6:].split()] + [0, 0, 0])[:3]   # level, less up to jitter; the squelch stays shut. SKIRT 0: none
+                line = ''
+            if line.startswith('SIG '):      # SIG f level width: one more signal, REG_67 reads level within width (10 Hz) of f
+                w = [int(x) for x in line[4:].split()]   # and the squelch is open there; SIG 0: none of these
+                if w[0]:
+                    sigs.append(w)
+                else:
+                    sigs[:] = []
+                line = ''
+            if line.startswith('CLOSE'):     # CLOSE: how many REG_67 reads were 2.5 kHz off RX's frequency since the last
+                print('#close %d' % close[0], flush=True)   # CLOSE, as "#close 4" (the looks of a close look, not a sweep's)
+                close[0] = 0
+                line = ''
+            if line.startswith('BK '):       # BK 43: what was written last to that BK4819 register (hex), as "#bk 43 3028"
+                n = int(line[3:], 16)
+                print('#bk %02x %04x' % (n, bk.get(n, 0)), flush=True)
+                line = ''
+            if line.startswith('DRAWS'):     # DRAWS: with --lcd, how many rectangles and windows were drawn since the last
+                print('#draws %d' % draws[0], flush=True)   # DRAWS, as "#draws 120" (what a screen costs to keep up)
+                draws[0] = 0
+                line = ''
+            if line.startswith('FMFAIL '):   # FMFAIL 1: with --fmplay, FMRX_Open fails (an FM receiver that does not start); 0: it starts
+                fm_fail[0] = int(line[7:])
+                line = ''
+            if line.startswith('TICKS'):            # the main loop's passes so far, the time, and the passes after which it went round, stopped, and rested
+                print('#ticks %d %d %d %d %d' % (state['ticks'], clock[0], *waits), flush=True)
                 line = ''
             if line.startswith('BATT '):     # BATT 694: the battery's ADC result, 10.875 mV a step. BATT 540 3000 600: 540 for 3000 looks, then 600
                 batt = [int(x) for x in line[5:].split()] + [0, 0]
@@ -352,15 +530,38 @@ def main():
                 del waiting[:n]
             ret(n)
 
+        air = [float(x) for x in a.air.split(',')] if a.air else []
+        air_now = {'credits': int(air[2]) if air else 0, 'queued': 0, 'done': 0, 'next': 0.0}
+
+        def air_step():
+            while clock[0] >= air_now['next']:
+                n = min(int(air[1]), air_now['queued'])
+                air_now['queued'] -= n
+                air_now['done'] += n
+                air_now['next'] = max(air_now['next'], clock[0] - 200.0) + air[0]
+
+        def air_credits():
+            if air:
+                air_step()
+                air_now['credits'] += air_now['done']
+                air_now['done'] = 0
+
+        def ble_pump(c):
+            air_credits()
+            ret()
+
         def ble_tick(c):
+            air_credits()
             if not ble_in:
                 ble_in.extend(serve_line())
             n = min(len(ble_in), 128)
             if not n:
                 ret()
                 return
-            # Model one received packet. Use a spare part of scratch for the test packet.
-            at = sysm['gScratch'] + 0x3F80
+            # Model one received packet, at BLE_IN: above the chip's RAM (it ends at 0x2C000), where nothing of the
+            # firmware is. Not in gScratch: the rich picture keeps its pixels there (app/monpic.h), and "!pic s x"
+            # in the packet itself filled them over the rest of it.
+            at = BLE_IN
             bus.write(at, bytes(ble_in[:n]))
             del ble_in[:n]
             c.R[0], c.R[1] = at, n
@@ -368,6 +569,18 @@ def main():
 
         def ble_tx(c):
             n = c.R[1] & 0xFFFF
+            sys.stdout.write(bus.read(c.R[0], n).decode('latin1'))
+            ret(n)
+
+        def ble_start(c):                        # BT_SendStart: one notification of up to 20 bytes, always room
+            n = min(c.R[1] & 0xFFFF, 20)
+            if air:
+                air_step()
+                if not air_now['credits']:
+                    ret(0)
+                    return
+                air_now['credits'] -= 1
+                air_now['queued'] += 1
             sys.stdout.write(bus.read(c.R[0], n).decode('latin1'))
             ret(n)
 
@@ -382,16 +595,32 @@ def main():
             wired_output(c.R[0], c.R[1])
             ret()
 
+        wire_free = [0.0]
+
         def uart_start(c):
             n = c.R[1]                           # whole lines: "." above would land in the middle of one
+            if a.baud:
+                if clock[0] < wire_free[0]:
+                    ret(0)
+                    return
+                n = min(n, 0x280)
+                wire_free[0] = clock[0] + n * 10000 / a.baud
             wired_output(c.R[0], n)
             ret(n)
 
+        if 'UART_Sending' in sysm:
+            m.observe[sysm['UART_Sending']] = lambda c: ret(int(a.baud > 0 and clock[0] < wire_free[0]))
         if 'UART_PauseRx' in sysm:
             m.observe[sysm['UART_PauseRx']] = uart_pause
         if a.ble_link:
             m.observe[sysm['BTLE_Tick']] = ble_tick
             m.observe[sysm['BT_Send']] = ble_tx
+            if 'BT_Room' in sysm:
+                m.observe[sysm['BT_Room']] = lambda c: ret(air_now['credits'] if air else 20)
+            if 'BTLE_Pump' in sysm:
+                m.observe[sysm['BTLE_Pump']] = ble_pump
+            if 'BT_SendStart' in sysm:
+                m.observe[sysm['BT_SendStart']] = ble_start
         for n, f in (('EXTFLASH_Init', lambda c: ret()), ('EXTFLASH_ReadId', lambda c: ret(0xC46015)), ('EXTFLASH_Read', ext_read),
                      ('EXTFLASH_Erase4K', ext_erase), ('EXTFLASH_Program', ext_prog), ('EXTFLASH_ReadStatus', lambda c: ret()),
                      ('UART_Receive', uart_rx), ('UART_Send', uart_tx), ('UART_SendStart', uart_start), ('KEYBOARD_Poll', keys)):
@@ -403,8 +632,9 @@ def main():
         def menu_sys(c):                         # the system's own menu (UiMenuSys_t: its value and note at 112, 116)
             s = lambda a: bus.read(a, 22).split(b'\0')[0].decode('latin1') if a else ''
             print('#menu %s|%s' % tuple(s(int.from_bytes(bus.read(c.R[0] + o, 4), 'little')) for o in (112, 116)), flush=True)
-        if 'UI_MenuDrawSys' in sysm:
-            m.observe[sysm['UI_MenuDrawSys']] = menu_sys
+        for n in ('UI_MenuDrawSys', 'ISL_MenuDraw'):   # SCREEN STYLE CLASSIC and ISLAND
+            if n in sysm:
+                m.observe[sysm[n]] = menu_sys
         def adv_start(c):                        # Bluetooth advertising: what it would send, as an event line
             print('#adv %d %s' % (c.R[2] & 0xFFFF, bus.read(c.R[0], c.R[1] & 0xFF).hex()), flush=True)
             ret(1)
@@ -449,9 +679,18 @@ def main():
         m.observe[sysm['sleep_tick' if 'sleep_tick' in sysm else 'BATTERY_Level']] = status
         signal = [0]
         level = [180]
-        sq_delay = [0]
+        sq_delay, sq_hold, sq_end = [0], [0], [-100000]
         sq_at = [0]                              # the clock at the last receiver start or signal change
+        mic = [0]                                # MIC
+        chip_ms, chip_at = [-1], [0, 0, 0]       # CHIP: how long until it opens; open or not, looked at until, for how long it is otherwise
+        track, track_at = [], [[0, -1]]          # TRACK: the readings; when it began, and which one it is at
         noise = [0]
+        skirt = [0, 0, 0]                        # SKIRT: how far from the signal, the level there, its jitter
+        sigs = []                                # SIG: [f, level, width] each
+        close = [0]                              # CLOSE
+        fm_fail = [0]                            # FMFAIL
+        draws = [0]                              # DRAWS
+        floor = [60]                             # FLOOR
         css = []                             # what the chip's sub-audio scan reads (CSS): only with REG_51 = 0x0300
         count = [0]                          # what the frequency counter reads (COUNT): only while REG_32 = 0x4245
         noise_rng = __import__('random').Random(7)
@@ -460,19 +699,65 @@ def main():
         def fsk_there():
             return fsk and bk.get(0x59, 0) & 0x1000 and bk.get(0x3F, 0) & 0x1000
 
+        def track_now():
+            at = track_at[0]
+            while at[1] + 1 < len(track) and track[at[1] + 1][0] <= clock[0] - at[0]:
+                was = track[at[1]][5] if at[1] >= 0 else 0
+                at[1] += 1
+                if a.af and track[at[1]][5] != was:
+                    print('#sig %d %d' % (at[0] + track[at[1]][0], track[at[1]][5]), flush=True)
+            return track[max(at[1], 0)]
+
+        def chip_bit():
+            if sq_at[0] > chip_at[1]:
+                chip_at[:] = [0, sq_at[0], 0]
+            noise_, glitch_ = (bk.get(0x4F, 0) >> (8 if chip_at[0] else 0)) & 0x7F, bk.get(0x4D if chip_at[0] else 0x4E, 0) & 0xFF
+            i = track_at[0][1]
+            while chip_at[1] + 10 <= clock[0]:
+                chip_at[1] += 10
+                at = chip_at[1] - track_at[0][0]
+                i = max([k for k in range(max(0, i - 40), min(len(track), i + 2)) if track[k][0] <= at] or [0])
+                two = track[max(0, i - 1):i + 1]
+                over = sum(x[2] for x in two) > noise_ * len(two) or sum(x[3] for x in two) > glitch_ * len(two)
+                chip_at[2] = chip_at[2] + 10 if over == bool(chip_at[0]) else 0
+                if chip_at[2] >= (80 if chip_at[0] else max(chip_ms[0], 10)):
+                    chip_at[0], chip_at[2] = 1 - chip_at[0], 0
+                    noise_, glitch_ = (bk.get(0x4F, 0) >> (8 if chip_at[0] else 0)) & 0x7F, bk.get(0x4D if chip_at[0] else 0x4E, 0) & 0xFF
+            return chip_at[0]
+
         def bk_read(c):
+            if c.R[0] == 0x64 and bk_tx[0]:
+                return ret(mic[clock[0] // 10 % len(mic)])
+            if track and bk.get(0x30, 0) and c.R[0] in (0x0C, 0x63, 0x65, 0x67):
+                t = track_now()
+                if c.R[0] == 0x0C and chip_ms[0] >= 0:
+                    return ret(0x200 | 2 * chip_bit())   # bit 9: locked, or radio.c starts the receiver again
+                return ret({0x0C: 2 * t[4], 0x67: t[1], 0x65: t[2], 0x63: t[3]}[c.R[0]])
+            if a.lively and c.R[0] in (0x67, 0x6F) and signal[0] and bk.get(0x30, 0):
+                up_ = clock[0] % 700 / 700
+                return ret(int(level[0] - 60 * up_) if c.R[0] == 0x67 else int(20 + 90 * abs(1 - 2 * (clock[0] % 230 / 230))))
             if c.R[0] == 0x0C and (fsk_there() or bk.get(0x59, 0) & 0x800):
                 return ret(1 | (2 if bk.get(0x30, 0) and signal[0] in (1, bk.get(0x38, 0) | bk.get(0x39, 0) << 16) else 0))   # the squelch's bit beside the interrupt's, as the chip has it
             if c.R[0] == 0x0C and dtmf and signal[0] == 1:
                 return ret(3)
+            if c.R[0] == 0x0C and not signal[0] and clock[0] - sq_end[0] < sq_hold[0]:
+                return ret(2)                    # SQHOLD: the level is gone, the squelch's verdict comes late
             if c.R[0] in (0x0C, 0x67):
                 f = bk.get(0x38, 0) | bk.get(0x39, 0) << 16
                 heard = bk.get(0x30, 0) and signal[0] in (1, f)
+                if c.R[0] == 0x67 and abs(f - signal[0]) == 250:
+                    close[0] += 1
+                if not heard and bk.get(0x30, 0):
+                    best = max([g[1] for g in sigs if abs(f - g[0]) <= g[2]] or [0])
+                    if best:
+                        return ret({0x0C: 2, 0x67: best}[c.R[0]])
                 if not heard and c.R[0] == 0x67 and noise[0] and noise_rng.randrange(noise[0]) == 0:
                     return ret(noise_rng.randrange(150, 176))   # a spike of static: over the squelch's level, no squelch
+                if not heard and c.R[0] == 0x67 and skirt[0] and signal[0] > 1 and bk.get(0x30, 0) and abs(f - signal[0]) <= skirt[0]:
+                    return ret(skirt[1] - (noise_rng.randrange(skirt[2] + 1) if skirt[2] else 0))
                 if heard and c.R[0] == 0x0C and clock[0] - sq_at[0] < sq_delay[0]:
                     return ret(0)                # SQDELAY: the level is there at once, the squelch's verdict is not
-                return ret({0x0C: 2, 0x67: level[0]}[c.R[0]] if heard else {0x0C: 0, 0x67: 60}[c.R[0]])
+                return ret({0x0C: 2, 0x67: level[0]}[c.R[0]] if heard else {0x0C: 0, 0x67: floor[0]}[c.R[0]])
             if c.R[0] in (0x68, 0x69, 0x6A):   # the sub-audio scan's result: bit 15 set is nothing
                 f = bk.get(0x38, 0) | bk.get(0x39, 0) << 16
                 on = css and bk.get(0x51, 0) == 0x0300 and bk.get(0x30, 0) and signal[0] in (1, f)
@@ -495,12 +780,19 @@ def main():
             return ret(bk.get(c.R[0], 0))
         m.observe[sysm['BK4819_ReadRegister']] = bk_read
 
+        bk_tx = [0]
+
         def bk_write(c):
             r, v = c.R[0], c.R[1]
+            if a.af and r == 0x47 and (v ^ bk.get(r, 0)) & 0x0F00:
+                print('#af %d %d' % (clock[0], v >> 8 & 15), flush=True)
+            if a.af and r == 0x30 and v and (v >> 14 == 3) != (bk_tx[0] == 1):
+                bk_tx[0] = int(v >> 14 == 3)
+                print('#tx %d %d' % (clock[0], bk_tx[0]), flush=True)
             bk[r] = v
             if r == 0x30 and v:
                 sq_at[0] = clock[0]
-            if a.tones and r in (0x30, 0x70, 0x71, 0x72):   # then the tuned frequency (REG_38/39, 10 Hz, with the trim)
+            if a.tones and r in (0x07, 0x24, 0x30, 0x51, 0x52, 0x70, 0x71, 0x72, 0x78):   # then the tuned frequency (REG_38/39, 10 Hz, with the trim)
                 print('#tone %d %02X %04X %d' % (clock[0], r, v, bk.get(0x38, 0) | bk.get(0x39, 0) << 16), flush=True)
             if r == 0x59 and v & 0x8000:
                 air.clear()
@@ -546,32 +838,57 @@ def main():
             def fm_peak(c):                # a sound that swells and fades over two seconds: 100..20000
                 ph = clock[0] % 2000
                 ret(fm_on[0] * (100 + (ph if ph < 1000 else 2000 - ph) * 20))
-            m.observe[sysm['BCAST_Start']] = fm_start
-            m.observe[sysm['BCAST_Stop']] = fm_stop
-            m.observe[sysm['BCAST_On']] = lambda c: ret(fm_on[0])
-            m.observe[sysm['BCAST_AudioPeak']] = fm_peak
-            for n in ('BCAST_Tune', 'BCAST_Volume', 'BCAST_Tick', 'BCAST_ClockCheck'):
+            if not a.bcast:
+                m.observe[sysm['BCAST_Start']] = fm_start
+                m.observe[sysm['BCAST_Stop']] = fm_stop
+                m.observe[sysm['BCAST_On']] = lambda c: ret(fm_on[0])
+                m.observe[sysm['BCAST_AudioPeak']] = fm_peak
+            for n in ('BCAST_ClockCheck',) if a.bcast else ('BCAST_Tune', 'BCAST_Volume', 'BCAST_Tick', 'BCAST_ClockCheck'):
                 if n in sysm:
                     m.observe[sysm[n]] = lambda c: ret()
             for n in ('BCAST_Level', 'BCAST_Bars', 'BCAST_Name'):
-                if n in sysm:
+                if n in sysm and not a.bcast:
                     m.observe[sysm[n]] = lambda c: ret(0)
             # an app's own use of the FM receiver (SDR's WFM, personal build): opened, tuned and closed, reported
             def fmrx_open(c):
-                print('#fmrx open %d' % c.R[0], flush=True)
-                ret(1)
+                print('#fmrx open %d%s' % (c.R[0], ' failed' if fm_fail[0] else ''), flush=True)
+                station_on[0] = 0 if fm_fail[0] else c.R[1] >> 1 & 1
+                ret(0 if fm_fail[0] else 1)
             def fmrx_tune(c):
                 print('#fmrx tune %d' % c.R[0], flush=True)
                 ret(1)
             def fmrx_close(c):
                 print('#fmrx close', flush=True)
+                station_on[0] = 0
                 ret()
             for n, f in (('FMRX_Open', fmrx_open), ('FMRX_Tune', fmrx_tune), ('FMRX_Close', fmrx_close)):
                 if n in sysm:
                     m.observe[sysm[n]] = f
-            for n in ('FMRX_SetVolume', 'FMRX_BeepPrepare'):
-                if n in sysm:
-                    m.observe[sysm[n]] = lambda c: ret()
+            def fmrx_volume(c):
+                print('#fmrx vol %d' % (c.R[0] & 255), flush=True)
+                ret()
+            if 'FMRX_Playing' in sysm:
+                m.observe[sysm['FMRX_Playing']] = lambda c: ret(station_on[0])
+            if 'FMRX_SetVolume' in sysm:
+                m.observe[sysm['FMRX_SetVolume']] = fmrx_volume
+            if 'FMRX_BeepPrepare' in sysm:
+                m.observe[sysm['FMRX_BeepPrepare']] = lambda c: ret(1 if a.listen else 0)
+            if a.rds and 's_info' in sysm:       # RdsInfo_t (radio/rds.h): the name at 4, the radio text at 13
+                sent = [l.rstrip('\n').split(' ', 2) for l in open(a.rds)]
+                began = [None]
+
+                def rds_poll(c):
+                    if began[0] is None:
+                        began[0] = clock[0]
+                        bus.write(sysm['s_info'], b'\1\1\x33\x7b' + b' ' * 8 + b'\0' + b' ' * 64 + b'\0')
+                    n = 0
+                    while sent and clock[0] - began[0] >= int(sent[0][0]):
+                        _, k, s = (sent.pop(0) + [''])[:3]
+                        w = 8 if k == 'PS' else 64
+                        bus.write(sysm['s_info'] + (4 if k == 'PS' else 13), s.encode('latin1')[:w].ljust(w))
+                        n += 1
+                    ret(1 if n else 0)
+                m.observe[sysm['RDS_Poll']] = rds_poll
             if 'FMRX_Rssi' in sysm:
                 m.observe[sysm['FMRX_Rssi']] = lambda c: ret(-45 & 0xFFFFFFFF)   # a strong station
             if 'FMRX_TooFast' in sysm:
@@ -582,6 +899,11 @@ def main():
         for n in sysm if not a.lcd else ():      # not drawn: it takes most of the time. The backlight is a pin: keep it real when pins are watched
             if (n.startswith('ST7735S_') and not (a.pins and n == 'ST7735S_SetBacklight')) or n in ('UI_PrintString', 'UI_MainDraw', 'UI_PrintPadded'):
                 m.observe[sysm[n]] = lambda c: ret()
+        if a.lcd:                                # DRAWS: counted, and drawn as ever
+            def drawn(c):
+                draws[0] += 1
+            for n in ('ST7735S_FillRect', 'ST7735S_SetWindow'):
+                m.observe[sysm[n]] = drawn
         if a.texts:
             def text(c):
                 if sw[0] < 0 and bus.read(c.R[0], 7) == b'OFF NOW':
@@ -617,6 +939,13 @@ def main():
         p.write_hooks[0x1E4300] = aes_con
         p.write_hooks[0x1E4308] = lambda base, v: ak.append(v.to_bytes(4, 'little'))
         p.write_hooks[0x1E4304] = lambda base, v: ad.append(v.to_bytes(4, 'little'))
+        if a.pins:                               # the panel put to sleep and woken; how often the main loop came round
+            for n in ('ST7735S_Sleep', 'ST7735S_Wake'):
+                if n in sysm:
+                    m.observe[sysm[n]] = lambda c, n=n: (print('#panel %d %s %d' % (clock[0], n[8:].lower(), c.R[0] & 1), flush=True), ret())
+            for n in ('FMRX_BeepOff', 'FMRX_BeepPrepare'):
+                if n in sysm:
+                    m.observe[sysm[n]] = lambda c, n=n: (print('#dac %d %s' % (clock[0], n[9:].lower()), flush=True), ret(1))
         if a.pins:                               # the lights an app drives: PB6 lamp, PB7 backlight, PB9 green; PR0 red
             pb_last = [None]
             pb_old = p.write_hooks.get(0x1E5040)

@@ -256,18 +256,18 @@ var gSystemIdle 4
 # Version: raise it with every change people should get (1.0, 1.1, ... 1.10; at most 255.255). The radio and the Apps page show it and offer
 # an update when the site has a higher one. tools/mkapi.py says which app's source changed under the same number.
 #      name      id units   ram   def        menu   ver  more sources
-# ids: 39 at most (BUTTON MAP keeps them in 6 bits, app.c KA_APP0). 30 to 39 and from 64 on are those of the external flash's apps.
+# ids: 127 at most (BUTTON MAP, app.c KA_APP_MAX). 30 to 39 and from 64 on are those of the external flash's apps.
 # 9 BREAKOUT, 10 CW BEACON, 22 ANTENNA, 25 DODGE, 26 REFLEX and 29 AES TEXT were here once and are apps of the external flash now
 # (github.com/MegaTheLEGEND/UV-5R-Mini-Apps): don't use their numbers again.
 # gap: units and RAM left free, so that what follows keeps its place (an app stays where a radio has it).
 # 0x01E56000 to 0x01E5A000 is the run slot (map.h): nothing goes there.
-module weather    1 1      0     WEATHER    radio  1.2  -
-module heard      2 1      0     HEARD      radio  1.1  -
+module weather    1 1      0     WEATHER    radio  1.9  -
+module heard      2 1      0     HEARD      radio  1.4  -
 gap 0 192    # was SPECTRUM (id 3): an app of the apps repo now
 gap 0 256    # was METER (id 4): an app of the apps repo now
 gap 0 0    # was CHANNELS (id 5): an app of the apps repo now
-module fmradio   0 4    512   FM         radio  2.12  -    # FM RADIO: part of the system until 1.0.21; in APRS's place (id 6, an app of the apps repo now)
-gap 0 1152   # the rest of APRS's place
+module fmradio   0 6    1408   FM         radio  2.17  src/ui/screen_fm.c    # FM RADIO: part of the system until 1.0.21; in APRS's place (id 6, an app of the apps repo now)
+gap 0 256    # the rest of APRS's place
 gap 0 160    # was SUBGHZ (id 7): an app of the apps repo now
 gap 0 320    # was MORSE (id 8): an app of the apps repo now
 gap 0 0    # was HAMREF (id 24): an app of the apps repo now
@@ -287,4 +287,11 @@ gap 0 0    # was MARINE (id 21): an app of the apps repo now
 gap 0 0      # was ANTENNA: free
 gap 0 64    # was TIMER (id 23): an app of the apps repo now
 gap 0 0    # was TEXT (id 28): an app of the apps repo now
-module taskman  40 2      0     TASKS      hidden 1.1  -    # in FINDHUB's place (id 27, an app of the apps repo now); was part of the system until 1.0.19
+gap 0 0    # was TASKMAN (id 40), TASK MANAGER, until 1.13: its source is still there, its 8 KB at 01E5B000 are free
+module zones     41 4      0     ZONES      radio  2.11 -    # ZONES and THEME: apps of the external flash until the Island edition had them in it
+module theme     42 4      0     THEME      radio  1.8  -
+module sdr       43 12     0     SDR        radio  1.15 -    # SDR: the same, until 1.12
+module channels  44 4      0     CHANS      radio  2.2  -    # CHANNELS: the same (chbook.c, id 5), until 1.2. CHANS: the names with CHANNELS are the old one's
+# place NAME ADDRESS: off that order. TASK MANAGER gave its 4 KB under the top to FM RADIO, which has its screens in it since 2.15.
+# CHANNELS below the run slot, so nothing moved for it: SDR, THEME, ZONES, TASK MANAGER and FM RADIO stay where a radio has them.
+place channels 01E54000

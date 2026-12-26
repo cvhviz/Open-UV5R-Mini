@@ -97,14 +97,37 @@ typedef struct {
 _Static_assert(sizeof(CwTx_t) == 10, "CW keeps its existing RAM budget");
 static CwTx_t s_cw_tx __attribute__((section(".ram2.cwtx")));
 static uint8_t s_open_count, s_close_count;
+static uint8_t s_open_steps;                  /* 10 ms steps since the first of s_open_count's readings, the late ones too */
 static uint16_t s_beep_ms;
 static uint8_t s_tone_count, s_tone_miss;     /* debounce of the receive tone */
 static bool s_tone_heard;
-static void squelch_levels(void);
+static void squelch_levels(bool look);
+static void still_tune(void);
 /* the end of a transmission (squelch tail): the audio cut ahead of the squelch closing, see tail_cut() */
 static bool     s_cut;
 static uint16_t s_sig_avg;                    /* the RSSI of what is being heard, 8ths */
 static uint8_t  s_gone;                       /* 10 ms steps it has looked gone (under the open level, the chip open: a dip) */
+static uint16_t s_noise_avg;                  /* REG_65 of what is being heard, 8ths */
+static uint16_t s_noise_slow;                 /* the same over the last 0.6 s, 64ths */
+/* What the receiver reads with no station: the noise (REG_65) and the RSSI, 8ths, 0 not known. Of the last two frequencies, for dual
+ * watch goes to and fro, and as last read in each band, for one that is new */
+typedef struct { uint16_t noise, rssi; } Empty_t;
+static struct {
+	uint32_t f;
+	Empty_t  e;
+	uint16_t noises, rssis;                   /* the readings of the half second under way, and how many (idle_tick) */
+	uint8_t  k;
+	uint8_t  n;                               /* 10 ms steps spent there, up to STILL */
+	bool     read;                            /* e is this frequency's */
+} s_still[2];
+static Empty_t  s_band_empty[5];
+static uint8_t  s_gate_open;                  /* the noise the chip opens under when that is more than stock's, else 0 */
+static uint8_t  s_strict;                     /* stock's limits for now: 1 only noise is left (noise_gone), 2 until it closes */
+static uint8_t  s_hiss;                       /* how sure it is that only noise is left, see noise_gone() */
+static uint8_t  s_hiss_held, s_fading;        /* 10 ms steps the noise alone has muted; and left of a time the station counts as fading */
+static TailTrace_t s_trace;                   /* the readings before a closing (radio.h) */
+static bool     s_trace_on;
+static uint16_t s_quiet;                      /* 10 ms steps since the last quiet second was said */
 
 /* ------------------------------------------------------------------------------------------- bands
  * The stock app sorts a frequency into five bands (sub_01E3F682 / sub_01E3F6AA) and switches the front end by band
@@ -132,6 +155,28 @@ static uint8_t  s_settle;      /* 10 ms steps the squelch isn't believed for: th
  * that moves the receiver (tuning, sleep, probe, transmit, beep, a new calibration). Not known, RADIO_Carrier reads
  * the chip as it always did. */
 static uint8_t  s_sq_seen;
+
+/* The receiver read in the middle of a draw (RADIO_Sample, 2026-12-25). With BLUETOOTH off the CPU runs at the bootloader's clock and a
+ * pass of the main loop with SCOPE VIEW or Listen takes about 50 ms, where the squelch opens and closes on counts of readings 10 ms
+ * apart: a weak station opened late or, beside the spectrum or dual watch, never, and the hiss after a station was heard for four
+ * readings, 200 ms, the channel held for fifteen, 750 (one NRFB radio, beside one with its own firmware). So a draw takes the
+ * readings where they are due, and the steps the pass owes afterwards have them (RADIO_TickLate). Nothing is decided in the draw. */
+typedef struct { uint16_t r0c, rssi; uint8_t noise, glitch; } Sample_t;
+#define SAMPLES 8u
+static Sample_t        s_sample[SAMPLES];
+static uint8_t         s_samples;             /* waiting, the oldest first */
+static const Sample_t *s_with;                /* the one this step goes by; 0: the chip itself */
+static uint32_t        s_read_ms;             /* when a draw read the chip last, or began after a step that did (s_stepped) */
+static bool            s_stepped;
+
+static void unread(void)                 /* what was read before it says nothing now */
+{
+	s_sq_seen = 0;
+	s_samples = 0;
+}
+
+static uint8_t read_noise(void) { return s_with ? s_with->noise : BK4819_GetNoise(); }
+static uint8_t read_glitch(void) { return s_with ? s_with->glitch : BK4819_GetGlitch(); }
 
 /* no receive path: stock's idle mode of the same switch (sub_01E41382): PC7 high and GPIO5 set, so neither of the
  * two front ends is on (VHF needs GPIO5 clear, UHF PC7 low); the UV-K5 turns its receive amplifier off too */
@@ -202,7 +247,6 @@ static bool     s_rx_asleep;   /* the BK4819 is asleep (RADIO_RxSleep) until RAD
 static uint16_t s_cw_wait_ms;            /* just retuned or woken: the level is still settling */
 static uint16_t s_cw_sig_ms;             /* left of the time the chip's squelch counts as open */
 static void beep_end(void);
-static void roger_tick(void);
 static bool     s_probe;       /* the spectrum has the receiver (RADIO_ProbeBegin) */
 static bool     s_probe_hold;  /* RADIO_ProbeHold: the system menu is over the app that probes */
 static uint32_t s_watch_f;     /* RADIO_ProbeWatch: what it is tuned to, 0 = not */
@@ -368,12 +412,19 @@ static BK4819_AF_t am_af(void);
 /* The receive audio level, REG_48, as stock V0.05 sets it (SetAF, 0x01E40A9E): (g << 4 | 0xB00F) & 0xB3FF, g the
  * radio's calibrated AF gain, 0xF213 for a wide channel and 0xF214 for a narrow one (the copies at RAM 0x6B15/0x6B16;
  * the rows from 0xF210 land at 0x6B12, 0x01E490C4). The knob after the chip sets the loudness; there is no VOLUME
- * setting. Without a calibration, the old fixed level of the VFO's volume. */
+ * setting. Without a calibration, the old fixed level of the VFO's volume.
+ * s_level (Island edition, 2026-12-23) is what a program on the remote's link takes off it ("!go v", app/live.h): 15
+ * nothing, 0 silent, between them g in even parts, about 1 to 2 dB each (half a dB a step of g). Not kept: 15 again at
+ * power-on. */
+static uint8_t s_level = 15;
+
 static void rx_level(bool narrow)
 {
 	if (CALIB_Present())
 		BK4819_WriteRegister(BK4819_REG_48,
-			(uint16_t)(((uint16_t)CALIB_Byte(narrow ? 0x214 : 0x213) << 4 | 0xB00Fu) & 0xB3FFu));
+			(uint16_t)(((uint16_t)((CALIB_Byte(narrow ? 0x214 : 0x213) & 0x3Fu) * s_level / 15u) << 4 | 0xB00Fu) & 0xB3FFu));
+	else if (s_level < 15)
+		BK4819_SetVolume((uint8_t)(gVfo.volume * s_level / 15u));
 	else
 		BK4819_SetVolume(gVfo.volume);
 }
@@ -390,25 +441,15 @@ static void audio(bool open)
 }
 
 /* ------------------------------------------------------------------------------------------- AM and USB
- * Receive only. Register facts as egzumer's UV-K5 firmware has them for the same chip (Apache-2.0; AM FIX after
- * OneOfEleven's); the code is ours. Stock has AM without any of it, and no USB.
+ * Receive only. Register facts as egzumer's UV-K5 firmware has them for the same chip (Apache-2.0);
+ * the code is ours. Stock has AM without any of it, and no USB.
  *
  * USB: the IF at 0 (REG_3D), no AFC (REG_73 bit 4), the narrowest filter. There is no sideband filter: both sidebands are heard.
  * AM keeps the AFC on and takes the channel's filter (wide unless set narrow), as stock NRFB V0.05 keeps both on its
- * airband (it receives there with the FM demodulator; it never selects AM).
- * AM FIX: the AM demodulator distorts above about -89 dBm, and the chip's own gain control doesn't look after that. So
- * it is stopped (REG_7E bit 15, its place 3), and that place's gain (REG_13) is set here, every 10 ms. */
-bool gRadioAmFix;
+ * airband (it receives there with the FM demodulator; it never selects AM). */
 uint8_t gRadioMicTrim = 15;
-enum { D_FM, D_AM, D_FIX, D_USB };
-/* REG_13: bits 8-9 LNA short (0, -19, -24, -28 dB), 5-7 LNA, 3-4 mixer, 0-2 PGA; and the gain against 0x03BE, the usual one */
-static const struct { uint16_t reg; int16_t db; } GAIN[] = {
-	{ 0x03FF, 7 }, { 0x03BF, 3 }, { 0x03BE, 0 }, { 0x037E, -5 }, { 0x02FF, -12 }, { 0x02BF, -16 }, { 0x00FF, -21 }, { 0x00BF, -25 },
-	{ 0x007F, -30 }, { 0x005F, -35 }, { 0x003F, -40 }, { 0x001F, -45 }, { 0x001D, -51 }, { 0x000D, -57 }, { 0x000B, -66 }, { 0x0009, -78 },
-};
-#define GAIN_N   ((int)(sizeof GAIN / sizeof GAIN[0]))
-#define AM_LEVEL ((-89 + 160) * 2)
-static uint8_t s_gain, s_gain_hold, s_demod;
+enum { D_FM, D_AM, D_USB };
+static uint8_t s_demod;
 
 /* AM as stock NRFB V0.05 receives its airband (108-136 MHz; the routine at 0x01E4D880, called from 0x01E50CD2): REG_31
  * bit 0 on, REG_42 0x6F5C, REG_2A 0x7434, REG_2B 0x0500 (the receive 300 Hz high-pass and de-emphasis off), with
@@ -440,7 +481,7 @@ static BK4819_AF_t am_af(void)
 
 static uint8_t demod_of(void)
 {
-	return s_overlay || gVfo.mod == MOD_USB ? D_USB : !RADIO_IsAm() ? D_FM : gRadioAmFix ? D_FIX : D_AM;
+	return s_overlay || gVfo.mod == MOD_USB ? D_USB : !RADIO_IsAm() ? D_FM : D_AM;
 }
 
 static void demod(uint8_t m)
@@ -454,40 +495,8 @@ static void demod(uint8_t m)
 	if (m == D_USB || s_demod == D_USB)
 		BK4819_WriteRegister(0x3D, m == D_USB ? 0 : r3d);
 	BK4819_WriteRegister(0x73, (uint16_t)((BK4819_ReadRegister(0x73) & ~0x10u) | (m == D_USB ? 0x10u : 0)));   /* AFC off for USB only: stock NRFB keeps it on */
-	if (m == D_FIX || s_demod == D_FIX) {
-		BK4819_WriteRegister(0x7E, (uint16_t)((BK4819_ReadRegister(0x7E) & 0x0FFFu) | (m == D_FIX ? 0xB000u : 0x3000u)));
-		BK4819_WriteRegister(0x13, m == D_FIX ? 0x03BE : gVariantRf.agc13);   /* the table's usual gain; the init's */
-		s_gain = 2;
-		s_gain_hold = 0;
-	}
-	air(m == D_AM || m == D_FIX);
+	air(m == D_AM);
 	s_demod = m;
-}
-
-static void am_fix(void)                 /* s_rssi just read; goes on as if the gain were the usual one */
-{
-	static uint16_t was;
-	int d = (int)(s_rssi + was) / 2 - AM_LEVEL, g = s_gain, db = GAIN[g].db;   /* half dBs too much */
-
-	was = s_rssi;
-	if (d > 0) {                         /* 10 dB and more: nearly there at once; less: one down */
-		while (++g < GAIN_N - 1 && d >= 20 && GAIN[g].db > db - d / 2 + 8)
-			;
-		if (g >= GAIN_N)
-			g = GAIN_N - 1;
-		s_gain_hold = 30;
-	} else if (!g || d / 2 + GAIN[g - 1].db - db > -3)
-		s_gain_hold = 30;                /* one up would be too much again */
-	else if (s_gain_hold)
-		s_gain_hold--;
-	else
-		g--;
-	if (g != s_gain) {
-		BK4819_WriteRegister(0x13, GAIN[g].reg);
-		was = (uint16_t)(was + 2 * (GAIN[g].db - db) > 0 ? was + 2 * (GAIN[g].db - db) : 0);
-		s_gain = (uint8_t)g;
-	}
-	s_rssi = (uint16_t)((int)s_rssi > 2 * db ? (int)s_rssi - 2 * db : 0);
 }
 
 #define RADIO_OVERLAY_OFFSET 70u   /* 700 Hz in 10 Hz units: the beat the receive overlay tunes beside gVfo */
@@ -529,7 +538,7 @@ static uint16_t s_lk_at;                 /* the frequency of the round s_lk_blin
 
 static void rx_lock_new(void)            /* just after BK4819_RxOn: a calibration */
 {
-	s_sq_seen = 0;
+	unread();
 	s_lk_wait = RX_LOCK_WAIT;
 	s_lk_low = s_lk_tries = 0;
 	s_lk_failed = s_lk_retried = false;
@@ -579,7 +588,7 @@ static void rx_lock_tick(uint16_t r0c)    /* r0c: REG_0C as this step read it */
 		BK4819_RxOn();
 	s_lk_wait = RX_LOCK_WAIT;
 	s_lk_retried = true;
-	s_sq_seen = 0;                       /* calibrated again: what was read before it says nothing now */
+	unread();                            /* calibrated again: what was read before it says nothing now */
 }
 
 uint16_t RADIO_RxRelocks(void) { return s_lk_fixed; }
@@ -593,7 +602,7 @@ void RADIO_Apply(void)
 		gVfo.freq = FREQ_MAX;
 	if (!FREQ_OK(gVfo.freq))
 		gVfo.freq = gVfo.freq - FREQ_GAP_LO < FREQ_GAP_HI - gVfo.freq ? FREQ_GAP_LO : FREQ_GAP_HI;
-	s_sq_seen = 0;
+	unread();
 	if (s_cw_tx.active || s_state == RADIO_TX || s_parked)
 		return;                    /* CW owns its own transitions; parked: gVfo is kept until RADIO_Park(false) */
 	if (s_probe && s_probe_hold) {
@@ -612,6 +621,7 @@ void RADIO_Apply(void)
 	s_cw_sig_ms = 0;
 	if (s_beep_ms) {                   /* retuning puts receive back on, which would leave the beep half set up */
 		s_beep_ms = 0;
+		BK4819_BeepLevel(false);       /* out over 2 ms, as beep_end */
 		BK4819_Beep(0);
 		IO_Amp(AUDIO_BEEP, false);
 	}
@@ -628,12 +638,23 @@ void RADIO_Apply(void)
 	BK4819_RxOn();
 	rx_lock_new();
 	BK4819_DtmfRxOn();
-	squelch_levels();
+	still_tune();
+	squelch_levels(false);
 	s_state = RADIO_RX;
 	audio(gVfo.squelch == 0 || s_monitor);
 	if (gVfo.squelch == 0 || s_monitor)
 		s_state = RADIO_RX_OPEN;
 }
+
+/* The level before the knob, 0 to 15. While sending, or parked, it waits for the next tuning */
+void RADIO_SetLevel(uint8_t level)
+{
+	s_level = level > 15 ? 15 : level;
+	if (s_state != RADIO_TX && !s_cw_tx.active && !s_parked && !s_rx_asleep && !s_probe)
+		rx_level(gVfo.narrow);
+}
+
+uint8_t RADIO_Level(void) { return s_level; }
 
 /* Monitor (K5 feature 1.13): the squelch held open, as squelch 0, until turned off; then the squelch decides again. */
 void RADIO_Monitor(bool on)
@@ -710,7 +731,7 @@ void RADIO_RxSleep(void)
 	audio(false);
 	s_state = RADIO_RX;
 	s_open_count = s_close_count = 0;
-	s_sq_seen = 0;
+	unread();
 	BK4819_Sleep();
 	front_end_off();
 	s_rx_asleep = true;
@@ -742,7 +763,7 @@ void RADIO_ProbeBegin(void)
 	s_probe = true;
 	s_probe_hold = false;
 	s_watch_f = 0;
-	s_sq_seen = 0;
+	unread();
 }
 
 /* The system menu over an app that probes (FM RADIO, app.c APPS_MENU): while held, RADIO_Apply only clamps gVfo, as
@@ -800,7 +821,7 @@ void RADIO_ProbeListen(uint32_t f)
 	}
 	am = gVfo.mod == MOD_AM || (gVfo.mod == MOD_AUTO && band_of(f) == BAND_AIR);
 	/* AM as the main receiver has it: on NRFB stock's airband set-up with REG_47 left at FM (air(), am_af()), not the
-	 * UV-K5 AM type. Not D_FIX: am_fix does not run while probing. */
+	 * UV-K5 AM type. */
 	demod(am ? D_AM : D_FM);
 	s_probe_band = band_of(f);
 	front_end(s_probe_band, false);
@@ -897,7 +918,7 @@ static bool peek_open(void)
 	unsigned run = 0;
 
 	BK4819_SetFilterBandwidth(gVfo.narrow);
-	squelch_levels();
+	squelch_levels(true);
 	SYSTEM_DelayUs(15000);
 	for (unsigned n = 0; n < 9u && run < 4u; n++) {
 		SYSTEM_DelayUs(5000);
@@ -967,7 +988,7 @@ bool RADIO_ProbeWatch(void)
 		css_set(tone);
 		BK4819_RxOn();
 		s_rx_asleep = false;
-		squelch_levels();
+		squelch_levels(true);
 		s_watch_wait = s_watch_f ? WATCH_SETTLE : WATCH_START;
 		s_watch_f = gVfo.freq;
 		s_watch_open = s_watch_tone = s_watch_up = 0;
@@ -1011,9 +1032,20 @@ bool RADIO_ProbeWatch(void)
  * it: with every look counted, a few busy channels raised it until the signals after them, and in the end the busy
  * channels themselves, were passed (scan audit, 2026-12-21). A hit the squelch then never agreed with was noise
  * after all (RADIO_ProbeMiss): it counts, but as no more than a small step up, so a place where the noise stands
- * over the open level is still learned (issue 23) and one strong reading does not deafen the looks after it. */
+ * over the open level is still learned (issue 23) and one strong reading does not deafen the looks after it.
+ *
+ * Noise far over the open level on every frequency (a radio beside a computer read -83 dBm all over VHF, squelch 1,
+ * 2026-12-22) took a step a look to learn, 300 ms each, and stayed a hit even then for being 12 dB over the open
+ * level: 3 to 8 looks a second. So HIT_RUN hits in a row left as noise, all within HIT_SPREAD, are the band's noise at
+ * once (the lowest of them), and with the noise at or over the open level, "far over the open level" says nothing. */
 #define HIT_OVER_NOISE 8u                 /* 4 dB */
 #define HIT_SURE       24u                /* 12 dB over the open level */
+#define HIT_RUN        4u
+#define HIT_SPREAD     24u                /* 12 dB */
+#define HIT_AGAIN      2u                 /* where the noise stands over the open level: more readings before a hit counts */
+#define HIT_AGAIN_US   2000u
+static uint8_t s_run, s_run_band;         /* hits in a row left as noise, and their band */
+static uint16_t s_run_lo, s_run_hi;
 static uint16_t s_hit_noise[BAND_AIR + 1u];   /* by band: the average of the looks that were noise, 8ths; 0 = none yet */
 static uint16_t s_hit_last;               /* the last look's raw RSSI (SCOPE VIEW's scan map) */
 
@@ -1031,6 +1063,7 @@ void RADIO_ProbeFresh(void)
 	for (unsigned i = 0; i <= BAND_AIR; i++)
 		s_hit_noise[i] = 0;
 	s_hit_cand = false;
+	s_run = 0;
 }
 
 bool RADIO_ProbeHit(void)
@@ -1041,34 +1074,48 @@ bool RADIO_ProbeHit(void)
 	sq_levels(&o, &c);
 	r = RADIO_ProbeRssi(gVfo.freq, 3200);
 	s_hit_last = r;
-	s_hit_cand = r + 4u >= o && (!noise || r >= noise + HIT_OVER_NOISE || r >= o + HIT_SURE);
-	if (!s_hit_cand)
+	if (s_hit_cand)                      /* the last hit was not left as noise: a signal */
+		s_run = 0;
+	s_hit_cand = r + 4u >= o && (!noise || r >= noise + HIT_OVER_NOISE || (noise < o && r >= o + HIT_SURE));
+	/* Loud noise jumps by more than 4 dB from one reading to the next, and each jump cost a full check (a radio beside
+	 * a computer, 2026-12-22: about 300 ms on every third or fourth channel). A signal is still there 2 and 4 ms later. Only
+	 * where the noise is over the open level: elsewhere a hit is one reading, as before. */
+	if (s_hit_cand && noise >= o)
+		for (unsigned i = 0; i < HIT_AGAIN && s_hit_cand; i++) {
+			SYSTEM_WaitUs(HIT_AGAIN_US);
+			if (BK4819_GetRSSI() < noise + HIT_OVER_NOISE) {
+				s_hit_cand = false;
+				r = (uint16_t)(noise + HIT_OVER_NOISE);   /* to the average as a step, not as the jump */
+			}
+		}
+	if (!s_hit_cand) {
 		hit_noise_put(r);
+		s_run = 0;
+	}
 	return s_hit_cand;
 }
 
-/* The last hit is far over the open level and stands out of the band's noise: its check is worth the whole time
- * (app.c). Not the level alone: where the open level is far under the noise (issue 23) every look reads that high,
- * and each cost the whole time for as long as the scan ran. RADIO_ProbeMiss walks the average up to such noise, a
- * step for each look left, and from there those looks get the short check again. */
+/* The last hit is far over the open level, and as far over the band's noise where that is the higher: its check is worth
+ * the whole time (app.c). Measured from the open level alone, every small bump of loud noise was "far over" it. */
 bool RADIO_ProbeSure(void)
 {
 	uint8_t o, c;
 	uint16_t noise = s_hit_noise[band_of(gVfo.freq)] / 8u;
 
 	sq_levels(&o, &c);
-	return s_hit_last >= o + HIT_SURE && (!noise || s_hit_last >= noise + HIT_OVER_NOISE);
+	return s_hit_last >= (noise > o ? noise : o) + HIT_SURE && (!noise || s_hit_last >= noise + HIT_OVER_NOISE);
 }
 
-/* A sure hit, tuned in full since: the level is still there. One reading far over the open level may have been a
- * crack of static, gone by the next reading, and not worth the whole check. True when this tick did not read the
- * chip (nothing is known, so nothing is given up). */
+/* A sure hit, tuned in full since: the level is still there, over the open level and over the noise. One reading far
+ * over them may have been a crack of static, gone by the next reading, and not worth the whole check. True when this
+ * tick did not read the chip (nothing is known, so nothing is given up). */
 bool RADIO_ProbeStill(void)
 {
 	uint8_t o, c;
+	uint16_t noise = s_hit_noise[band_of(gVfo.freq)] / 8u;
 
 	sq_levels(&o, &c);
-	return !s_sq_seen || s_rssi >= o;
+	return !s_sq_seen || s_rssi >= (noise >= o ? noise + HIT_OVER_NOISE : o);
 }
 
 /* The last hit was left with the chip's squelch never open on it: noise. With gVfo still on it. */
@@ -1083,6 +1130,24 @@ void RADIO_ProbeMiss(void)
 	sq_levels(&o, &c);
 	top = noise ? (uint16_t)(noise + HIT_OVER_NOISE) : o;
 	hit_noise_put(s_hit_last < top ? s_hit_last : top);
+	if (!s_run || s_run_band != band_of(gVfo.freq)) {
+		s_run = 0;
+		s_run_band = (uint8_t)band_of(gVfo.freq);
+		s_run_lo = s_run_hi = s_hit_last;
+	}
+	if (s_hit_last < s_run_lo)
+		s_run_lo = s_hit_last;
+	if (s_hit_last > s_run_hi)
+		s_run_hi = s_hit_last;
+	if (s_run_hi - s_run_lo > HIT_SPREAD) {      /* not one level: begin again with this one */
+		s_run = 0;
+		s_run_lo = s_run_hi = s_hit_last;
+	}
+	if (++s_run >= HIT_RUN) {
+		if (s_run_lo * 8u > s_hit_noise[s_run_band])
+			s_hit_noise[s_run_band] = (uint16_t)(s_run_lo * 8u);
+		s_run = 0;
+	}
 }
 
 void RADIO_ProbeEnd(void)
@@ -1132,6 +1197,7 @@ void RADIO_Init(void)
 	gVfo.step = 4;             /* 12.5 kHz */
 	gVfo.squelch = 3;
 	gVfo.volume = 10;
+	s_level = 15;
 	gVfo.narrow = false;
 	gVfo.mod = MOD_AUTO;
 	gVfo.rx_tone = 0;
@@ -1145,12 +1211,128 @@ void RADIO_Init(void)
 	RADIO_Apply();
 }
 
+/* The squelch's levels 1 to 3 (2026-12-24). REG_78's RSSI thresholds do not tell them apart where an empty channel reads more than
+ * they ask for: one NRFB radio has -103 to -88 dBm on 443 to 468 MHz with no station, and level 5 opens at -102. There the noise and
+ * the glitches decide alone, and stock has one limit for those at every level, so 1 to 5 were one and the same, and the step from 0
+ * to 1 a big one. Now 1 to 3 have limits of their own, over stock's by so much; 4 to 9 are stock's. That radio, 400 MHz and up,
+ * opens under noise / glitch 40 / 16 and closes over 41 / 21; it reads 48 to 62 / 32 to 130 with no station in the middle, and a
+ * weak station that is just readable 35 to 46 / 8 to 46.
+ *   1  opens under 46 / 34, closes over 50 / 46      2  44 / 28, 48 / 40      3  42 / 22, 45 / 32
+ * Never nearer to the noise with no station than 6 for the opening and 3 for the closing, by what this radio has read itself in
+ * that band (idle_tick), and stock's until it has. Stock's too:
+ *   on a frequency until the receiver has been there for half a second and has read its noise once, which it remembers of the
+ *   last two. So a scan stops and dual watch or a call's look stays on what they did before, not on noise a little quieter
+ *   than usual;
+ *   with squelch 0, where the chip is only asked whether a signal is there; in AM and USB; and once only noise is left of a
+ *   station (s_strict), so that the squelch closes after it as fast as ever.
+ * How soon the chip opens under its limits is not known, so with these the noise is looked at here too before the squelch opens:
+ * 60 ms of it, or 30 as ever for a station that stock's limit would open for (RADIO_Tick). Three readings at least, and the time
+ * is time: until 1.10 it was six readings, 300 ms where the main loop takes 50 ms a pass (one radio, 2026-12-25), and the spectrum or
+ * dual watch took the receiver away before that, again and again (RADIO_Opening). And one that the closing limit alone
+ * holds, as noisy as an empty channel for 0.6 s in the mean, is let go of (gate_heard). */
+#define GATE_LEVELS 3u
+#define STILL 55u
+static const struct { uint8_t noise_open, noise_close, glitch_open, glitch_close; } GATE[GATE_LEVELS] = {
+	{ 6, 9, 18, 25 }, { 4, 7, 12, 19 }, { 2, 4, 6, 11 }
+};
+
+static unsigned still_at(void) { return s_still[0].f == gVfo.freq ? 0u : s_still[1].f == gVfo.freq ? 1u : 2u; }
+
+static void still_tune(void)
+{
+	static uint8_t last;
+	unsigned i = still_at();
+
+	if (i > 1u) {
+		i = last ^ 1u;
+		s_still[i].f = gVfo.freq;
+		s_still[i].noises = s_still[i].rssis = s_still[i].k = s_still[i].n = 0;
+		s_still[i].read = false;
+	}
+	last = (uint8_t)i;
+}
+
+static const Empty_t *empty_here(void)
+{
+	unsigned i = still_at();
+
+	return i < 2u && s_still[i].read ? &s_still[i].e : &s_band_empty[band_of(gVfo.freq)];
+}
+
+static unsigned empty_noise(void) { return (empty_here()->noise + 4u) / 8u; }
+
+static void gate(bool look)
+{
+	unsigned i = still_at(), idle = empty_noise(), under = BK4819_NoiseOpen(), over = BK4819_NoiseClose();
+	unsigned noise_open = 0, noise_close = 0, glitch_open = 0, glitch_close = 0;
+
+	if (!look && !s_strict && gVfo.squelch && gVfo.squelch <= GATE_LEVELS && s_demod == D_FM && i < 2u && s_still[i].n >= STILL && s_still[i].read
+	    && idle > under + 6u && idle > over + 3u) {
+		unsigned l = gVfo.squelch - 1u, most = idle - 6u - under;
+
+		noise_open = GATE[l].noise_open < most ? GATE[l].noise_open : most;
+		noise_close = noise_open + GATE[l].noise_close - GATE[l].noise_open;
+		if (noise_close > idle - 3u - over)
+			noise_close = idle - 3u - over;
+		glitch_open = GATE[l].glitch_open;
+		glitch_close = GATE[l].glitch_close;
+	}
+	s_gate_open = BK4819_SquelchGate((uint8_t)noise_open, (uint8_t)noise_close, (uint8_t)glitch_open, (uint8_t)glitch_close) && noise_open
+	              ? (uint8_t)(under + noise_open) : 0;
+}
+
+static void still_tick(void)
+{
+	unsigned i = still_at();
+
+	if (i < 2u && s_still[i].n < STILL && ++s_still[i].n == STILL)
+		gate(false);
+}
+
+/* The noise and the level with no station, while the squelch is shut: a reading every 40 ms, and the mean of 12 each half second. The
+ * noise differs from frequency to frequency (48 to 59 on 444 to 468 MHz), so the first of a new one counts whole, as long as it
+ * is noise: 4 over the limit the chip closes at. Less may be a station too weak to open the squelch, which must not soon pass
+ * for nothing, and counts little. The level the same, but the other way round: down fast, up slowly. */
+static void idle_tick(bool sq)
+{
+	static uint8_t turn;
+	unsigned i = still_at();
+	Empty_t *b = &s_band_empty[band_of(gVfo.freq)], *e;
+	int n, l;
+
+	if (sq || s_demod != D_FM || i > 1u || s_still[i].n < 5u || (++turn & 3u))   /* 50 ms for the receiver to settle */
+		return;
+	s_still[i].noises = (uint16_t)(s_still[i].noises + read_noise());
+	s_still[i].rssis = (uint16_t)(s_still[i].rssis + s_rssi);
+	if (++s_still[i].k < 12u)
+		return;
+	n = s_still[i].noises * 8 / 12;
+	l = s_still[i].rssis * 8 / 12;
+	s_still[i].noises = s_still[i].rssis = s_still[i].k = 0;
+	e = &s_still[i].e;
+	if (!s_still[i].read)
+		*e = *b;
+	if (!e->rssi) {
+		e->noise = (uint16_t)n;
+		e->rssi = (uint16_t)l;
+	} else {
+		bool is_noise = n >= (BK4819_NoiseClose() + 4) * 8;
+		int part = !is_noise ? 16 : !s_still[i].read || n > e->noise + 4 * 8 ? 1 : 4;   /* far under what is read now: spoiled by a station */
+
+		e->noise = (uint16_t)(e->noise + (n - e->noise) / part);
+		e->rssi = (uint16_t)(e->rssi + (l - e->rssi) / (l < e->rssi ? 2 : 16));
+	}
+	s_still[i].read = true;
+	*b = *e;
+	gate(false);
+}
+
 /* Squelch the stock way: the thresholds go into the BK4819 (REG_78, open << 8 | close) and the chip's own squelch
  * result, REG_0C bit 1, opens and closes the audio (stock sub_01E4DE3C, read by the squelch-open routine
  * sub_01E4E408). Thresholds: the radio's own (store/calib.h), else level 1 opens at about -122 dBm, each level 5 dB
  * more, 3 dB hysteresis. An RSSI compare in software (the first receiver build) opened only for a blink on a radio
  * (2026-11-21), so the RSSI is now read only for the bar. */
-static void squelch_levels(void)
+static void squelch_levels(bool look)
 {
 	uint8_t o, c;
 
@@ -1161,6 +1343,15 @@ static void squelch_levels(void)
 	sq_levels(&o, &c);
 	BK4819_WriteRegister(BK4819_REG_78, (uint16_t)(o << 8 | c));
 	BK4819_RxBand(gVfo.freq);            /* REG_4F by band (stock V0.04 writes it with REG_78; NRF none) */
+	s_strict = 0;
+	gate(look);
+}
+
+/* The chip says open: with the more forgiving limits (gate()) only when the noise read here says so too, for 60 ms, or 30 if it is
+ * under stock's limit */
+static bool open_sure(void)
+{
+	return !s_gate_open || (s_open_count >= 3 && s_noise_avg / 8u <= (s_open_steps < 6 ? BK4819_NoiseOpen() : s_gate_open));
 }
 
 /* A signal is there, tone or not: the chip's own squelch result (REG_0C bit 1, no tone in it). Dual watch uses it
@@ -1174,14 +1365,20 @@ bool RADIO_Carrier(void)
 {
 	if (s_state == RADIO_TX || s_rx_asleep || s_probe || s_settle)
 		return false;
-	return (s_sq_seen ? s_sq_seen == 2u : BK4819_SquelchOpen()) || (gVfo.squelch && !s_monitor && s_state == RADIO_RX_OPEN);
+	return ((s_sq_seen ? s_sq_seen == 2u : BK4819_SquelchOpen()) && (s_state == RADIO_RX_OPEN || open_sure())) || (gVfo.squelch && !s_monitor && s_state == RADIO_RX_OPEN);
+}
+
+bool RADIO_Opening(void)
+{
+	return s_state == RADIO_RX && !s_rx_asleep && !s_probe && !s_settle && s_open_count && (!s_gate_open || s_noise_avg / 8u <= s_gate_open);
 }
 
 /* The beep's tone off and receive back on (BK4819_Beep turns the chip's receive path off while it plays). */
 static void beep_end(void)
 {
-	s_sq_seen = 0;
+	unread();
 	s_beep_ms = 0;
+	BK4819_BeepLevel(false);           /* out over 2 ms, then off with the amp */
 	BK4819_Beep(0);
 	IO_Amp(AUDIO_BEEP, false);
 	if (s_state != RADIO_TX) {
@@ -1203,34 +1400,234 @@ static void beep_end(void)
  *
  * The level is compared with what has been heard, never with REG_78's open level: on a radio (2026-12-05) the RSSI
  * read a step or more under that level with a strong signal, and a 100 ms compare against it muted the whole signal.
- * The average is held while the audio is cut, so a station that comes back is heard at once. */
+ * The average is held while the audio is cut, so a station that comes back is heard at once.
+ *
+ * Below both, 8 dB under what has been heard and under the level the squelch closes at, the station is gone, not fading
+ * (2026-12-24): muted after 40 ms, and the average is held from the first such reading. Until then it followed the level
+ * down within 80 ms, so a weak station's end, 13 dB over the noise, was never 8 dB under it for long enough, and the rush
+ * lasted until the chip closed: 280 ms with the chip 250 ms late, where a strong station's was cut at 90 (tests/tail_emu.mjs).
+ *
+ * REG_78's levels say nothing where an empty channel reads more than they ask for (2026-12-24, one NRFB radio, its own readings by
+ * RADIO_TailTrace): a station close by ended, the RSSI fell at once from -6 to -102 dBm, and squelch 3 opens at -112. So the
+ * empty channel passed for a carrier, "lost" could not be, and the hiss lasted to the closing, 240 to 320 ms, up to 1.6. The level is
+ * compared with what this radio reads with no station (idle_tick), and with REG_78's only until that is known. And the noise
+ * decides too (noise_gone), as a weak station has the same RSSI as none: it is back to what it was with no station, for 40 ms, or
+ * 30 with the chip closed. */
 #define TAIL_LOSS_TICKS 10u
+#define TAIL_LOST_TICKS 4u
 #define TAIL_WEAKER_TICKS 60u
+#define HISS_STEP 8u                     /* the most one reading counts, a clear jump */
+#define HISS_SLOW 2u                     /* and the least */
+#define HISS_CUT  (4u * HISS_STEP)       /* the chip still open */
+#define HISS_SHUT (3u * HISS_STEP)       /* and closed */
+#define HISS_FADE (8u * HISS_STEP)       /* a station that fades, for FADE_TICKS after each time its noise came and went */
+#define FADE_TICKS 200u
+
+/* The noise (REG_65) of this reading, n: has the station gone? Over stock's closing threshold, whatever the level's (gate()), and 6 over what the station
+ * has had, it may have, and the reading counts 2; three quarters of the way from there to what the noise is with no station, if
+ * that is known, it counts up to 8. So a clear jump takes 4 readings, and noise that is only over the threshold 16: a voice too
+ * loud for the filter or a weak station is noisy too, but not for as long. A reading well under takes it all back, and the
+ * audio is on again. With the chip open for 600 ms all the same, it is how that station sounds. *quiet: a station's reading. */
+static bool noise_gone(bool sq, bool shut, uint8_t n, bool *quiet)   /* shut: the chip has closed, or would with stock's limits */
+{
+	unsigned avg = s_noise_avg / 8u, idle = empty_noise(), lim = BK4819_NoiseClose(), clear, cut;
+
+	if (lim < avg + 6u)
+		lim = avg + 6u;
+	clear = (avg + 3u * idle) / 4u + 2u; /* 2 over that, as the mean of an empty channel is under half of its readings */
+	if (idle <= avg || clear < lim)
+		clear = lim;
+	*quiet = n < lim;
+	if (s_fading)
+		s_fading--;
+	if (n >= lim) {
+		unsigned step = n < clear ? HISS_SLOW : HISS_SLOW + n - clear;
+
+		s_hiss = (uint8_t)(s_hiss + (step > HISS_STEP ? HISS_STEP : step));
+		if (s_hiss > HISS_FADE)
+			s_hiss = HISS_FADE;
+	} else {
+		if (n + 6u < lim) {
+			if (s_hiss >= 2u * HISS_STEP)
+				s_fading = FADE_TICKS;
+			s_hiss = 0;
+		} else if (!s_cut)
+			s_hiss = s_hiss > 4u ? (uint8_t)(s_hiss - 4u) : 0;
+		s_noise_avg = (uint16_t)(s_noise_avg - s_noise_avg / 8u + n);
+	}
+	cut = s_fading ? HISS_FADE : shut ? HISS_SHUT : HISS_CUT;
+	s_hiss_held = s_hiss >= cut && sq ? (uint8_t)(s_hiss_held + 1u) : 0;
+	if (s_hiss_held >= TAIL_WEAKER_TICKS) {
+		s_noise_avg = (uint16_t)(n * 8u);
+		s_hiss = s_hiss_held = 0;
+	}
+	return s_hiss >= cut;
+}
+
+/* ---- what was read, for RADIO_TailWaits (radio.h) */
+static void trace_say(TailWhat_t what)
+{
+	static const uint8_t SET[4] = { BK4819_REG_78, BK4819_REG_4F, BK4819_REG_4D, BK4819_REG_4E };
+
+	for (unsigned i = 0; i < 4u; i++)
+		s_trace.set[i] = BK4819_ReadRegister(SET[i]);
+	s_trace.ms = SYSTEM_Ms();
+	s_trace.freq = gVfo.freq;
+	s_trace.squelch = gVfo.squelch;
+	s_trace.idle = (uint8_t)empty_noise();
+	s_trace.noise = (uint8_t)(s_noise_avg / 8u);
+	s_trace.level = (uint8_t)(s_sig_avg / 16u);
+	s_trace.waits = 50u;
+	s_trace.what = (uint8_t)what;
+}
+
+/* a closed one keeps the readings until it is sent, or for half a second when nobody takes it */
+static bool trace_kept(void)
+{
+	if (s_trace.what != TAIL_CLOSED)
+		return false;
+	if (s_trace.waits && --s_trace.waits)
+		return true;
+	RADIO_TailSent();
+	return false;
+}
+
+static void trace_put(uint8_t a, uint8_t b, uint8_t c)
+{
+	uint8_t *r = s_trace.r[s_trace.at];
+
+	r[0] = a;
+	r[1] = b;
+	r[2] = c;
+	s_trace.at = (uint8_t)((s_trace.at + 1u) % TAIL_READINGS);
+	if (s_trace.n < TAIL_READINGS)
+		s_trace.n++;
+}
+
+/* a reading while a station is heard. One that did not read the chip is put too, so that a reading's place is its time */
+static void trace_heard(uint8_t a, uint8_t b, uint8_t c)
+{
+	if (!s_trace_on || s_state != RADIO_RX_OPEN || !gVfo.squelch || s_monitor || s_demod != D_FM)
+		return;
+	if (trace_kept()) {
+		s_trace.late = s_trace.late < 255u ? (uint8_t)(s_trace.late + 1u) : 255u;
+		return;
+	}
+	trace_put(a, b, c);
+	if (s_trace.n == TAIL_FIRST && !s_trace.what)
+		trace_say(TAIL_OPENED);
+	else if (s_trace.n > TAIL_READINGS - 4u && s_trace.what == TAIL_OPENED)
+		s_trace.what = TAIL_NONE;        /* not taken, and its readings are about to be written over */
+}
+
+/* the squelch closed, or 0: one second of every five, on one frequency (dual watch and a scan look at others meanwhile) */
+static void trace_quiet(bool sq)
+{
+	if (!s_trace_on || s_demod != D_FM || trace_kept())
+		return;
+	if (++s_quiet < 400u)
+		return;
+	if (s_quiet == 400u) {
+		s_trace.what = TAIL_NONE;
+		s_trace.n = s_trace.at = 0;
+		s_trace.freq = gVfo.freq;
+	}
+	if (!(s_quiet & 1u) && gVfo.freq == s_trace.freq) {
+		trace_put((uint8_t)(s_rssi / 2u > 255u ? 255u : s_rssi / 2u), (uint8_t)(read_noise() | (sq ? 0x80u : 0u)),
+		          (uint8_t)(read_glitch() / 2u | (s_rssi & 1u) << 7));
+		if (s_trace.n == TAIL_READINGS) {
+			trace_say(TAIL_QUIET);
+			s_quiet = 0;
+		}
+	}
+	if (s_quiet >= 1000u)
+		s_quiet = 0;
+}
+
+void RADIO_TailTrace(bool on)
+{
+	s_trace_on = on;
+	RADIO_TailSent();
+}
+
+const TailTrace_t *RADIO_TailWaits(void) { return s_trace.what ? &s_trace : 0; }
+
+void RADIO_TailSent(void)
+{
+	if (s_trace.what != TAIL_OPENED)     /* its readings go on: they may be a closing's */
+		s_trace.n = 0;
+	s_trace.what = TAIL_NONE;
+}
+
+/* the chip's limits while a station is heard: stock's as soon as only noise is left, and for one that only the closing limit holds */
+static void gate_heard(bool hiss, uint8_t n)
+{
+	uint8_t strict = s_strict == 2u ? 2u : hiss;
+	unsigned i = still_at(), none = empty_noise(), most = s_gate_open + 3u;
+
+	s_noise_slow = (uint16_t)(s_noise_slow - s_noise_slow / 64u + n);
+	if (none && most > none - 3u)        /* as noisy as an empty channel, or 3 over the opening limit */
+		most = none - 3u;
+	if (s_gate_open && !hiss && s_noise_slow / 64u >= most) {
+		strict = 2;
+		if (i < 2u && s_noise_slow / 8u < s_still[i].e.noise)   /* what an empty channel is here, then */
+			s_still[i].e.noise = (uint16_t)(s_noise_slow / 8u);
+	}
+	if (strict != s_strict) {
+		s_strict = strict;
+		gate(false);
+	}
+}
+
 static void tail_cut(bool sq)
 {
-	uint8_t o, c;
-	bool drop, faded, cut;
+	uint8_t o, c, n = 0;
+	unsigned none = empty_here()->rssi / 8u, noise = empty_noise();
+	bool faded, lost, there, cut, hiss = false, quiet = true;
+	static uint8_t lost_n, over;
+	uint8_t glitch = 0;
 
 	sq_levels(&o, &c);
+	if (none) {                          /* 6 dB over an empty channel is a carrier, under that it may be none */
+		o = c = (uint8_t)(none + 12u > 255u ? 255u : none + 12u);
+	}
+	if (s_demod == D_FM) {
+		n = read_noise();
+		if (s_gate_open || s_strict || s_trace_on)
+			glitch = read_glitch();
+		/* with the more forgiving limits the chip still says open where stock's would have closed, after 8 readings in a row over
+		 * one of them (the readings of one radio beside its squelch bit): the tail goes by that, or it were longer. Not with a
+		 * carrier there by its level: that is a voice too loud for the filter */
+		over = !(s_gate_open || s_strict) || s_rssi >= o || (n <= BK4819_NoiseClose() && glitch <= BK4819_GlitchClose()) ? 0
+		       : over < 255u ? (uint8_t)(over + 1u) : over;
+		hiss = noise_gone(sq, !sq || over >= 8u, n, &quiet);
+		gate_heard(hiss, n);
+	}
 	faded = s_demod == D_FM && s_rssi + 16u <= s_sig_avg / 8u;   /* 8 dB under what has been heard */
-	drop = faded && s_rssi < o;
-	if (sq) {                            /* the chip says a signal is there: a dip is not the station gone */
-		if (!s_cut)                      /* held while cut: the level a station has to come back to */
+	lost = faded && s_rssi < c;
+	there = s_rssi >= o || (noise && quiet);                     /* a carrier by its level, or still the station by its noise */
+	lost_n = !lost ? 0 : lost_n < 255u ? (uint8_t)(lost_n + 1u) : lost_n;
+	if (sq && over < 8u) {               /* the chip says a signal is there: a dip is not the station gone */
+		if (!s_cut && !lost && quiet)    /* held while cut: the level a station has to come back to */
 			s_sig_avg = s_sig_avg ? (uint16_t)(s_sig_avg - s_sig_avg / 8u + s_rssi) : (uint16_t)(s_rssi * 8u);
 		s_gone = faded ? (s_gone < 255u ? (uint8_t)(s_gone + 1u) : s_gone) : 0;
 		if (s_gone >= TAIL_WEAKER_TICKS) {
 			s_sig_avg = (uint16_t)(s_rssi * 8u);
-			s_gone = 0;
+			s_gone = lost_n = 0;
 		}
-		cut = s_gone >= TAIL_LOSS_TICKS;
+		cut = s_gone >= TAIL_LOSS_TICKS || lost_n >= TAIL_LOST_TICKS || hiss;
 	} else {
-		if (s_rssi >= o && !drop) {      /* closed, but the level says a carrier is still there (a fade, not a tail) */
+		if (there) {                     /* closed, but a station is still there (a fade, not a tail): then the noise decides */
 			s_gone = 0;
-			s_sig_avg = s_sig_avg ? (uint16_t)(s_sig_avg - s_sig_avg / 8u + s_rssi) : (uint16_t)(s_rssi * 8u);
+			if (quiet)
+				s_sig_avg = s_sig_avg ? (uint16_t)(s_sig_avg - s_sig_avg / 8u + s_rssi) : (uint16_t)(s_rssi * 8u);
 		} else if (s_gone < 255u)
 			s_gone++;
-		cut = s_gone >= 3u;
+		cut = s_gone >= 3u || hiss;
 	}
+	if (s_trace_on)
+		trace_heard((uint8_t)(s_rssi / 2u > 254u ? 254u : s_rssi / 2u), (uint8_t)(n | (sq ? 0x80u : 0u)),
+		            (uint8_t)(glitch / 2u | (cut ? 0x80u : 0u)));
 	if (cut != s_cut) {
 		s_cut = cut;
 		if (!s_beep_ms)
@@ -1238,13 +1635,11 @@ static void tail_cut(bool sq)
 	}
 }
 
-/* What a 10 ms step counts as time alone: the roger notes, the RPT TAIL mute, the beep's length, the wait after a wake.
- * False: the chip is not read this step. */
+/* What a 10 ms step counts as time alone: the RPT TAIL mute, the beep's length, the wait after a wake. False: the chip
+ * is not read this step. */
 static bool tick_time(void)
 {
 	s_sq_seen = 0;                       /* known again only if this step reads the chip */
-	if (s_state == RADIO_TX)
-		roger_tick();
 	if (s_mute_ms && (s_mute_ms = s_mute_ms > 10u ? (uint16_t)(s_mute_ms - 10u) : 0) == 0 && s_state == RADIO_RX_OPEN)
 		audio(true);
 	if (s_beep_ms) {
@@ -1265,25 +1660,77 @@ static bool tick_time(void)
  * below are counts of readings 10 ms apart, and the same instant read three times over is not 30 ms of anything. Read
  * back to back, one closed squelch bit on a voice peak muted a signal that was being heard (radio, 2026-12-20: "the
  * reception cuts out on each button press" in the menu, BEEP OFF), 15 of them closed the squelch, and two low lock
- * bits started a calibration. The caller ends the row with one RADIO_Tick, which reads. */
-void RADIO_TickLate(void) { (void)tick_time(); }
+ * bits started a calibration. The caller ends the row with one RADIO_Tick, which reads. A screen drawn has read it on the way,
+ * 10 ms apart (RADIO_Sample): such a step has its own reading. */
+static void step(void);
+
+void RADIO_TickLate(void)
+{
+	if (s_samples) {                     /* read in the draw: a step like any other */
+		Sample_t s = s_sample[0];
+
+		s_samples--;
+		for (unsigned i = 0; i < s_samples; i++)
+			s_sample[i] = s_sample[i + 1u];
+		s_with = &s;
+		step();
+		s_with = 0;
+		return;
+	}
+	(void)tick_time();
+	if (s_open_count && s_open_steps < 200u)
+		s_open_steps++;
+	trace_heard(0xFFu, 0xFFu, 0xFFu);
+}
 
 void RADIO_Tick(void)
+{
+	s_samples = 0;                       /* more than the pass owes: the chip says it better now */
+	step();
+}
+
+/* After every block the LCD's driver sends (app.c lcd_after): a reading when one is due. Only where RADIO_Tick would take it, in FM
+ * and with the squelch deciding; the tone scan goes by the time since its own last step, so it is left to that. */
+void RADIO_Sample(void)
+{
+	uint32_t now;
+	Sample_t *s = &s_sample[s_samples];
+
+	if (s_samples >= SAMPLES || (s_state != RADIO_RX && s_state != RADIO_RX_OPEN) || s_beep_ms || s_rx_asleep || s_probe
+	    || s_parked || s_overlay || s_settle || s_cw_tx.active || s_ts || s_monitor || !gVfo.squelch || s_demod != D_FM)
+		return;
+	now = SYSTEM_Ms();
+	if (s_stepped) {                     /* the pass has just read it: from here on */
+		s_stepped = false;
+		s_read_ms = now;
+	}
+	if (now - s_read_ms < 10u)
+		return;
+	s_read_ms = now;
+	s->r0c = BK4819_ReadRegister(BK4819_REG_0C);
+	s->rssi = BK4819_GetRSSI();
+	s->noise = BK4819_GetNoise();
+	s->glitch = BK4819_GetGlitch();
+	s_samples++;
+}
+
+static void step(void)
 {
 	uint16_t r0c;
 	bool sq;
 
-	if (!tick_time())
+	if (!tick_time()) {
+		trace_heard(0xFFu, 0xFFu, 0xFFu);
 		return;
+	}
 	/* REG_0C once for the step: the lock bit, the squelch bit and the sub-audio bits all come from this read */
-	r0c = BK4819_ReadRegister(BK4819_REG_0C);
+	s_stepped = true;
+	r0c = s_with ? s_with->r0c : BK4819_ReadRegister(BK4819_REG_0C);
 	sq = (r0c & BK4819_REG0C_SQUELCH) != 0;
 	s_sq_seen = sq ? 2u : 1u;
 	rx_lock_tick(r0c);
-	s_rssi = BK4819_GetRSSI();
-	demod(demod_of());                   /* AM FIX turned on or off */
-	if (s_demod == D_FIX)
-		am_fix();
+	s_rssi = s_with ? s_with->rssi : BK4819_GetRSSI();
+	demod(demod_of());
 	cw_level(sq);
 	if (gVfo.squelch == 0 || s_monitor) {
 		if (s_look == 1)                 /* MONITOR pressed while looking: the sub-audio off again */
@@ -1293,6 +1740,8 @@ void RADIO_Tick(void)
 			s_cut = false;
 			audio(true);
 		}
+		if (gVfo.squelch == 0)
+			trace_quiet(sq);
 		return;
 	}
 	/* Tone squelch: heard for 30 ms to open, missing for 200 ms to close (DCS and CTCSS decoders drop out briefly
@@ -1308,16 +1757,33 @@ void RADIO_Tick(void)
 				s_tone_heard = false;
 		}
 	}
+	still_tick();
 	tone_look();                         /* of the signal open before this tick's change; it starts a tick later */
 	tscan_tick();
 	if (s_state == RADIO_RX) {
-		s_open_count = sq ? s_open_count + 1 : 0;
-		if (s_open_count >= 3 && s_tone_heard) {
+		idle_tick(sq);
+		trace_quiet(sq);
+		if (sq && s_gate_open) {             /* the last few readings of the noise, the newest half of it */
+			uint16_t n = (uint16_t)(read_noise() * 8u);
+			s_noise_avg = s_open_count ? (uint16_t)((s_noise_avg + n) / 2u) : n;
+		}
+		s_open_count = sq ? s_open_count + (s_open_count < 200u) : 0;
+		s_open_steps = !s_open_count ? 0u : s_open_count == 1u ? 1u : (uint8_t)(s_open_steps + (s_open_steps < 200u));
+		if (s_open_count >= 3 && s_tone_heard && open_sure()) {
 			s_state = RADIO_RX_OPEN;
 			s_close_count = 0;
 			s_cut = false;
 			s_gone = 0;
 			s_sig_avg = (uint16_t)(s_rssi * 8u);
+			s_noise_avg = (uint16_t)(s_demod == D_FM ? read_noise() * 8u : 0u);
+			s_noise_slow = (uint16_t)(s_noise_avg * 8u);
+			s_hiss = s_hiss_held = s_fading = 0;
+			s_trace.late = 0;
+			s_quiet = 0;
+			if (s_trace.what != TAIL_CLOSED) {
+				s_trace.what = TAIL_NONE;
+				s_trace.n = 0;
+			}
 			if (!s_beep_ms)
 				audio(true);
 		}
@@ -1325,6 +1791,14 @@ void RADIO_Tick(void)
 		tail_cut(sq);
 		s_close_count = !sq ? s_close_count + 1 : 0;
 		if (s_close_count >= 15 || !s_tone_heard) {         /* 150 ms of quiet, or the tone gone */
+			if (s_trace_on && s_demod == D_FM && s_trace.n && s_trace.what != TAIL_CLOSED) {
+				s_trace.id++;
+				trace_say(TAIL_CLOSED);
+			}
+			if (s_strict) {
+				s_strict = 0;
+				gate(false);
+			}
 			s_state = RADIO_RX;
 			s_open_count = 0;
 			s_cut = false;
@@ -1424,7 +1898,7 @@ bool RADIO_StartTx(void)
 	s_rx_asleep = false;
 	s_probe = s_listen = false;    /* the TX set-up writes REG_37 again (BK4819_TxOn) */
 	s_probe_band = (Band_t)0xFF;
-	s_sq_seen = 0;
+	unread();
 	s_state = RADIO_TX;
 	BK4819_SetFrequency(tx_freq());
 	BK4819_SetFilterBandwidth(gVfo.narrow);
@@ -1536,7 +2010,7 @@ static bool cw_receive_gap(void)
 	uint32_t tps = SYSTEM_TicksPerSec();
 
 	/* cw_force_off has closed the gate and zeroed the bias after the fall. */
-	s_sq_seen = 0;
+	unread();
 	BK4819_WriteRegister(BK4819_REG_30, 0);
 	front_end_off();
 	if (cw_wait(SYSTEM_Raw(), cw_ticks(tps, 1u), cw_ticks(tps, 1u)) == CW_WAIT_FAILED)
@@ -1638,7 +2112,7 @@ bool RADIO_CwPrepare(void)
 	uint32_t begin = pulses ? SYSTEM_Raw() : 0;
 
 	s_cw_tx.pll_fault = false;
-	s_sq_seen = 0;
+	unread();
 	if (!s_cw_tx.active) {
 		if (s_state == RADIO_TX || RADIO_CwTxRefusalAt(tx_freq()))
 			return false;              /* the radio is keyed by something else, or the checks say no */
@@ -1805,8 +2279,10 @@ static const uint16_t DTMF_HZ[16][2] = {
 static const uint16_t SINGLE_HZ[4] = { 1000, 1450, 1750, 2100 };
 /* s_txmon: heard locally; s_txbk: through the BK4819's own monitor (no DAC, or APRS), else through the MCU's DAC */
 static bool s_txtone, s_txmon, s_txdual, s_txbk;
+static bool s_txquiet;                   /* faded out (BK4819_TxToneFade): a gap, or not yet in; the words kept */
+static uint16_t s_tx70;                  /* REG_70 with the gains, from BK4819_TxTonesQuiet */
 static uint8_t  s_roger;                 /* the roger's note now, from 1; 0 = none */
-static uint16_t s_roger_ms;
+static uint32_t s_roger_due;             /* SYSTEM_Ms when that note has had its length */
 static bool     s_roger_tail;            /* the squelch tail tone when it ends */
 
 /* The local sound of a sent tone. Stock monitors it through the BK4819 (TX mode 4, AF out at a fixed low gain); on
@@ -1827,12 +2303,24 @@ static void tx_local(uint16_t hz1, uint16_t hz2)
 	s_txbk = true;
 }
 
-/* The generator on with the mic out, a first pitch pair, heard locally or not (dac: may use the MCU's DAC) */
+/* The tones in or out on the air over 3 ms (2026-12-22): a gap or a stop fades out with the words kept, and the next
+ * tone fades in. Each edge blocks for its 3 ms; a pitch change with the tone in is a word change, no dip. */
+static void tone_edge(bool up)
+{
+	if (s_txquiet == up) {
+		s_txquiet = !up;
+		BK4819_TxToneFade(s_tx70, up);
+	}
+}
+
+/* The generator on with the mic out, a first pitch pair, heard locally or not (dac: may use the MCU's DAC). It starts
+ * at gain 0, so the words and REG_30 go in over silence; the caller brings it in with tone_edge. */
 static void tx_tone_begin(bool dual, uint16_t hz1, uint16_t hz2, uint16_t w1, uint16_t w2, bool monitor, bool dac)
 {
 	pitch_off();
 	RADIO_TxToneOff();
-	BK4819_TxTonesOn(dual);
+	s_tx70 = BK4819_TxTonesQuiet(dual);
+	s_txquiet = true;
 	BK4819_TxTonePair(w1, w2);
 	BK4819_TxToneMode(true);
 	if (monitor) {
@@ -1858,6 +2346,7 @@ static bool tx_tone(uint8_t code, bool monitor, bool dac)
 			BK4819_TxTonePair(BK4819_ToneWord(lo), BK4819_ToneWord(hi));
 			if (monitor)
 				tx_local(lo, hi);
+			tone_edge(true);             /* after a gap */
 			return true;
 		}
 		tx_tone_begin(true, lo, hi, BK4819_ToneWord(lo), BK4819_ToneWord(hi), monitor, dac);
@@ -1865,6 +2354,7 @@ static bool tx_tone(uint8_t code, bool monitor, bool dac)
 		tx_tone_begin(false, SINGLE_HZ[code - 17], 0,
 		              (uint16_t)((uint32_t)(SINGLE_HZ[code - 17] / 10u) * 1032444u / 10000u), 0,   /* stock sub_01E40B52 */
 		              monitor, dac);
+	tone_edge(true);
 	return true;
 }
 
@@ -1915,38 +2405,49 @@ bool RADIO_TxPitch(uint16_t hz1, uint16_t hz2)
 	return true;
 }
 
+/* A gap: faded out, the words kept (until 2026-12-22 the words went to 0 at full gain, which stopped the generator
+ * wherever it was). */
 void RADIO_TxToneSilence(void)
 {
 	if (!s_txtone)
 		return;
-	BK4819_TxTonePair(0, 0);
+	tone_edge(false);
 	if (s_txmon && !s_txbk && gRadioToneHook)
 		(void)gRadioToneHook(0, 0, TX_LOCAL_MS);   /* silence, the amp kept on: no pop between codes */
 }
 
-void RADIO_TxToneOff(void)
+/* Faded out first, then the generators off in the stock order (words 0, REG_24, REG_70 = 0), then the mic back (mic)
+ * or left out until RADIO_EndTx */
+static void tx_tone_off(bool mic)
 {
 	s_roger = 0;
 	if (!s_txtone)
 		return;
+	tone_edge(false);
 	BK4819_TxTonesOff();
 	if (s_txbk) {
-		BK4819_TxMonitor(false);
+		if (mic)
+			BK4819_TxMonitor(false);
+		else
+			BK4819_SetAF(BK4819_AF_MUTE);   /* the monitor off as BK4819_TxMonitor(false), REG_30 left */
 		rx_level(gVfo.narrow);
 		IO_Amp(AUDIO_TONE, false);
 	} else {
 		if (s_txmon && gRadioToneHook)
 			(void)gRadioToneHook(0, 0, 0);
-		BK4819_TxToneMode(false);         /* the mic back */
+		if (mic)
+			BK4819_TxToneMode(false);     /* the mic back */
 	}
 	s_txtone = s_txmon = s_txbk = false;
 }
 
+void RADIO_TxToneOff(void) { tx_tone_off(true); }
+
 bool RADIO_TxToneOn(void) { return s_txtone; }
 
 /* Roger beep: stock's two pitches, 1000 Hz then 850 Hz, each RADIO_ROGER_NOTE_MS (stock: 40 ms, which was too short
- * to be heard on the air once the transmitter had settled). Played by RADIO_Tick, so nothing blocks. */
-typedef struct { uint16_t hz, ms; } RogerNote_t;   /* hz 0: a gap, the generator left on and silent */
+ * to be heard on the air once the transmitter had settled). Played by RADIO_TonePoll, so only its 3 ms edges block. */
+typedef struct { uint16_t hz, ms; } RogerNote_t;   /* hz 0: a gap, the generator faded out with its word kept */
 static const RogerNote_t ROGER_STOCK[] = { { 1000, RADIO_ROGER_NOTE_MS }, { 850, RADIO_ROGER_NOTE_MS } };
 static const RogerNote_t ROGER_CHIRP1[] = { { 1760, 30 }, { 0, 30 }, { 1760, 30 }, { 0, 30 }, { 1760, 30 } };
 static const RogerNote_t ROGER_CHIRP2[] = { { 911, 40 }, { 1800, 40 }, { 911, 40 }, { 1800, 40 }, { 911, 40 } };
@@ -1966,6 +2467,18 @@ uint16_t RADIO_RogerMs(uint8_t style)
 	return ms;
 }
 
+/* Note i's deadline, read just before its edge. Its length runs from the middle of its edge to the middle of the
+ * next, as a receiver hears it, and is never short. A fade's middle (its third step) comes 1 to 1.2 ms in; a new
+ * pitch with the tone in, between two tones, is a word write, heard at once. Two fades, or two words, need nothing;
+ * a fade then a word 2 ms more, a word then a fade 1 ms less. */
+static uint32_t roger_due(uint8_t i)
+{
+	const RogerNote_t *n = ROGERS[s_roger_style].note;
+	bool word_in = i && n[i].hz && n[i - 1].hz, word_out = i + 1u < ROGERS[s_roger_style].n && n[i].hz && n[i + 1].hz;
+
+	return SYSTEM_Ms() + n[i].ms + (!word_in && word_out ? 2u : 0u) - (word_in && !word_out ? 1u : 0u);
+}
+
 bool RADIO_RogerAs(uint8_t style, bool tail_after)
 {
 	if (s_state != RADIO_TX || s_cw_tx.active)
@@ -1976,8 +2489,9 @@ bool RADIO_RogerAs(uint8_t style, bool tail_after)
 	tx_tone_begin(false, hz, 0, BK4819_ToneWord(hz), 0, true, true);
 	s_roger_style = style;
 	s_roger = 1;
-	s_roger_ms = ROGERS[style].note[0].ms;
 	s_roger_tail = tail_after;
+	s_roger_due = roger_due(0);
+	tone_edge(true);
 	return true;
 }
 
@@ -1985,19 +2499,30 @@ bool RADIO_Roger(bool tail_after) { return RADIO_RogerAs(RADIO_ROGER_STOCK, tail
 
 bool RADIO_RogerBusy(void) { return s_roger != 0; }
 
-static void roger_tick(void)
+/* The roger on deadlines (2026-12-22): a note ends once the clock has passed its deadline (roger_due, from the start
+ * of its edge or word), and a call moves one note at most. A late call lengthens a note; none is cut short or left out.
+ * The clock counts whole ms, so a note ends a whole ms past its deadline: up to 2 ms long, never short. Until then
+ * RADIO_Tick counted the notes in 10 ms steps, and after a slow pass app.c ran the owed steps back to back, which
+ * shortened or skipped CHIRP 1's 30 ms notes on the air. */
+void RADIO_TonePoll(void)
 {
-	if (!s_roger || (s_roger_ms = s_roger_ms > 10u ? (uint16_t)(s_roger_ms - 10u) : 0) != 0)
+	if (!s_roger || (int32_t)(SYSTEM_Ms() - s_roger_due) <= 0)
 		return;
 	if (s_roger < ROGERS[s_roger_style].n) {
-		const RogerNote_t *n = &ROGERS[s_roger_style].note[s_roger++];
-		s_roger_ms = n->ms;
-		BK4819_TxTonePair(n->hz ? BK4819_ToneWord(n->hz) : 0u, 0);
+		uint8_t i = s_roger++;
+		const RogerNote_t *n = &ROGERS[s_roger_style].note[i];
 		if (!s_txbk && gRadioToneHook)
 			(void)gRadioToneHook(n->hz, 0, TX_LOCAL_MS);
+		if (n->hz)
+			BK4819_TxTonePair(BK4819_ToneWord(n->hz), 0);
+		s_roger_due = roger_due(i);
+		tone_edge(n->hz != 0);           /* a gap fades out with its word kept, the next tone in; a pitch alone: none */
 		return;
 	}
-	RADIO_TxToneOff();                   /* s_roger = 0 */
+	/* The roger ends a transmission (app.c tx_release): the mic stays out (REG_30 0xC3FA) through the tail until
+	 * RADIO_EndTx, so no step of the mic's noise comes before the tail (2026-12-22). Its own change: to undo it, call
+	 * RADIO_TxToneOff here again. */
+	tx_tone_off(false);                  /* s_roger = 0 */
 	if (s_roger_tail)
 		RADIO_TxTail();
 }
@@ -2048,15 +2573,35 @@ static void beep(uint16_t hz, uint16_t ms, bool chip)
 		return;                          /* the MCU's DAC played it (app.c): the BK4819 untouched */
 	if (s_probe || s_parked || !chip)
 		return;
+	if (s_beep_ms)
+		BK4819_BeepLevel(false);         /* a beep still playing goes out first */
+	BK4819_Beep(hz);                     /* set up at gain 0: REG_30's step is not heard */
 	IO_Amp(AUDIO_BEEP, true);
-	BK4819_Beep(hz);
-	s_sq_seen = 0;
+	BK4819_BeepLevel(true);              /* then the tone in over 2 ms */
+	unread();
 	s_beep_ms = ms;
 }
 
 void RADIO_Beep(uint16_t hz, uint16_t ms) { beep(hz, ms, true); }
 
+bool (*gRadioBeepSeqHook)(const BeepNote_t *n, uint8_t count);
+
+void RADIO_BeepSeq(const BeepNote_t *n, uint8_t count)
+{
+	if (!count || s_state == RADIO_TX || s_overlay)
+		return;                          /* as beep() */
+	if (gRadioBeepSeqHook && gRadioBeepSeqHook(n, count))
+		return;
+	beep(n->hz, n->ms, true);
+}
+
+void RADIO_BeepSeqStop(const BeepNote_t *n)
+{
+	if (gRadioBeepSeqHook)
+		(void)gRadioBeepSeqHook(n, 0);
+}
+
 /* The key beep. The MCU's DAC mixes it over a station. The BK4819's own tone needs the chip's receive path off for
  * its length, and a calibration after it: not worth a hole in a station that is being heard, so it is left out then
  * (squelch 0 is noise, not a station). Warnings (RADIO_Beep) still play either way. */
-void RADIO_KeyBeep(void) { beep(1000, 40, s_state != RADIO_RX_OPEN || !gVfo.squelch); }
+void RADIO_KeyBeep(void) { beep(RADIO_KEY_BEEP_HZ, RADIO_KEY_BEEP_MS, s_state != RADIO_RX_OPEN || !gVfo.squelch); }

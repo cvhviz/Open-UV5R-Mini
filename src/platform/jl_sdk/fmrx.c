@@ -3,12 +3,13 @@
 #include "platform/jl_sdk/fmrx.h"
 #include "app/apps.h"
 #include "bsp/ac695n.h"
+#include "driver/crash.h"
 #include "driver/io.h"
 #include "driver/irq.h"
-#include "driver/st7735s.h"
 #include "driver/system.h"
 #include "driver/uart.h"
 #include "driver/wire.h"
+#include "radio/radio.h"
 #include "radio/rds.h"
 
 static void ls(const char *s);
@@ -235,6 +236,7 @@ static void exc_log(uint32_t n, uint32_t pc, uint32_t rs);
 		gFmCrumb.exc = (n) + 1u;                                                        \
 		gFmCrumb.exc_pc = pc;                                                           \
 		gFmCrumb.exc_rets = rs;                                                         \
+		CRASH_Note((n), pc, rs);             /* the next start shows it (driver/crash.h) */ \
 		exc_log((n), pc, rs);                                                           \
 		if (gFmExc)                                                                     \
 			gFmExc((n), pc, rs);                                                        \
@@ -320,8 +322,36 @@ static void stall_log(uint32_t pc)
 	lend();
 }
 
+__attribute__((section(".ramfunc.fm"), noinline)) static int32_t fm_mix(int32_t y);   /* a beep over the station */
+static bool s_fmix;                      /* fm_mix wanted (the key beeps' section) */
+static void fm_mix_clear(void);
+
+/* The station's sound for app/audiolink.c (FMRX_Listen): pairs of the 48 kHz samples, a quarter as large. Its filter takes what they
+ * leave above its own rate */
+static void (*volatile s_lis)(const int16_t *x, uint32_t n);
+static int16_t  s_lis_blk[32];
+static int32_t  s_lis_was;
+static uint8_t  s_lis_n;                 /* samples so far, two for each of the block's */
+
+__attribute__((section(".ramfunc.fm"))) static void lis_put(int32_t y)
+{
+	void (*f)(const int16_t *, uint32_t) = s_lis;
+
+	if (!(s_lis_n++ & 1u)) {
+		s_lis_was = y;
+		return;
+	}
+	s_lis_blk[(s_lis_n >> 1) - 1u] = (int16_t)((s_lis_was + y) >> 3);
+	if (s_lis_n == 64u) {
+		s_lis_n = 0;
+		if (f)
+			f(s_lis_blk, 32);
+	}
+}
+
 /* Called by JieLi's FM interrupt with the demodulated audio: len bytes of interleaved 16-bit left/right at 41.7 kHz
- * (32 frames). Mono, volume, and 41.7 -> 48 kHz by straight-line interpolation. */
+ * (32 frames). Mono, volume, and 41.7 -> 48 kHz by straight-line interpolation; a beep mixed in (fm_mix), then one
+ * clamp. */
 __attribute__((section(".ramfunc.fm"))) void fm_sample_output_handler(int16_t *buf, int len)
 {
 	int16_t out[48];
@@ -410,7 +440,11 @@ __attribute__((section(".ramfunc.fm"))) void fm_sample_output_handler(int16_t *b
 			peak = a;
 		while (s_phase < 65536u) {
 			int32_t y = s_prev + (int32_t)(((int64_t)(x - s_prev) * (int32_t)s_phase) >> 16);
+			if (s_lis)
+				lis_put(y);
 			y = y * vol / 160;
+			if (s_fmix)
+				y = fm_mix(y);
 			if (y > 32767)
 				y = 32767;
 			else if (y < -32768)
@@ -1089,8 +1123,30 @@ static void rate_fix(void)
 
 static bool s_beep;                      /* the DAC is open for key beeps only (FMRX_Beep) */
 
+/* DAA_CON1 bits 21 and 25: the right output's two enables, as JieLi's audio_dac_ch_mute and dac_analog_close clear them. Measured on
+ * one NRF radio, 2026-12-24 (tests/soundpin_app.c 1.2, Bluetooth on): with both off the pin rests at 402 of 1023, as when it is
+ * driven, and the receiver's hiss swings it 107 to 698; with bit 25 alone off it is still held; with the whole analog side closed it
+ * rests at 0 and the lower half of the sound is cut off. */
+#define DAA_CON1  REG32(0x001E19C4u)
+#define OUT_RIGHT (1u << 21 | 1u << 25)
+static bool s_out_off;                   /* the two are off now */
+
+static void out_drive(bool on)
+{
+	uint32_t irq;
+
+	if (on != s_out_off)
+		return;
+	irq = IRQ_Save();
+	DAA_CON1 = on ? DAA_CON1 | OUT_RIGHT : DAA_CON1 & ~OUT_RIGHT;
+	s_out_off = !on;
+	IRQ_Restore(irq);
+}
+
 bool FMRX_Open(uint32_t khz, uint32_t mode)
 {
+	if (mode & FMRX_RX)
+		AUDIO_Release();                 /* Listen may read the converter now, which the receiver's calibration needs */
 	if (s_open && s_beep && mode != FMRX_DAC)
 		FMRX_Close();                    /* the FM radio takes the DAC from the beeps */
 	if (s_open)
@@ -1108,7 +1164,7 @@ bool FMRX_Open(uint32_t khz, uint32_t mode)
 	FMGLUE_HeapReset();
 	for (unsigned i = 0; i < sizeof fm_adc_dat; i++)
 		fm_adc_dat[i] = 0;
-	if (!bt_on())                        /* Bluetooth (bt_le.c) keeps its interrupts while key beeps open and close */
+	if (!bt_on() && !WIRE_On())          /* Bluetooth (bt_le.c) and the receive wire keep theirs while key beeps open and close */
 		IRQ_Init();
 	IRQ_SetVector(0, exc0);              /* the core's exceptions go through the same table (JieLi's hwi.h) */
 	IRQ_SetVector(1, exc1);
@@ -1207,13 +1263,14 @@ void FMRX_Close(void)
 	s_tap = 0;
 	if (!s_open)
 		return;
+	out_drive(true);                     /* closed and opened as ever: nobody finds an output left off */
 	s_open = false;
 	crumb(100);
 	if (s_mode & FMRX_RX)
 		fm_inside_off();
 	IRQ_GlobalOff();
 	if (!bt_on())                        /* Bluetooth (bt_le.c) keeps its interrupts while key beeps open and close */
-		IRQ_Init();
+		IRQ_InitKeep();                  /* the exceptions' handlers stay: closed, a crash left nothing but RESTARTED */
 	crumb(101);
 	if (s_mode & FMRX_DAC) {
 		audio_dac_stop(DAC);
@@ -1223,6 +1280,7 @@ void FMRX_Close(void)
 	if (s_beep)
 		IO_Amp(AUDIO_BEEP, false);
 	s_beep = false;
+	fm_mix_clear();                      /* no beep over the station left for the next time */
 	clock_back();
 	FMGLUE_HeapReset();
 	s_st.step = 0;
@@ -1248,7 +1306,7 @@ bool FMRX_TooFast(void) { return s_too_fast; }
  * - the hold is counted in samples of silence put into the ring behind the tone. The ring holds 1024 samples, so
  *   once more than that have gone in after the tone's last sample, that sample has been played, however long any
  *   pass took. Nothing is counted while tone is still waiting to go in;
- * - while the amp is on, the LCD's driver calls beep_pump after every block it sends (gLcdAfter, as the wire's
+ * - the LCD's driver calls FMRX_Pump after every block it sends (app.c's lcd_after on gLcdAfter, as the wire's
  *   interrupt feeds an app's sound), so the ring is kept fed through the draw: the tone has no hole, the silence
  *   behind it is real zeros and not an empty ring, and the amp goes off in the draw when the tail is in, not at
  *   the end of a long pass;
@@ -1258,15 +1316,99 @@ bool FMRX_TooFast(void) { return s_too_fast; }
 #define BEEP_TAIL_MS 30u                 /* silence behind the tone before the amp goes off: the ring (21 ms) and some */
 #define BEEP_TAIL    ((uint16_t)(BEEP_TAIL_MS * (DAC_RATE / 1000u)))
 #define BEEP_STALL_MS 300u               /* the amp on and nothing taken by the DAC for this long: the beep is ended */
-static const int16_t BEEP_SIN[32] = {
+/* The tone (2026-12-22): a 32-step sine read with a straight line between two steps (its worst spur -56 dBc; read
+ * step by step it was -28 dBc, a buzz at 6-8 kHz on 1300-1800 Hz). The phase runs on from one note to the next, so a
+ * change of pitch has no step in the wave. A sound starts and ends on a raised-cosine edge of BEEP_EDGE samples, from
+ * whatever level the last note left; a second tone (a DTMF pair) comes in and goes out over the same length. Each
+ * note keeps its length: the edges are inside it. Until then each note started at phase 0 and stopped dead: ticks at
+ * the END BEEP's note changes, on the local roger and between the codes of a PTT-ID. */
+/* A sound of several notes (FMRX_BeepSeq, END BEEP) goes on to its next note here, in the same block, when a note's
+ * last sample is in: each note is exactly its ms x 48 samples, whatever the main loop's pass. Until 2026-12-22 app.c
+ * started each note a pass before the last one ended, so at a 10 ms pass CHIRP's 20 ms notes lasted 10 ms. Two notes
+ * with a pitch go on with no dip; a rest (hz 0) is silent, the note before it fades out inside its own length. */
+#define BEEP_EDGE 96u                    /* 2 ms */
+static const int16_t BEEP_SIN[33] = {
 	0, 2341, 4592, 6667, 8485, 9978, 11087, 11769, 12000, 11769, 11087, 9978, 8485, 6667, 4592, 2341,
-	0, -2341, -4592, -6667, -8485, -9978, -11087, -11769, -12000, -11769, -11087, -9978, -8485, -6667, -4592, -2341
+	0, -2341, -4592, -6667, -8485, -9978, -11087, -11769, -12000, -11769, -11087, -9978, -8485, -6667, -4592, -2341, 0
 };
 static uint32_t s_bph, s_bstep, s_bleft;    /* phase, phase step a sample (2^32 = one cycle), samples of tone left */
-static uint32_t s_bph2, s_bstep2;           /* a second tone mixed in (a DTMF pair heard locally); step 0 = none */
+static uint32_t s_bph2, s_bstep2;           /* a second tone mixed in (a DTMF pair heard locally) */
+static uint8_t  s_bedge;                    /* the level on the edge: 0 silent, BEEP_EDGE full */
+static uint8_t  s_bmix;                     /* the second tone's share: 0 none, BEEP_EDGE half */
+static bool     s_bduo;                     /* the second tone wanted */
+static bool     s_bquiet;                   /* silence with the amp kept on: the last pitch fades out under its edge */
 static uint16_t s_bhold;                    /* the amp is on while this is not 0: the samples of silence still to
                                              * put in behind the tone, down to 1; beep_feed takes the last */
 static uint16_t s_bstall;                   /* ms of the main loop since a block last went into the ring */
+static const struct BeepNote *s_bseq;       /* the notes playing (FMRX_BeepSeq); 0 none */
+static uint8_t  s_bseq_i, s_bseq_n;         /* the note now, how many */
+static bool     s_bjoin;                    /* the next note has a pitch: no fade at this one's end */
+
+static inline __attribute__((always_inline)) int32_t beep_sin_at(uint32_t ph)
+{
+	const int16_t *t = &BEEP_SIN[ph >> 27];
+
+	return t[0] + (((t[1] - t[0]) * (int32_t)(ph >> 11 & 0xFFFFu)) >> 16);
+}
+
+__attribute__((noinline)) static int32_t beep_sin(uint32_t ph) { return beep_sin_at(ph); }
+
+/* The next sample of the tone. One generator for both places it plays, so they come out sample for sample the same:
+ * isr false, beep_fill on the DAC alone; isr true, fm_mix over a station from the FM interrupt, where no second tone
+ * plays (its code is left out) and the table is read in place, not by a call into the flash. */
+static inline __attribute__((always_inline)) int16_t beep_sample(bool isr)
+{
+#define BEEP_SIN_OF(ph) (isr ? beep_sin_at(ph) : beep_sin(ph))
+	int32_t v;
+
+	/* up while the note has more samples left than the edge is high, else down: a note ends at 0 on its last sample */
+	if (!s_bquiet && (s_bleft > s_bedge || s_bjoin)) {
+		if (s_bedge < BEEP_EDGE)
+			s_bedge++;
+	} else if (s_bedge)
+		s_bedge--;
+	if (!s_bedge && s_bquiet)
+		return 0;
+	if (!isr) {
+		if (!s_bedge)
+			s_bmix = s_bduo ? BEEP_EDGE : 0;     /* silent: the second tone in or out at once */
+		else if (s_bduo ? s_bmix < BEEP_EDGE : s_bmix != 0)
+			s_bmix = (uint8_t)(s_bduo ? s_bmix + 1u : s_bmix - 1u);
+	}
+	v = BEEP_SIN_OF(s_bph);
+	if (!isr && s_bmix == BEEP_EDGE)
+		v = (v + beep_sin(s_bph2)) >> 1;     /* the pair, half each: no divide on every sample of a DTMF */
+	else if (!isr && s_bmix)
+		v += (beep_sin(s_bph2) - v) * s_bmix / (int32_t)(2u * BEEP_EDGE);
+	if (s_bedge < BEEP_EDGE)                 /* (1 - cos(pi * edge / BEEP_EDGE)) / 2, the cosine from the same table */
+		v = v * (12000 - BEEP_SIN_OF(0x40000000u + s_bedge * (0x80000000u / BEEP_EDGE))) / 24000;
+	s_bph += s_bstep;
+	if (!isr)
+		s_bph2 += s_bstep2;
+	return (int16_t)v;
+#undef BEEP_SIN_OF
+}
+
+static uint32_t beep_step(uint16_t hz)
+{
+	return (uint32_t)hz * 89478u + (uint32_t)hz * 485u / 1000u;   /* hz * 2^32 / 48000 */
+}
+
+/* The next note's pitch and length; the phase and the edge go on from the last one */
+static void beep_note(uint16_t hz, uint16_t hz2, uint16_t ms)
+{
+	s_bquiet = !hz;                      /* hz 0: silence, the amp kept on (a rest, between the codes of a PTT-ID) */
+	if (hz) {
+		s_bstep = beep_step(hz);
+		if (hz2)                         /* one pitch: a pair's second still turns while its share fades out */
+			s_bstep2 = beep_step(hz2);
+		s_bduo = hz2 != 0;
+		if (!s_bedge)                    /* from silence: the second tone in or out at once, not over the edge */
+			s_bmix = s_bduo ? BEEP_EDGE : 0;
+	}
+	s_bleft = (uint32_t)ms * (DAC_RATE / 1000u);
+	s_bjoin = s_bseq && s_bseq_i + 1u < s_bseq_n && s_bseq[s_bseq_i + 1u].hz;
+}
 
 static void beep_fill(void)
 {
@@ -1274,13 +1416,18 @@ static void beep_fill(void)
 
 	while ((DAC_SWN & 0xFFFFu) >= 32u) {
 		for (unsigned i = 0; i < 32u; i++) {
+			if (!s_bleft && s_bseq) {    /* the list's next note, or its end */
+				if (++s_bseq_i < s_bseq_n)
+					beep_note(s_bseq[s_bseq_i].hz, 0, s_bseq[s_bseq_i].ms);
+				else
+					s_bseq = 0;
+			}
 			if (s_bleft) {
-				b[i] = s_bstep2 ? (int16_t)((BEEP_SIN[s_bph >> 27] + BEEP_SIN[s_bph2 >> 27]) / 2) : BEEP_SIN[s_bph >> 27];
-				s_bph += s_bstep;
-				s_bph2 += s_bstep2;
+				b[i] = beep_sample(false);
 				s_bleft--;
 			} else {
 				b[i] = 0;
+				s_bedge = 0;
 				if (s_bhold > 1u)
 					s_bhold--;
 			}
@@ -1308,6 +1455,7 @@ bool FMRX_BeepPrepare(void)
 		return false;
 	s_beep = true;
 	s_bleft = 0;
+	s_bedge = 0;
 	s_bhold = 0;
 	IO_Amp(AUDIO_FM, false);             /* the amp only while a beep plays */
 	beep_fill();
@@ -1329,23 +1477,17 @@ static volatile uint32_t s_pin, s_pout;
 static volatile bool     s_pcm_on;
 static int16_t           s_pprev;
 
-static uint32_t beep_step(uint16_t hz)
-{
-	return (uint32_t)hz * 89478u + (uint32_t)hz * 485u / 1000u;   /* hz * 2^32 / 48000 */
-}
-
-/* From the LCD's driver after each block it sends (main loop only, as FMRX_BeepTick): the tone and the silence
- * behind it go on into the ring while a screen is drawn, and the amp goes off there when they are in. Set by
- * beep_start; takes itself off when the amp's hold is over. */
-static void beep_pump(void)
+/* From the LCD's driver after each block it sends (app.c lcd_after; main loop only, as FMRX_BeepTick): the tone and
+ * the silence behind it go on into the ring while a screen is drawn, and the amp goes off there when they are in.
+ * Nothing while the amp's hold is over. */
+void FMRX_Pump(void)
 {
 	if (s_bhold && s_open && s_beep && !s_pcm_on)
 		beep_feed();
-	else
-		gLcdAfter = 0;
 }
 
-static bool beep_start(uint16_t hz, uint16_t hz2, uint16_t ms)
+/* seq: the notes it begins (count of them), else 0: a single tone ends the notes that played */
+static bool beep_start(uint16_t hz, uint16_t hz2, uint16_t ms, const struct BeepNote *seq, uint8_t count)
 {
 	if (s_pcm_on)
 		return true;                     /* an app's sound plays: no key beeps over it */
@@ -1353,42 +1495,235 @@ static bool beep_start(uint16_t hz, uint16_t hz2, uint16_t ms)
 		return false;                    /* the FM radio has the DAC */
 	if (!FMRX_BeepPrepare())
 		return false;
-	s_bph = s_bph2 = 0;
-	s_bstep = beep_step(hz);
-	s_bstep2 = beep_step(hz2);
-	s_bleft = (uint32_t)ms * (DAC_RATE / 1000u);
+	s_bseq = seq;
+	s_bseq_i = 0;
+	s_bseq_n = count;
+	beep_note(hz, hz2, ms);
 	s_bhold = BEEP_TAIL;
 	s_bstall = 0;
+	out_drive(true);                     /* let go of for Listen: the beep takes it (FMRX_OutFree lets go again) */
 	IO_Amp(AUDIO_BEEP, true);
-	gLcdAfter = beep_pump;
 	beep_fill();
 	return true;
 }
 
-bool FMRX_Beep(uint16_t hz, uint16_t ms) { return beep_start(hz, 0, ms); }
+/* Beeps over broadcast FM (2026-12-23). Until then a beep with the FM radio on was silent: beep_start gave the DAC
+ * up to the station, and the BK4819 that radio.c then asks is parked. Now the FM interrupt mixes it into the station
+ * (fm_sample_output_handler, fm_mix), from the same beep_sample as beep_fill and with the same edges, so a key beep
+ * and a warning sound the same over a station as without one. Only FMRX_Beep's sounds play there: key beeps and the
+ * warnings (battery, save failed, TIMER end, text received, errors, TX refused). END BEEP (FMRX_BeepSeq) and the sent
+ * tones heard locally (FMRX_Tone2: roger, DTMF, PTT-ID) are still refused, as their sources need the BK4819; END BEEP
+ * is taken as played, so RADIO_BeepSeq does not play its first note as a beep instead.
+ * - The station ducks under the beep: 12 dB down over 5 ms as a note starts (the beep's own 2 ms edge inside it),
+ *   held 100 ms after its last sample, so key repeats while tuning keep it down and it does not pump, then up over
+ *   146 ms. With no beep and the station back up, the interrupt does not call fm_mix: one branch a sample, and the
+ *   station's samples as they were before it. fm_mix is in the FM RAM code, with the generator inline in it.
+ * - The beep follows the listening level: its peak is 12000 x (FM gain + 6 dB), within -18 dB and 0 dB, taken at
+ *   the note's start. A warning never goes below -6 dB, so a low battery is heard at any volume. At volume 15 the
+ *   ducked station (at most 46080 / 4) and the beep peak stay under the clamp; during the 5 ms down the clamp still
+ *   guards, as before.
+ * - A beep over one still sounding goes on from the level heard (fm_level_on): no step where a key beep and a
+ *   warning meet.
+ * - fm_beep, in the main loop, writes the note with interrupts held (IRQ_Save, about 2 us); the interrupt is the only
+ *   one that plays it, and with the FM radio on the main loop's beep code (beep_fill, FMRX_Pump) does nothing, as
+ *   s_beep is false. A stop (beep_soft_end, FMRX_BeepCancel) is held too, and fades out over the edge. FMRX_BeepTick
+ *   only watches that the interrupt takes samples (fm_watch). FMRX_Close clears it. */
+#define DUCK_UNITY   65536u              /* the station's gain, Q16 */
+#define DUCK_DEPTH   (DUCK_UNITY - 16462u)   /* taken off it under a beep: down to -12 dB */
+#define DUCK_ATTACK  204u                /* a sample, down: 5 ms */
+#define DUCK_RELEASE 7u                  /* a sample, back up: 146 ms */
+#define DUCK_HOLD    ((uint16_t)(100u * (DAC_RATE / 1000u)))   /* samples held down after a beep's last */
+#define FM_LVL_MAX   32768u              /* the beep's level, Q15: 0 dB */
+#define FM_LVL_KEY   4125u               /* -18 dB, the lowest for a key beep */
+#define FM_LVL_WARN  16423u              /* -6 dB, the lowest for a warning */
+#define FM_BARRIER() __asm__ volatile("" ::: "memory")   /* IRQ_Save has no memory clobber: no store moved out */
+static bool     s_fmix;                  /* the FM interrupt mixes: a beep, its hold, or the station coming back up */
+static uint32_t s_duck;                  /* taken off the station's gain, Q16: 0 unity, DUCK_DEPTH ducked */
+static uint16_t s_dhold;                 /* samples still held down after the beep's last */
+static uint16_t s_blvl;                  /* the beep's level, Q15 */
+static uint16_t s_bwas, s_bwait;         /* fm_watch: s_bleft + s_dhold when it last looked, ms of passes since they
+                                          * last moved. Not s_bstall: shared, the globals merge so that FMRX_PcmPump
+                                          * (FM RAM code) grew 6 bytes */
+
+/* From the FM interrupt for each sample at 48 kHz, after its volume and before its clamp */
+__attribute__((section(".ramfunc.fm"), noinline)) static int32_t fm_mix(int32_t y)
+{
+	int32_t v = 0;
+
+	if (s_bleft) {
+		v = beep_sample(true) * (int32_t)s_blvl >> 15;
+		s_bleft--;
+	} else {
+		s_bedge = 0;                     /* as beep_fill: the next note starts on its edge */
+		if (s_dhold)
+			s_dhold--;
+	}
+	if (s_bleft || s_dhold)
+		s_duck = s_duck + DUCK_ATTACK < DUCK_DEPTH ? s_duck + DUCK_ATTACK : DUCK_DEPTH;
+	else if (s_duck > DUCK_RELEASE)
+		s_duck -= DUCK_RELEASE;
+	else {
+		s_duck = 0;
+		s_fmix = false;                  /* up again: the station alone from the next sample */
+	}
+	return (y * (int32_t)((DUCK_UNITY - s_duck) >> 1) >> 15) + v;   /* |y| <= 46080: the product fits */
+}
+
+/* Also the notes of a list: one left playing when the DAC closed went on at its next opening (review of 2026-12-23) */
+static void fm_mix_clear(void)
+{
+	s_fmix = false;
+	s_bleft = s_dhold = s_duck = 0;
+	s_bedge = 0;
+	s_bseq = 0;
+}
+
+/* The FM radio plays a station: its interrupt has the DAC, and fm_mix the beeps */
+static bool fm_station(void)
+{
+	return s_open && !s_beep && (s_mode & (FMRX_DAC | FMRX_RX)) == (FMRX_DAC | FMRX_RX);
+}
+
+/* The edge's share of the level, 0 to 24000 (beep_sample's raised cosine) */
+static uint32_t fm_edge_gain(uint32_t edge)
+{
+	return edge >= BEEP_EDGE ? 24000u : (uint32_t)(12000 - beep_sin(0x40000000u + edge * (0x80000000u / BEEP_EDGE)));
+}
+
+/* A beep started over one still sounding goes on from the level heard now, s_blvl x its edge's share: a key beep
+ * (-18 dB at a low volume) and a warning (-6 dB at least) met with a 12 dB step in one sample, up to 4500 (review of
+ * 2026-12-23). Louder: the new level from the edge that sounds the same, then up over the rest of the edge as at any
+ * start. Not louder at full level: the old level, at which the new note plays. Main loop, interrupts held: the
+ * interrupt moves the edge; 7 steps of a binary search, about 2 us. */
+static uint32_t fm_level_on(uint32_t lvl)
+{
+	uint32_t now, lo = 0, hi;
+
+	if (!s_bleft || !s_bedge)
+		return lvl;                      /* from silence: the new level from the start of its edge */
+	now = s_blvl * fm_edge_gain(s_bedge);
+	if (now > lvl * 24000u)
+		return s_blvl;
+	for (hi = BEEP_EDGE; lo < hi;) {     /* the highest edge at which the new level is not louder than now */
+		uint32_t mid = (lo + hi + 1u) / 2u;
+		if (lvl * fm_edge_gain(mid) <= now)
+			lo = mid;
+		else
+			hi = mid - 1u;
+	}
+	s_bedge = (uint8_t)lo;
+	return lvl;
+}
+
+/* A beep over the FM radio's station: its note and level for fm_mix */
+static bool fm_beep(uint16_t hz, uint16_t ms)
+{
+	uint32_t lvl = (uint32_t)s_vol * s_vol * 410u;   /* 2 x vol^2 / 160 in Q15: the FM gain + 6 dB */
+	uint32_t low = hz == RADIO_KEY_BEEP_HZ && ms == RADIO_KEY_BEEP_MS ? FM_LVL_KEY : FM_LVL_WARN;
+	uint32_t was;
+
+	lvl = lvl < low ? low : lvl > FM_LVL_MAX ? FM_LVL_MAX : lvl;
+	was = IRQ_Save();
+	FM_BARRIER();
+	s_bseq = 0;
+	lvl = fm_level_on(lvl);              /* before the note: it reads the one still playing */
+	beep_note(hz, 0, ms);                /* the phase and the edge go on from a beep still playing */
+	s_blvl = (uint16_t)lvl;
+	s_dhold = DUCK_HOLD;
+	s_fmix = true;
+	FM_BARRIER();
+	IRQ_Restore(was);
+	return true;
+}
+
+/* with the FM radio on (its interrupt plays): over its station; else on the DAC, if it can open */
+bool FMRX_Beep(uint16_t hz, uint16_t ms)
+{
+	if (fm_station())
+		return fm_beep(hz, ms);
+	return beep_start(hz, 0, ms, 0, 0);
+}
+
+/* The sound out over its edge from where the ring is now, the notes after it left out. A note that went on into the
+ * next one (s_bjoin) holds its level to its last sample, so it gets its edge's length again to fade out in: cut to
+ * fewer samples than that it ended near full level, a step of up to 9480 (END BEEP stopped in a note's last 2 ms,
+ * review of 2026-12-23). Over FM (fm_mix) the interrupt plays these: held, as fm_beep. */
+static void beep_soft_end(void)
+{
+	uint32_t was = IRQ_Save();
+
+	FM_BARRIER();
+	if (s_bjoin || s_bleft > s_bedge)
+		s_bleft = s_bedge;               /* then the hold counts down as silence goes in behind what is in the ring */
+	s_bseq = 0;
+	s_bjoin = false;
+	FM_BARRIER();
+	IRQ_Restore(was);
+}
+
+bool FMRX_BeepSeq(const struct BeepNote *n, uint8_t count)
+{
+	if (!count) {
+		if (n && n == s_bseq)
+			beep_soft_end();
+		return true;
+	}
+	if (fm_station())
+		return true;                     /* refused over a station, and not as one beep either (RADIO_BeepSeq) */
+	return beep_start(n->hz, 0, n->ms, n, count);
+}
 
 /* A tone sent while transmitting, heard locally: one or two pitches (both 0: silence with the amp kept on, between
- * the codes of a PTT-ID). ms 0 ends it softly: the amp stays on while the DAC's ring plays out, so no click. */
+ * the codes of a PTT-ID). ms 0 ends it softly: the tone fades out over its edge, and the amp stays on while the DAC's
+ * ring plays out. */
 bool FMRX_Tone2(uint16_t hz1, uint16_t hz2, uint16_t ms)
 {
 	if (!ms) {
-		s_bleft = 0;                     /* the hold now counts down as silence goes in behind what is in the ring */
-		s_bstep2 = 0;
+		beep_soft_end();
 		return true;
 	}
-	return beep_start(hz1, hz2, ms);
+	return beep_start(hz1, hz2, ms, 0, 0);
 }
 
+/* Over a station a cut at full level clicked (an RF session started with the FM radio on): out over its edge there,
+ * the duck left to come back up as after any beep */
 void FMRX_BeepCancel(void)
 {
+	if (fm_station()) {
+		beep_soft_end();
+		return;
+	}
+	s_bseq = 0;
 	s_bleft = 0;
-	s_bstep2 = 0;
+	s_bedge = 0;
 	s_bhold = 0;
 	IO_Amp(AUDIO_BEEP, false);
 }
 
+/* Over a station: the interrupt that plays the beep took no sample for BEEP_STALL_MS (stopped as too fast, or
+ * stalled), the beep is ended, so FMRX_Beeping does not hold VOX off until the FM radio closes. As the DAC's guard,
+ * with the samples left watched instead of blocks put in. */
+static void fm_watch(uint16_t dt_ms)
+{
+	uint16_t left = (uint16_t)(s_bleft + s_dhold);
+
+	if (!left || left != s_bwas) {
+		s_bwas = left;
+		s_bwait = 0;
+	} else if ((s_bwait = (uint16_t)(s_bwait + dt_ms)) >= BEEP_STALL_MS) {
+		uint32_t was = IRQ_Save();
+
+		FM_BARRIER();
+		fm_mix_clear();
+		FM_BARRIER();
+		IRQ_Restore(was);
+	}
+}
+
 void FMRX_BeepTick(uint16_t dt_ms)
 {
+	if (s_fmix && fm_station())
+		fm_watch(dt_ms);
 	if (!s_beep || !s_open)
 		return;
 	if (s_pcm_on) {
@@ -1406,7 +1741,16 @@ void FMRX_BeepTick(uint16_t dt_ms)
 		FMRX_BeepCancel();               /* the DAC takes nothing: not the amp, VOX and SCOPE VIEW held for good */
 }
 
-bool FMRX_Beeping(void) { return s_beep && s_bhold; }
+bool FMRX_OutFree(bool on)
+{
+	/* closed under Bluetooth (after the FM radio) it is not opened from here: JieLi's trim, at the fast clock (FMRX_BeepOff) */
+	if (on && (s_pcm_on || (s_open ? !s_beep : bt_on() || !FMRX_BeepPrepare())))
+		on = false;
+	out_drive(!on || s_bhold);
+	return on;
+}
+
+bool FMRX_Beeping(void) { return s_beep ? s_bhold != 0 : s_fmix && (s_bleft || s_dhold); }   /* FM: the beep, its hold */
 
 
 __attribute__((section(".ramfunc.fm"))) void FMRX_PcmPump(void)
@@ -1434,8 +1778,11 @@ bool FMRX_PcmStart(void)
 		return false;
 	s_pin = s_pout = 0;
 	s_pprev = 0;
+	s_bseq = 0;
 	s_bleft = 0;
+	s_bedge = 0;                         /* the next beep after it starts on its edge */
 	s_pcm_on = true;
+	out_drive(true);
 	gWireAfter = FMRX_PcmPump;           /* fed from the wire's interrupt too, while that runs */
 	IO_Amp(AUDIO_PCM, true);
 	FMRX_PcmPump();
@@ -1500,6 +1847,16 @@ bool FMRX_Tune(uint32_t khz)
 
 	RDS_Reset(0);                        /* a new station: decode from scratch */
 	return found;
+}
+
+bool FMRX_Playing(void) { return fm_station(); }
+
+void FMRX_Listen(void (*f)(const int16_t *x, uint32_t n))
+{
+	s_lis = 0;                           /* the interrupt leaves the rest alone now */
+	__asm__ volatile("" ::: "memory");
+	s_lis_n = 0;
+	s_lis = f;
 }
 
 int FMRX_Rssi(void) { return s_open && (s_mode & FMRX_RX) ? fm_inside_rssi_read() : 0; }

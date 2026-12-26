@@ -81,9 +81,9 @@ void uart_test_rearm(void);
 static uint8_t  s_rx[RXBUF_LEN] __attribute__((aligned(4)));
 #ifdef CORE_BUILD
 static uint8_t  s_tx[0x40] __attribute__((aligned(4)));
-#else /* the system's: room for 4 lines of AUDIO LINK at once (app/monitor.c), so the sound keeps up when the main loop is
+#else /* the system's: room for 5 lines of AUDIO LINK and one of data at once (app/monitor.c), so the sound keeps up when the main loop is
        * slow (a DMR app decoding) */
-static uint8_t  s_tx[0x180] __attribute__((aligned(4)));
+static uint8_t  s_tx[0x280] __attribute__((aligned(4)));   /* app/monitor.c PACK_CABLE */
 #endif
 static uint8_t  s_fifo[FIFO_LEN];
 static uint32_t s_head, s_tail;          /* FIFO write and read counts */
@@ -231,6 +231,10 @@ static void tx_start(const uint8_t *data, uint32_t n)
 	s_tx_n = n;
 	TXCNT = n;
 }
+
+#ifndef CORE_BUILD
+bool UART_Sending(void) { return s_tx_going && !(CON0 & CON_TXDONE); }
+#endif
 
 uint32_t UART_SendStart(const uint8_t *data, uint32_t len)
 {

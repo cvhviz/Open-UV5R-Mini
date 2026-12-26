@@ -80,6 +80,46 @@ void ZONES_Name(unsigned z, char name[ZONES_NAME_LEN + 1u])
 	name[ZONES_NAME_LEN] = 0;
 }
 
+#define SKIP_AT 14u                      /* in a zone's 16 bytes; bit 0 */
+
+uint32_t ZONES_Skips(unsigned zones)
+{
+	uint32_t skips = 0;
+
+	for (unsigned z = 0; z < zones; z++) {
+		uint8_t b;
+
+		EXTFLASH_Read(ZONES_NAMES + 16u * z + SKIP_AT, &b, 1);
+		skips |= (uint32_t)(b & 1u) << z;
+	}
+	return skips;
+}
+
+bool ZONES_LeftOut(unsigned zones, uint32_t skips, uint8_t out[ZONES_BITS_LEN])
+{
+	uint8_t any = 0;
+
+	for (unsigned i = 0; i < ZONES_BITS_LEN; i++)
+		out[i] = 0;
+	if (!skips)
+		return false;
+	for (unsigned other = 0; other < 2u; other++)   /* the skipped ones' channels, then without the other zones' */
+		for (unsigned z = 0; z < zones; z++) {
+			uint8_t b[64];
+
+			if ((skips >> z & 1u) == other)
+				continue;
+			for (unsigned at = 0; at < ZONES_BITS_LEN; at += sizeof b) {
+				EXTFLASH_Read(ZONES_BITS + ZONES_BITS_LEN * z + at, b, sizeof b);
+				for (unsigned i = 0; i < sizeof b; i++)
+					out[at + i] = other ? out[at + i] & (uint8_t)~b[i] : out[at + i] | b[i];
+			}
+		}
+	for (unsigned i = 0; i < ZONES_BITS_LEN; i++)
+		any |= out[i];
+	return any != 0;
+}
+
 bool ZONES_Has(unsigned z, unsigned n)
 {
 	uint8_t b;
@@ -117,7 +157,8 @@ bool ZONES_Write(uint8_t *sec)
 			members += (bits[n >> 3] >> (n & 7u)) & 1u;
 		nm[12] = (uint8_t)members;
 		nm[13] = (uint8_t)(members >> 8);
-		nm[14] = nm[15] = 0;
+		nm[SKIP_AT] &= 1u;
+		nm[15] = 0;
 	}
 	crc = crc16(0, sec, 62);
 	crc = crc16(crc, sec + (ZONES_NAMES - ZONES_ADDR), 16u * count);

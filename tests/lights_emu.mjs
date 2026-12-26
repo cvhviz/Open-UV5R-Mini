@@ -6,6 +6,8 @@
 //
 // The auto-exit case is the core's backlight timer: the app keeps the light on after the stock 5 s setting has run out
 // (so s_light_on is false), then closes itself. LIGHT_Reset must put the backlight back off, not force it on.
+// The first key on a dark screen only lights it (personal build): a screen the app lit itself after the core's time
+// is not dark, and its first key acts (key 9 keeps the light on; the keypad's keys, KEY n ms).
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -24,7 +26,7 @@ const TEST_APP = String.raw`
 #define APP_VERSION "1.0"
 
 static const LightFeature_t *s_light;
-static bool s_lamp, s_back, s_led, s_auto;
+static bool s_lamp, s_back, s_led, s_auto, s_keep;
 static uint32_t s_auto_until;
 
 static void enter(void)
@@ -33,7 +35,7 @@ static void enter(void)
 	const uint16_t need = (uint16_t)(offsetof(LightFeature_t, led) + sizeof(l->led));
 
 	s_light = l && l->size >= need ? l : 0;
-	s_lamp = s_led = s_auto = false;
+	s_lamp = s_led = s_auto = s_keep = false;
 	s_back = true;                         /* the core lights it when the app opens */
 	s_auto_until = 0;
 }
@@ -61,6 +63,8 @@ static AppsResult_t key(KEY_Code_t k)
 	} else if (k == KEY_3) {
 		s_led = !s_led;
 		s_light->led(s_led, s_led);
+	} else if (k == KEY_9) {              /* the app's own light, on for as long as it is open */
+		s_keep = !s_keep;
 	} else if (k == KEY_0) {              /* keep the light on while the core's own 5 s timer runs out */
 		s_auto = true;
 		s_auto_until = gAppsUptimeMs + 6500u;
@@ -75,6 +79,8 @@ static AppsResult_t tick(bool full)
 		Clear("LIGHTS", "1 2 3 / 0 AUTO");
 	if (s_led && s_light)                  /* the core's status tick can write green back */
 		s_light->led(true, true);
+	if (s_keep && s_light)
+		s_light->backlight(true);
 	if (s_auto && s_light) {
 		s_light->backlight(true);
 		if ((int32_t)(s_auto_until - gAppsUptimeMs) <= 0)
@@ -116,6 +122,7 @@ class Emu extends LineLink {
 	async idle(n) { for (let i = 0; i < n; i++) await this.cmd('ping'); }
 	async wait(ms) { const t = await this.up(); while (await this.up() - t < ms) await this.idle(10); }
 	async key(k, ms = 70) { await this.cmd(`key ${k} ${ms}`); await this.wait(ms + 200); }
+	async press(n, ms = 120) { this.p.stdin.write(`KEY ${n} ${ms}\n`); await this.wait(ms + 300); }   // the keypad: 11 is 3, 19 is 9
 	async home() { for (let i = 0; i < 5 && !(await this.state()).includes('screen MAIN'); i++) await this.key('EXIT'); }
 	async rows() {
 		const s = (await readConf(this)).sections.find(x => x.name === 'BUTTON MAP');
@@ -198,6 +205,28 @@ check(s.includes('screen MAIN'), `the app closes itself after the timer: ${s}`);
 check(!back(), `teardown after the core's timer ran out leaves the backlight off (port B ${r.pb.toString(16)})`);
 await r.key('UP');
 check(back(), 'the next key lights it again through the core');
+
+// A screen the app lit itself after the core's 5 s is lit: the keypad's first key acts. Without the app's light the
+// same key on the dark screen only lights it.
+await r.key('EQ');
+await r.key('9');
+await r.wait(8000);
+check(back(), 'the app keeps the backlight on past the core\'s 5 s');
+await r.press(11);
+check(green() && red(), 'the app\'s own light: the keypad\'s 3 acts at the first press (both LEDs on)');
+await r.key('3');
+await r.key('9');
+await r.key('2');
+await r.key('2');
+await r.wait(8000);
+check(!back() && !green(), 'without it the screen goes dark after 5 s');
+await r.press(11);
+check(back() && !green() && !red(), 'dark: the keypad\'s 3 only lights the screen');
+await r.press(11);
+check(green() && red(), '3 again acts');
+await r.key('EXIT');
+await r.wait(300);
+check((await r.state()).includes('screen MAIN'), 'EXIT leaves the app');
 
 await r.set('= PRESS', 'FKEY');
 await r.key('EQ');

@@ -1,7 +1,8 @@
 /* The key beep on the MCU's DAC: the real beep code of src/platform/jl_sdk/fmrx.c (tests/beep_host.py cuts it out
  * into beep.inc) over a model of the DAC's ring, 1024 samples played at 48 000 a second, and of the main loop: one
  * FMRX_BeepTick a pass, told how long the pass before took, and the LCD's driver calling gLcdAfter after each block
- * while a pass draws. Time is counted in samples. */
+ * while a pass draws. Time is counted in samples. The ring keeps which note each sample is of (1 + its index in a
+ * note list, FMRX_BeepSeq; 1 for a single tone; 0 silence), so a list's notes are checked sample for sample. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,7 +15,7 @@
 #define RING       1024u
 #define MS         48u                   /* samples a millisecond */
 
-static uint8_t  s_ring[RING];            /* 1 = a sample of the tone */
+static uint8_t  s_ring[RING];            /* the note a sample is of, from 1; 0 silence */
 static uint32_t s_head, s_fill;
 static uint32_t s_now;                   /* samples since the test began */
 static uint32_t s_queued, s_heard, s_lost, s_hole, s_first, s_last_out;
@@ -25,6 +26,7 @@ static uint32_t s_amp_off_at, s_queued_at_off, s_in_ring_at_off;
 static bool     s_open, s_beep;
 static uint32_t s_want;                  /* tone samples asked for since reset_all */
 static uint32_t s_snap;                  /* s_bleft when the model last looked */
+static uint32_t s_puts;                  /* blocks put into the ring */
 static int      s_fail;
 
 #define DAC_SWN (RING - s_fill)
@@ -32,12 +34,34 @@ void (*gLcdAfter)(void);
 
 static void dac_put(const int16_t *d, uint32_t n);
 static void IO_Amp(uint8_t who, bool on);
+static void out_drive(bool on) { (void)on; }   /* the output let go of for Listen (tests/listen_emu.mjs) */
 static bool FMRX_Open(uint32_t khz, uint32_t mode) { (void)khz; (void)mode; s_open = true; return true; }
 static void FMRX_Close(void) { s_open = false; s_beep = false; }
 static bool bt_on(void) { return false; }
 static void FMRX_PcmPump(void) { }
+typedef struct BeepNote { uint16_t hz, ms; } BeepNote_t;
+/* fmrx.c's FM radio, never on here: the beeps have the DAC (FMRX_Beep's mix over a station: tests/fmmix_host.c) */
+#define FMRX_RX            2u
+#define RADIO_KEY_BEEP_HZ  1000u
+#define RADIO_KEY_BEEP_MS  40u
+static uint32_t s_mode = FMRX_DAC;
+static uint8_t  s_vol = 10;
+static uint32_t IRQ_Save(void) { return 0; }
+static void IRQ_Restore(uint32_t was) { (void)was; }
+
+static uint8_t s_mark[32];               /* of the block being made: the note of each sample (BEEP_SEEN) */
+#define BEEP_SEEN(i) (s_mark[i] = (uint8_t)(1u + s_bseq_i))   /* a single tone sets the index to 0 */
 
 #include "beep.inc"
+
+/* the notes as played with the amp on, in order (play) */
+#define LOG_MAX (2u * DAC_RATE)
+static uint8_t  s_log[LOG_MAX];
+static uint32_t s_log_n;
+
+#ifndef BEEP_EDGE
+#define BEEP_EDGE 0u                     /* an older fmrx.c (--src): no fade at the end */
+#endif
 
 static uint32_t in_ring(void)
 {
@@ -61,7 +85,23 @@ static void IO_Amp(uint8_t who, bool on)
 	s_amp_ever = s_amp_ever || on;
 }
 
-/* the tone's samples come first in a block: beep_fill has taken them off s_bleft before it hands the block over */
+#if BEEP_MARKS
+/* each sample's note as beep_fill made it */
+static void dac_put(const int16_t *d, uint32_t n)
+{
+	(void)d;
+	s_puts++;
+	s_snap = s_bleft;
+	for (uint32_t i = 0; i < n && s_fill < RING; i++) {
+		s_ring[(s_head + s_fill) % RING] = i < 32u ? s_mark[i] : 0u;
+		s_queued += s_ring[(s_head + s_fill) % RING] != 0;
+		s_fill++;
+	}
+	memset(s_mark, 0, sizeof s_mark);
+}
+#else
+/* an older fmrx.c (--src): the tone's samples come first in a block, beep_fill has taken them off s_bleft before it
+ * hands the block over */
 static void dac_put(const int16_t *d, uint32_t n)
 {
 	uint32_t tone = s_snap - s_bleft;
@@ -74,6 +114,7 @@ static void dac_put(const int16_t *d, uint32_t n)
 	}
 	s_queued += tone < n ? tone : n;
 }
+#endif
 
 static void play(uint32_t n)
 {
@@ -93,9 +134,11 @@ static void play(uint32_t n)
 				s_first = s_now;
 			s_started = true;
 			s_last_out = s_now;
-			if (s_amp)
+			if (s_amp) {
 				s_heard++;
-			else
+				if (s_log_n < LOG_MAX)
+					s_log[s_log_n++] = s_ring[s_head];
+			} else
 				s_lost++;
 		}
 		s_head = (s_head + 1u) % RING;
@@ -108,7 +151,7 @@ static uint16_t s_told = 2;              /* the length of the pass before, as gA
 static void reset_all(void)
 {
 	FMRX_BeepCancel();
-	gLcdAfter = 0;
+	gLcdAfter = FMRX_Pump;               /* as app.c's lcd_after, set once at power-on */
 	s_open = s_beep = false;
 	s_pcm_on = false;
 	s_head = s_fill = s_now = 0;
@@ -118,6 +161,7 @@ static void reset_all(void)
 	s_amp_off_at = s_queued_at_off = s_in_ring_at_off = 0;
 	s_want = 0;
 	s_snap = 0;
+	s_log_n = 0;
 	FMRX_BeepPrepare();                  /* the ring full of silence, as the radio keeps it */
 	for (int i = 0; i < 20; i++) {
 		play(2u * MS);
@@ -126,6 +170,7 @@ static void reset_all(void)
 	s_now = 0;
 	s_dry = 0;
 	s_told = 2;
+	s_log_n = 0;
 }
 
 /* the work of a pass: lcd = a screen is drawn (a block to the panel every third of a millisecond) */
@@ -199,12 +244,136 @@ static void key_case(uint32_t ms, bool lcd, bool late)
 		      (unsigned)((s_amp_off_at - s_last_out) / MS));
 		CHECK(s_hole == 0u, "a hole of %u samples in the tone", (unsigned)s_hole);
 		CHECK(s_last_out - s_first == 1919u, "the tone took %u samples to play, not 1920", (unsigned)(s_last_out - s_first + 1u));
-		work(2, true);
-		CHECK(gLcdAfter == 0, "the LCD's hook is still set with the amp off");
+		{
+			uint32_t k = s_puts;
+
+			work(2, true);
+			CHECK(s_puts == k, "the LCD's hook still feeds the ring with the amp off");
+		}
 	}
 	printf("%-44s heard %4u of 1920, hole %4u, first at %2u ms, amp off %3u ms after the key\n", name, (unsigned)s_heard,
 	       (unsigned)s_hole, (unsigned)(s_first / MS), (unsigned)(s_amp_off_at / MS));
 }
+
+#if BEEP_SEQ
+/* END BEEP's sounds (app.c) and TIMER's end as one list: each note exactly its ms x 48 samples, in order, every one
+ * heard, at any pass of the main loop, with the LCD's driver feeding the ring or not */
+static const BeepNote_t EB_BEEP[] = { { 880, 60 } };
+static const BeepNote_t EB_TWO[] = { { 1000, 70 }, { 750, 90 } };
+static const BeepNote_t EB_CHIRP[] = { { 700, 20 }, { 900, 20 }, { 1100, 20 }, { 1300, 40 } };
+static const BeepNote_t TIMER_END[] = { { 1200, 150 }, { 0, 150 }, { 1200, 150 }, { 0, 150 }, { 1200, 150 }, { 0, 150 },
+                                        { 1200, 150 }, { 0, 150 } };
+static const struct { const char *name; const BeepNote_t *n; uint8_t count; } SEQS[] = {
+	{ "END BEEP BEEP", EB_BEEP, 1 }, { "END BEEP TWO-TONE", EB_TWO, 2 }, { "END BEEP CHIRP", EB_CHIRP, 4 },
+	{ "TIMER end", TIMER_END, 8 },
+};
+static const BeepNote_t *s_seq;
+static uint8_t s_seq_n;
+static void seq_start(void) { if (!FMRX_BeepSeq(s_seq, s_seq_n)) s_fail++; }
+
+/* the log's runs of one note against the list: *notes the runs found */
+static bool seq_runs(const BeepNote_t *n, uint8_t count, char *why, size_t len, unsigned *notes)
+{
+	uint32_t i = 0;
+
+	*notes = 0;
+	for (uint8_t k = 0; k < count; k++) {
+		uint32_t run = 0;
+
+		while (i < s_log_n && s_log[i] == k + 1u) {
+			run++;
+			i++;
+		}
+		if (run != n[k].ms * MS) {
+			snprintf(why, len, "note %u: %u samples, not %u", (unsigned)k + 1u, (unsigned)run, (unsigned)(n[k].ms * MS));
+			return false;
+		}
+		(*notes)++;
+	}
+	if (i != s_log_n) {
+		snprintf(why, len, "%u samples heard after the last note (note %u)", (unsigned)(s_log_n - i), (unsigned)s_log[i]);
+		return false;
+	}
+	return true;
+}
+
+static void seq_cases(void)
+{
+	static const uint32_t PASS[] = { 2, 10, 20, 65 };
+	char name[80], why[96];
+
+	for (unsigned q = 0; q < sizeof SEQS / sizeof SEQS[0]; q++)
+		for (unsigned p = 0; p < 4u; p++)
+			for (unsigned lcd = 0; lcd < 2u; lcd++) {
+				uint32_t total = 0;
+				unsigned notes;
+
+				snprintf(name, sizeof name, "%s, %u ms passes%s", SEQS[q].name, (unsigned)PASS[p], lcd ? " drawing" : "");
+				reset_all();
+				s_seq = SEQS[q].n;
+				s_seq_n = SEQS[q].count;
+				for (uint8_t k = 0; k < s_seq_n; k++)
+					total += s_seq[k].ms * MS;
+				s_want = total;
+				pass(PASS[p], lcd, false, seq_start);
+				/* a pass that does not draw puts one ring (21 ms) in: up to 3 times as long */
+				for (uint32_t i = 0; i < (4u * total / MS + 600u) / PASS[p] && (s_amp || FMRX_Beeping()); i++)
+					pass(PASS[p], lcd, false, 0);
+				CHECK(!s_amp && !FMRX_Beeping(), "the amp is still on");
+				CHECK(s_lost == 0u && s_in_ring_at_off == 0u, "%u samples played with the amp off, %u in the ring at its end",
+				      (unsigned)s_lost, (unsigned)s_in_ring_at_off);
+				CHECK(seq_runs(s_seq, s_seq_n, why, sizeof why, &notes), "%s", why);
+				CHECK(s_heard == total, "heard %u of %u samples", (unsigned)s_heard, (unsigned)total);
+				/* fed through a draw, or by passes that come before the ring (21 ms) runs out: no hole */
+				if (lcd || PASS[p] <= 20u)
+					CHECK(s_hole == 0u, "a hole of %u samples", (unsigned)s_hole);
+				if (p == 1u && !lcd)
+					printf("%-44s %u notes exact, heard %u samples\n", name, notes, (unsigned)s_heard);
+			}
+
+	/* a new signal: RADIO_BeepSeqStop fades the list out within the edge, its other notes left out; the stop of a
+	 * list not playing changes nothing */
+	{
+		const char *name = "END BEEP stopped";
+		uint32_t q;
+
+		reset_all();
+		s_seq = EB_CHIRP;
+		s_seq_n = 4;
+		pass(2, false, false, seq_start);
+		for (int i = 0; i < 15; i++)
+			pass(2, false, false, 0);
+		q = s_queued;
+		FMRX_BeepSeq(EB_TWO, 0);
+		CHECK(s_bseq == EB_CHIRP && s_bleft, "another list's stop changed the sound");
+		FMRX_BeepSeq(EB_CHIRP, 0);
+		for (int i = 0; i < 200 && (s_amp || FMRX_Beeping()); i++)
+			pass(2, false, false, 0);
+		CHECK(!s_amp && s_queued - q <= BEEP_EDGE, "%u samples went in after the stop", (unsigned)(s_queued - q));
+		CHECK(s_heard == s_queued && s_lost == 0u, "heard %u of %u", (unsigned)s_heard, (unsigned)s_queued);
+		for (uint32_t i = 1; i < s_log_n; i++)
+			CHECK(s_log[i] >= s_log[i - 1], "the notes out of order");
+		CHECK(s_log_n && s_log[s_log_n - 1u] <= 3u, "the last note still played");
+	}
+	/* a key beep over the list: the key beep alone from there */
+	{
+		const char *name = "key beep over END BEEP";
+
+		reset_all();
+		s_seq = EB_TWO;
+		s_seq_n = 2;
+		pass(2, false, false, seq_start);
+		pass(10, false, false, 0);
+		FMRX_Beep(1000, 40);
+		CHECK(!s_bseq, "the list goes on under the key beep");
+		for (int i = 0; i < 200 && (s_amp || FMRX_Beeping()); i++)
+			pass(2, false, false, 0);
+		for (uint32_t i = 0; i < s_log_n; i++)
+			CHECK(s_log[i] == 1u, "note %u after the key beep", (unsigned)s_log[i]);
+		CHECK(s_lost == 0u && !s_amp, "lost %u", (unsigned)s_lost);
+	}
+}
+#endif
 
 static void tone2_start(void) { if (!FMRX_Tone2(697, 1209, 500)) s_fail++; s_want += 500u * MS; snap(); }
 
@@ -264,8 +433,12 @@ int main(void)
 				pass(slow ? 100 : 2, slow, false, 0);
 			CHECK(!s_amp && !FMRX_Beeping(), "the amp is held for good");
 			CHECK(s_now - at >= 290u * MS && s_now - at <= 420u * MS, "the beep was ended after %u ms", (unsigned)((s_now - at) / MS));
-			work(2, true);
-			CHECK(gLcdAfter == 0, "the LCD's hook is still set");
+			{
+				uint32_t k = s_puts;
+
+				work(2, true);
+				CHECK(s_puts == k, "the LCD's hook still feeds the ring");
+			}
 		}
 		/* the DAC runs again: the next beep is whole */
 		s_stuck = false;
@@ -287,14 +460,15 @@ int main(void)
 		pass(2, false, false, 0);
 	CHECK(s_amp && FMRX_Beeping(), "the amp is off in the middle of the tone");
 	{
-		uint32_t at = s_now, q = s_queued;
+		uint32_t at = s_now, q = s_queued + BEEP_EDGE;   /* the tone fades out over its edge after the end */
 
 		FMRX_Tone2(0, 0, 0);
 		snap();
 		s_want = q;                      /* what is in the ring is still to be heard */
 		run_until_off(600);
 		CHECK(!s_amp && !FMRX_Beeping(), "the tone never ended");
-		CHECK(s_queued == q, "tone went in after its end");
+		CHECK(s_queued == q, "%u samples of tone went in after its end, not %u", (unsigned)(s_queued + BEEP_EDGE - q),
+		      BEEP_EDGE);
 		CHECK(s_heard == q && s_lost == 0u && s_in_ring_at_off == 0u, "heard %u of %u, %u still in the ring at the amp's end",
 		      (unsigned)s_heard, (unsigned)q, (unsigned)s_in_ring_at_off);
 		CHECK(s_amp_off_at - at >= 21u * MS && s_amp_off_at - at <= 40u * MS, "the amp went off %u ms after the end",
@@ -353,6 +527,9 @@ int main(void)
 	CHECK(!FMRX_Beeping() && !s_amp, "the beep's hold did not end under an app's sound");
 	CHECK(FMRX_Beep(1000, 40) && !s_amp && !s_bleft, "a key beep started over an app's sound");
 
+#if BEEP_SEQ
+	seq_cases();
+#endif
 	printf(s_fail ? "%d FAILED\n" : "beep_host: all passed\n", s_fail);
 	return s_fail ? 1 : 0;
 }

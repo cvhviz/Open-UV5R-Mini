@@ -16,7 +16,9 @@
 #define THEME_DEFAULT_BG     RGB565(0, 0, 0)          /* screen background */
 #define THEME_DEFAULT_BAR    RGB565(22, 26, 36)       /* status bar and panel rules */
 #define THEME_DEFAULT_TEXT   RGB565(255, 255, 255)    /* main text: the active side's frequency */
-#define THEME_DEFAULT_DIM    RGB565(148, 153, 163)    /* secondary text, the side not in use, unlit icons */
+#define THEME_DEFAULT_DIM    RGB565(200, 205, 214)    /* secondary text, the side not in use, unlit icons; 148, 153, 163 until
+                                                       * 2026-12-23, which was hard to read on this LCD from an angle */
+#define THEME_DEFAULT_SOFT   RGB565(154, 214, 255)    /* COLOR_SOFT, below */
 #define THEME_DEFAULT_FAINT  RGB565(45, 48, 56)       /* unlit meter bars */
 #define THEME_DEFAULT_ACCENT RGB565(40, 130, 255)     /* the active side's badge, selections */
 #define THEME_DEFAULT_INFO   RGB565(120, 200, 255)    /* tags: modulation, bandwidth, tones */
@@ -31,7 +33,7 @@ enum {
 	THEME_COUNT
 };
 
-#define THEME_FEATURE_REV 3u
+#define THEME_FEATURE_REV 5u
 
 #ifdef THEME_DYNAMIC
 extern uint16_t gTheme[THEME_COUNT];
@@ -45,6 +47,11 @@ extern uint16_t gTheme[THEME_COUNT];
 #define COLOR_RX     gTheme[THEME_RX]
 #define COLOR_TX     gTheme[THEME_TX]
 #define COLOR_WARN   gTheme[THEME_WARN]
+/* Small text that says something: a label, a unit, a hint. Light blue (INFO a quarter of the way to TEXT), made from the
+ * theme as it is set, as this LCD loses grays when it is looked at from the side (2026-12-23). Values are TEXT; DIM is
+ * for what is off or not there: an unlit icon, "NONE", a line. */
+extern uint16_t gThemeSoft;
+#define COLOR_SOFT   gThemeSoft
 #elif defined(THEME_LIVE)
 /* Personal build: a module of the image (Makefile) cannot reach gTheme, so it asks the system for each color through
  * the theme's feature table (THEME_Live, below): the colors THEME set, as the system's own screens. */
@@ -58,6 +65,7 @@ extern uint16_t gTheme[THEME_COUNT];
 #define COLOR_RX     THEME_Live(THEME_RX, THEME_DEFAULT_RX)
 #define COLOR_TX     THEME_Live(THEME_TX, THEME_DEFAULT_TX)
 #define COLOR_WARN   THEME_Live(THEME_WARN, THEME_DEFAULT_WARN)
+#define COLOR_SOFT   THEME_Soft()
 #else
 #define COLOR_BG     THEME_DEFAULT_BG
 #define COLOR_BAR    THEME_DEFAULT_BAR
@@ -69,6 +77,7 @@ extern uint16_t gTheme[THEME_COUNT];
 #define COLOR_RX     THEME_DEFAULT_RX
 #define COLOR_TX     THEME_DEFAULT_TX
 #define COLOR_WARN   THEME_DEFAULT_WARN
+#define COLOR_SOFT   THEME_DEFAULT_SOFT
 #endif
 
 /* One role's color, or 0 for a role that is not there. */
@@ -125,6 +134,12 @@ typedef struct {
 	/* revision 3: the system font, the one every screen is drawn in */
 	unsigned (*sysfont_get)(void);
 	bool     (*sysfont_set)(unsigned slot);
+	/* revision 4: a badge as the system's, in the style chosen (ui/island.h UI_Tag): from the row over y to y + 9 at the
+	 * most; the x after it, without a gap. tag_w: how wide it will be */
+	uint8_t  (*tag)(uint8_t x, uint8_t y, const char *s, uint16_t fill, uint16_t fg, uint16_t bg);
+	uint8_t  (*tag_w)(const char *s);
+	/* revision 5: the keys of the bottom line as the system's, "MENU USE|EXIT BACK": '|' between, the last at the right */
+	void     (*keys)(const char *s);
 } ThemeFeature_t;
 
 #ifdef THEME_LIVE
@@ -135,6 +150,10 @@ static __attribute__((noinline, unused)) uint16_t THEME_Live(unsigned role, uint
 	const ThemeFeature_t *t = (const ThemeFeature_t *)SYS_Feature(SYS_FEATURE_THEME, 1u);
 
 	return t ? t->get(role) : dflt;
+}
+static __attribute__((noinline, unused)) uint16_t THEME_Soft(void)
+{
+	return THEME_Mix(THEME_Live(THEME_INFO, THEME_DEFAULT_INFO), THEME_Live(THEME_TEXT, THEME_DEFAULT_TEXT), 1, 4);
 }
 #endif
 

@@ -159,6 +159,11 @@ void ST7735S_PushPixel(uint16_t c)
 	s_npx++;
 	s_wpos++;
 }
+void ST7735S_PushRow(const uint16_t *c, unsigned n)
+{
+	while (n--)
+		ST7735S_PushPixel(*c++);
+}
 
 void ST7735S_End(void)
 {

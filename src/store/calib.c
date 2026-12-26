@@ -94,7 +94,7 @@ void CALIB_Squelch(uint32_t freq_10hz, uint8_t level, uint8_t *open, uint8_t *cl
 	if (level > 9)
 		level = 9;
 	if ((int)s_cal[0xC9] - (int)s_cal[0xC1] < CAL_SQ_SPREAD_MIN) {
-		/* level 1 at -122 dBm, 2.5 dB a level, and 1.5 dB of close hysteresis */
+		/* level 1 at -122 dBm, 5 dB a level to -82 dBm at 9, and 3 dB of close hysteresis (a count is 0.5 dB) */
 		o = level ? (-127 + 5 * level + 160) * 2 : 0;
 		c = level ? o - 6 : 0;
 	} else {
@@ -107,7 +107,10 @@ void CALIB_Squelch(uint32_t freq_10hz, uint8_t level, uint8_t *open, uint8_t *cl
 		else
 			off = s_cal[0xF0 + clampi((mhz - 130) / 5, 0, 9)];
 		if (mhz < 130 || (mhz >= 180 && mhz < 200)) {
-			o = s_cal[0xC9] - s_cal[0xF0];   /* stock sub_01E50F1C: entry 0 of the VHF offsets, not the indexed one */
+			/* stock sub_01E50F1C: entry 0 of the VHF offsets, not the indexed one, and close 3 counts under. Stock
+			 * takes level 9 here whatever is set, so on airband SQUELCH 1 to 9 were all the same and the least
+			 * sensitive (2026-12-23): the level set, as everywhere else; 9 is still stock's */
+			o = level ? s_cal[0xC0 + level] - s_cal[0xF0] : 0;
 			c = o - 3;
 		} else {
 			o = s_cal[0xC0 + level] - off;

@@ -48,7 +48,7 @@ main screen then shows the stations it hears.
 | SCAN FROM | ALL, or a frequency in MHz | The low end of the VFO scan. ALL scans the whole receive range. UP and DOWN change it by 1 MHz, three digits type it, 000 or going past an end of the receiver is ALL |
 | SCAN TO | ALL, or a frequency in MHz | The high end of the VFO scan, the same way |
 | TONE SCAN | | Finds the CTCSS or DCS tone a signal carries |
-| TSCAN SAVE | RX+TX, RX, TX | Where the tone found goes |
+| TONE SAVE | RX+TX, RX, TX | Where the tone found goes |
 | ZONE | ALL, or a zone's name | UP, DOWN and the channel scan stay in the zone. Each side has its own |
 | SKIP TIME | SESSION, 5 MIN, 10 MIN, 15 MIN | Duration for new temporary skips; SESSION lasts until power-off or clearing skips |
 | PRIORITY | OFF, or a channel | The radio listens to this channel for a moment each second (each 3 s while it hears a signal elsewhere). A signal there is shown on the selected side until it has been gone for 2 s, and PTT-A sends on it meanwhile |
@@ -102,22 +102,19 @@ start. Then the Bluetooth apps. [Bluetooth](bluetooth.md) has the detail.
 | BEEP | ON, OFF | The key beep |
 | BACKLIGHT | ALWAYS, 5S, 10S, 15S, 20S | The first key press only lights the screen. When the time is up, and at switch-off, the light dims out over 3/4 s |
 | BRIGHTNESS | 100 %, 50 %, 25 %, 10 % | How bright the screen's light is. Apps can set their own while they are open |
-| SHOW A AS | NAME, FREQ, NUMBER | What side A shows for a channel |
-| SHOW B AS | NAME, FREQ, NUMBER | The same for side B |
+| SHOW A | NAME, FREQ, NUMBER | What side A shows for a channel |
+| SHOW B | NAME, FREQ, NUMBER | The same for side B |
 | BATTERY | ICON, PERCENT, VOLTS | What the status bar shows |
-| BAT SAVE | OFF, 1:1, 1:2, 1:4 | After ten seconds idle the receiver listens 100 ms, then rests for n times that |
+| BAT SAVE | OFF, 1:1, 1:2, 1:4, 1:8 | After ten seconds idle the receiver listens 100 ms, then rests for n times that. With it on the processor also rests whenever it has nothing to do, and a screen that has been dark for a minute is switched off. 1:8 can miss up to a second of a call |
 | SLEEP | OFF, 1 to 30 min, 1 and 2 hours | Turns the screen and the receiver off when nothing happens |
 | CHG SLEEP | ON, OFF | OFF: the radio does not sleep by itself while it charges |
 | AWAKE LED | ON, OFF | The green LED flashes every 5 s while the radio is awake. Off by default |
 | SLEEP NOW | | Sleeps once the keys are let go. The backlight blinks for ten seconds first |
 | AUTO LOCK | ON, OFF | Locks the keys by itself after a while |
 | LOCK PTT | ON, OFF | The key lock holds PTT too |
-| AM FIX | ON, OFF | Holds the gain where AM does not distort, as airband does |
 | MENU EXIT | 5 to 60 s | How long the menu waits for a key |
 | RADIO NAME | text | The name other radios and phones see |
 | BUTTON MAP | | The page that sets what six key gestures do |
-| TASK MANAGER | | Memory, flash, what is running and the apps |
-| HOME APP | NORMAL or an app | An app that takes the main screen's place, such as SIMPLE HOME. `EXIT` held at power-on starts the normal screen |
 
 A sleeping radio flashes the red LED every 5 s.
 

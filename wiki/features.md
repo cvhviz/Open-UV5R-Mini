@@ -30,7 +30,7 @@ One radio and one person is what "on a radio" means so far. Treat even those as 
 | Dual watch | [[have]] | The second side is checked while the first is quiet |
 | Broadcast FM in the VFO | [[have]] | 87.5 to 108 MHz plays through the radio's own FM receiver, with RDS |
 | Broadcast FM app | [[have]] | Presets, RDS, seek |
-| AM, and AM FIX | [[pc]] | Airband AM, with the gain held where AM does not distort |
+| AM | [[pc]] | Airband AM, as stock receives it |
 | SSB receive | [[pc]] | MODULATION then USB, receive only, with finer tuning steps |
 | Battery save and sleep | [[pc]] | Sleep after 1 hour by default, wake on a signal, a key or PTT |
 | Battery empty handling | [[pc]] | A warning and five minutes more on a key, then off |

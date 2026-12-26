@@ -70,10 +70,11 @@ void MODULES_Init(void)
 		const ModHead_t *h = (const ModHead_t *)(uintptr_t)a;
 		if (!MODULES_Good(h))
 			continue;
-		if (h->flags & MOD_F_RUN) {          /* a copy of an app of the shelf: MODULES_Reshelve finds it */
-			a += foot(h) - MAP_UNIT;
+		/* A copy of an app of the shelf: MODULES_Reshelve finds it. The units under it are looked at too: a module
+		 * written over the end of an old copy (THEME and ZONES went where the cache had copies, 2026-12-23) leaves
+		 * the copy's header as it was, and skipping its length hid that module. */
+		if (h->flags & MOD_F_RUN)
 			continue;
-		}
 		add((const AppDef_t *)(uintptr_t)h->def, h, h->id, h->flags);
 		if (!(h->flags & MOD_F_SHARED))
 			ram_init(h);
@@ -305,11 +306,35 @@ static void match(void)                  /* the copies there are, for the apps o
 					s_gen = gen + 1u;
 					best = c + foot(h) / MAP_SECTOR;
 				}
+				c += foot(h) / MAP_SECTOR - 1u;   /* a good copy: its sectors are its own */
 				break;
 			}
-		c += foot(h) / MAP_SECTOR - 1u;
+		/* one that no app claims (an old copy, or one with something written over its end) owns nothing: the sectors
+		 * under its header are looked at too, for a copy put there since */
 	}
 	s_next = (uint8_t)(best % C_ALL);
+}
+
+static bool same_name(const char *a, const char *b)
+{
+	while (*a && *a == *b)
+		a++, b++;
+	return *a == *b;
+}
+
+uint8_t MODULES_Moved(uint8_t id)
+{
+	const ShelfApp_t *x;
+
+	for (int k = 0; (x = SHELF_App(k)) != 0; k++)
+		for (uint8_t i = 0; x->id == id && i < s_n; i++) {
+			if (s_app[i].shelf || !MOD_OF_BUILD(s_app[i].id))
+				continue;
+			if (same_name(x->name, s_app[i].def->name)
+			    || (s_app[i].id == MOD_ZONES && same_name(x->name, "ZONES")))   /* BANKS: its name until 1.8 */
+				return s_app[i].id;
+		}
+	return id;
 }
 
 void MODULES_Reshelve(void)
@@ -322,7 +347,7 @@ void MODULES_Reshelve(void)
 	s_n = n;
 	for (int k = 0; SHELF_App(k); k++) {
 		const ShelfApp_t *x = SHELF_App(k);
-		if (MODULES_Find(x->id) || s_n >= MODULES_MAX)   /* the main flash has it too: that one */
+		if (MODULES_Find(MODULES_Moved(x->id)) || s_n >= MODULES_MAX)   /* the main flash has it too: that one */
 			continue;
 		add((const AppDef_t *)(const void *)x, 0, x->id, x->flags);
 		for (uint8_t i = 0; i < s_n; i++)
@@ -336,16 +361,20 @@ void MODULES_Reshelve(void)
 static uint8_t owner(uint32_t c, const AppDef_t *bg)
 {
 	uint32_t a = c_addr(c);
+	uint8_t o = 0xFFu;
 
 	if (c >= C_MOD && !SHELF_StageFree())
 		return 0xFEu;
 	for (uint8_t k = 0; k < s_n; k++) {
 		const ModHead_t *h = s_app[k].head;
 		uint32_t f = (uint32_t)(uintptr_t)h;
-		if (h && f < a + MAP_SECTOR && a < f + foot(h))
-			return !s_app[k].shelf || s_app[k].def == bg ? 0xFEu : k;
+		if (!h || f >= a + MAP_SECTOR || a >= f + foot(h))
+			continue;
+		if (!s_app[k].shelf || s_app[k].def == bg)
+			return 0xFEu;                /* kept, even where a copy's last sector has a small app in its other half */
+		o = k;
 	}
-	return 0xFFu;
+	return o;
 }
 
 /* where an app of n sectors goes: the sector, or -1. only: where it was linked (an app made before 1.0.19) */
@@ -443,6 +472,13 @@ bool MODULES_Row(int i, ModRow_t *r)
 	return false;
 }
 
+bool MODULES_Firmware(const ModRow_t *r)
+{
+	uint8_t id = r->id;
+
+	return !r->shelf && MOD_OF_BUILD(id);   /* modules.def's: one an older build had and this one hasn't (AES TEXT) can go */
+}
+
 void MODULES_ModeNames(uint8_t id, char out[20])
 {
 	out[0] = 0;
@@ -473,13 +509,6 @@ static uint8_t zero_of(uint8_t id, uint8_t *flags)
 			break;
 		}
 	return n;
-}
-
-bool MODULES_Home(uint8_t id)
-{
-	uint8_t flags = 0, n = zero_of(id, &flags);
-
-	return !(flags & MOD_F_MODE) && (n & MOD_ZERO_HOME);
 }
 
 unsigned MODULES_Shortcuts(uint8_t id, char out[20])

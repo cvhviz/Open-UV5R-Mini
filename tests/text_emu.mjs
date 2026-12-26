@@ -101,7 +101,7 @@ extImage([await buildExtra('text')], FILE, ext, true);   // with its data sector
 const r = new Emu(FILE);
 await r.cmd('ping');
 await r.cmd('events 1');
-for (const x of await r.rows()) if (x.name === 'WATCH MODE') await putSetting(r, x.id, 1);
+for (const x of await r.rows()) if (x.name === 'VIEW') await putSetting(r, x.id, 1); else if (x.name === 'DUAL WATCH') await putSetting(r, x.id, 0);
 let me = (await r.row('RADIO NAME')).value;
 check(/^[A-Z]{4} [A-Z]{4} [1-9]\d$/.test(me), 'the radio has a name: ' + me);
 await r.key('MENU');                     // MENU, SYSTEM (the last before ABOUT), RADIO NAME
@@ -243,7 +243,7 @@ async function start(file, env = {}) {
   const e = new Emu(file);
   await e.cmd('ping');
   await e.cmd('events 1');
-  for (const x of await e.rows()) if (x.name === 'WATCH MODE') await putSetting(e, x.id, 1);
+  for (const x of await e.rows()) if (x.name === 'VIEW') await putSetting(e, x.id, 1); else if (x.name === 'DUAL WATCH') await putSetting(e, x.id, 0);
   if ((await e.state()).includes(' MR ')) await e.key('VM');      // the memory is not empty any more: to the VFO
   for (const c of '435000') await e.key(c);
   await e.wait(1700);

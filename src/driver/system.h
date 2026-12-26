@@ -17,11 +17,15 @@ uint32_t SYSTEM_TicksPerSec(void);       /* SYSTEM_Raw counts a second */
  * to run more often than every 10 ms (the FM radio's RDS decoding). Not called from SYSTEM_DelayMs. */
 extern void (*gSystemIdle)(void);
 
-/* Set by the main loop while the radio sleeps: SYSTEM_WaitUntil then stops the CPU (the core's idle instruction) until
- * Timer 3's interrupt, every 10 ms, and the loop runs every SYSTEM_REST_MS. A restart in the middle of it (a watchdog
- * one, or idle itself) is seen at the next start (SYSTEM_TimeInit) and it isn't used again until power-off. */
+/* While the main loop waits for its next pass SYSTEM_WaitUntil stops the CPU (the core's idle instruction) until Timer 3
+ * says that the time is up, or another interrupt comes. Both are set by the main loop, every pass:
+ *  gSystemRest  the receiver is off and nobody looks: the loop runs every SYSTEM_REST_MS as well;
+ *  gSystemNap   awake (Bandit 1.10): the loop keeps its pace, and the CPU stops in between instead of going round.
+ * A restart in the middle of it (a watchdog one, or idle itself) is seen at the next start (SYSTEM_TimeInit) and neither
+ * is used again until power-off: SYSTEM_RestBad. */
 #define SYSTEM_REST_MS 20u
-extern bool gSystemRest;
+extern bool gSystemRest, gSystemNap;
+bool     SYSTEM_RestBad(void);
 
 /* SYSTEM_DelayUs is a CPU loop (long at the boot clock, shorter at the FM clock); SYSTEM_DelayMs counts the timer
  * and clears the watchdog as it waits. */

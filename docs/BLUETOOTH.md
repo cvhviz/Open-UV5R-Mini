@@ -149,6 +149,12 @@ from the main loop (`BTLE_Tick`). Answers and notifications go back with the lib
 at most 6 in flight (credits come back with Number Of Completed Packets). `BT_Send` splits data into 20-byte
 notifications. When the link drops, advertising starts again. `BT_Init(0)` disconnects and stops.
 
+While the controller has no room, `BT_Send` waits for it, clearing the watchdog, for no more than 0.5 s in one pass
+of the main loop over all its calls; the rest is dropped. Before 2026-12-23 it waited up to 2 s a call: on a slow or
+stalled link the remote's replies held one pass for over 4 s in the emulator, past the watchdog. When a line was cut
+so, the next notification is a CR LF of its own, so the next line is read on its own. A programming session's
+replies (`app/program.c`, `BTLE_SendAll`) still wait up to 2 s: the session holds the main loop anyway.
+
 **BT SERIAL** (MENU → BLUETOOTH): shows what comes in (9 lines), RX/TX byte counts, LINKED or WAITING. MENU types a
 line with the keypad (the [typing service](RADIO.md#typing-text)) and MENU again sends it with CR LF; 1 sends
 `PING`, 2 the frequency, 0 clears.
@@ -176,7 +182,7 @@ BT SERIAL with any TCP terminal (`ncat localhost 5005`).
 
 | | |
 | --- | --- |
-| Connection interval | 30 to 50 ms for the battery; 15 ms is asked for while much goes over the link (8 packets in half a second), until 5 s after. A phone that is faster by itself is left alone meanwhile |
+| Connection interval | 30 to 50 ms for the battery; 15 ms is asked for while much goes over the link (8 packets in half a second), until 5 s after, and all the while the sound is on (`BT_KeepFast`): from rest a Mac took 1 to 2 s to be fast again, at 48.75 ms, where 6 notifications an interval carry half of the sound (one NRF radio, 2026-12-24). A phone that is faster by itself is left alone meanwhile |
 | Update data | three lines on their way (`UPD_AHEAD`, told in `@sys ahead=`); older systems get one at a time. The cable stays at one |
 | Receive queue | 32 packets (`IN_N`), 48 buffers in the controller |
 | Not there | longer packets and the 2M mode: they need parts of the library that are left out (27 KB) |

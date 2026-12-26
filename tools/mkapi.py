@@ -77,15 +77,15 @@ ABI = [
      [('size', 0), ('rev', 2), ('flashlight', 4), ('backlight', 8), ('led', 12), ('level', 16)]),
     ('LaunchFeature_t', 'app/launch.h', 12, [('size', 0), ('rev', 2), ('open', 4), ('read', 8)]),
     ('MemoryFeature_t', 'app/memory.h', 12, [('size', 0), ('rev', 2), ('save', 4), ('remove', 8)]),
-    ('ZoneFeature_t', 'app/zone.h', 16, [('size', 0), ('rev', 2), ('get', 4), ('set', 8), ('write', 12)]),
+    ('ZoneFeature_t', 'app/zone.h', 20, [('size', 0), ('rev', 2), ('get', 4), ('set', 8), ('write', 12), ('use', 16)]),
     ('SetRow_t', 'app/menu.h', 52,
      [('name', 0), ('value', 4), ('kind', 8), ('a', 12), ('b', 16), ('buf', 20)]),
     ('MenuFeature_t', 'app/menu.h', 48,
      [('size', 0), ('rev', 2), ('sections', 4), ('row', 8), ('get', 12), ('option', 16), ('put', 20), ('scan', 24),
       ('scanning', 28), ('is_home', 32), ('keylock', 36), ('monitor', 40), ('open', 44)]),
-    ('ThemeFeature_t', 'ui/theme.h', 36,
+    ('ThemeFeature_t', 'ui/theme.h', 48,
      [('size', 0), ('rev', 2), ('get', 4), ('set', 8), ('reset', 12), ('font_get', 16), ('font_set', 20),
-      ('font_info', 24), ('sysfont_get', 28), ('sysfont_set', 32)]),
+      ('font_info', 24), ('sysfont_get', 28), ('sysfont_set', 32), ('tag', 36), ('tag_w', 40), ('keys', 44)]),
     ('ModRow_t', 'module/loader.h', 16,
      [('def', 0), ('name', 4), ('ver', 8), ('size', 10), ('id', 12), ('flags', 13), ('shelf', 14)]),
     ('TextEntry_t', 'ui/textentry.h', 16,
@@ -119,7 +119,7 @@ def opt(name, default=None):
 
 
 def parse(text):
-    d = {'major': 0, 'fn': [], 'to': {}, 'var': [], 'module': [], 'slots': []}
+    d = {'major': 0, 'fn': [], 'to': {}, 'var': [], 'module': [], 'slots': [], 'place': {}}
     for ln in text.splitlines():
         w = ln.split('#')[0].split()
         if not w:
@@ -132,6 +132,8 @@ def parse(text):
             d['to'][n] = to or n
         elif w[0] == 'var':
             d['var'].append((w[1], int(w[2])))
+        elif w[0] == 'place':                # where a module goes, off the order below: place NAME ADDRESS
+            d['place'][w[1]] = int(w[2], 16)
         elif w[0] == 'gap':
             d['module'].append({'gap': True, 'id': None, 'units': int(w[1]), 'ram': int(w[2])})
         elif w[0] == 'module':
@@ -150,7 +152,9 @@ def parse(text):
     at, top, ram = MODS, MODS_END, RAM + RAM_SHARED
     for m in d['module']:
         n = m['units']
-        if n <= 1:
+        if m.get('name') in d['place']:
+            m['at'] = d['place'][m['name']]
+        elif n <= 1:
             m['at'] = at
             at += n * UNIT
         else:
@@ -166,6 +170,10 @@ def parse(text):
     d['module'] = real
     if at > RUN or top < RUN_END:
         raise SystemExit('modules.def: too many module units')
+    for m in real:
+        lo, hi = m['at'], m['at'] + m['units'] * UNIT
+        if m['name'] in d['place'] and (lo & 0xFFF or not (RUN_END <= lo and hi <= top or at <= lo and hi <= RUN)):
+            raise SystemExit('modules.def: no room for %s at %08X' % (m['name'], lo))
     if ram > RAM_END:
         raise SystemExit('modules.def: too much module RAM (%d over)' % (ram - RAM_END))
     if API_FN + 4 * len(d['fn']) > API_FN_END:
@@ -205,6 +213,15 @@ def abi_text(d):
     return '\n'.join(s) + '\n'
 
 
+def shortcuts(name):
+    """#define APP_SHORTCUTS "LIST,LEVEL" of src/app/NAME.c: BUTTON MAP's, as in an app of the apps repo; '' for none."""
+    try:
+        m = re.search(r'^#define APP_SHORTCUTS "([A-Z0-9 ,]+)"', open(os.path.join(ROOT, 'src', 'app', name + '.c'), encoding='utf-8').read(), re.M)
+    except OSError:
+        return ''
+    return m.group(1) if m else ''
+
+
 def files(d):
     count = len(d['fn'])
     out = {}
@@ -237,6 +254,8 @@ def files(d):
               % (n, swt, m['at'], m['units'], m['ram_at'], m['ram_len'], m['id'], m['flags'], m['ver']),
               ('$(BUILD)/mod/%s.elf: $(BUILD)/src/app/%s.o %s' % (n, n, ' '.join('$(BUILD)/%so' % x[:-1] for x in m['more']))).rstrip(),
               'MOD_OBJ_%s := %s' % (n, ' '.join(['$(BUILD)/src/app/%s.o' % n] + ['$(BUILD)/%so' % x[:-1] for x in m['more']]))]
+        if shortcuts(n):
+            s.append('MOD_STAMP_%s := --shortcuts %s' % (n, shortcuts(n)))
     out['modules.mk'] = '\n'.join(s) + '\n'
     s = ['/* %s: the whole app slot: core, system, modules (map.h). The rest of the slot stays 0xFF. */' % NOTE,
          'SECTIONS {', '  .core 0x01E00100 : { *core*.bin(.data) }', '  .system 0x01E06000 : { *system*.bin(.data) }']
@@ -247,7 +266,9 @@ def files(d):
     s = ['/* %s */' % NOTE, '#ifndef MODULE_MODULES_H', '#define MODULE_MODULES_H', '',
          '#define API_MAJOR %du' % d['major'], '#define API_COUNT %du' % count, 'enum {']
     s += ['\tMOD_%s = %d,' % (ENUM.get(m['def'], m['def']), m['id']) for m in d['module']]
-    s += ['};', "#define MOD_RAM        0x%08Xu   /* the modules' RAM: the shared area, then each one's own */" % RAM,
+    s += ['};', '/* one of this build\'s own apps (module/loader.c MODULES_Firmware: never deleted from the menu) */',
+          '#define MOD_OF_BUILD(id) (%s)' % ' || '.join('(id) == %du' % m['id'] for m in sorted(d['module'], key=lambda m: m['id'])),
+          "#define MOD_RAM        0x%08Xu   /* the modules' RAM: the shared area, then each one's own */" % RAM,
           '#define MOD_RAM_SHARED 0x%Xu' % RAM_SHARED, '#define MOD_RAM_END    0x%08Xu' % RAM_END, '', '#endif']
     out['modules.h'] = '\n'.join(s) + '\n'
     out['abi.h'] = abi_text(d)

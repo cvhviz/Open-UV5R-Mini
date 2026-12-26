@@ -1,4 +1,4 @@
-// The key help in the built image in the emulator: the flashlight key held shows the table, DOWN and UP scroll it,
+// The key help in the built image in the emulator: EXIT held shows the table, DOWN and UP scroll it,
 // EXIT goes back. The screens are written to build/ui/help_*.hex.
 //   node tests/help_emu.mjs
 import { spawn } from 'node:child_process';
@@ -40,8 +40,8 @@ class Emu extends LineLink {
 
 const r = new Emu();
 await r.cmd('ping');
-await r.key('LAMP', 900);
-check((await r.state()).includes('screen HELP'), 'the flashlight key held opens the help');
+await r.key('EXIT', 900);
+check((await r.state()).includes('screen HELP'), 'EXIT held opens the help');
 const first = await r.shot('first');
 await r.key('UP');
 check(await r.shot('top') === first, 'UP at the top stays');
@@ -62,14 +62,30 @@ async function map(name, what) {
   const row = (await readSection(r, sec.id)).find(x => x.name === name), o = await readOptions(r, row);
   check((await putSetting(r, row.id, o.indexOf(what))).value === what, `${name}: ${what}`);
 }
+// every row of BUTTON MAP changes the page when it is changed
+const page = async n => {
+  await r.key('EXIT', 900);
+  let s = await r.shot(n);
+  for (let i = 0; i < 7; i++) await r.key('DOWN');
+  s += await r.shot(n + '_2');
+  await r.key('EXIT');
+  return s;
+};
+let last = await page('map');
+for (const n of ['= PRESS', '= DOUBLE', '= HOLD', 'LAMP PRESS', 'LAMP HOLD', 'A/B HOLD', 'V/M HOLD', 'MENU HOLD']) {
+  await map(n, 'POWER');
+  const now = await page('map');
+  check(now !== last, `${n} changed: the help page shows it`);
+  last = now;
+}
 await map('MENU HOLD', 'SCAN');
 await map('= PRESS', 'WEATHER');
-await r.key('LAMP', 900);
+await r.key('EXIT', 900);
 check(await r.shot('buttons') !== first, "the main screen's help lists the buttons that are set");
 await r.key('EXIT');
 await r.key('EQ'); await r.wait(800);
 check((await r.state()).includes('app WEATHER'), '= opens WEATHER');
-await r.key('LAMP', 900);
+await r.key('EXIT', 900);
 await r.shot('app');
 r.end();
 console.log(bad ? `help_emu: ${bad} failed` : 'help_emu: all passed');

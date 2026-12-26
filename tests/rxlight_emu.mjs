@@ -1,7 +1,7 @@
-// RX LIGHT (personal build; app.c rx_light, sleep_tick) in the built image in the emulator (emu/boot_chain.py --serve
+// LIGHT ON RX (personal build; app.c rx_light, sleep_tick) in the built image in the emulator (emu/boot_chain.py --serve
 // --pins). The --pins events are the driver's own writes: port B bit 7 is the backlight, bit 9 the green LED.
 //   ON (the default): a signal lights a screen whose backlight timed out, and wakes a sleeping radio.
-//   STAY DARK: a signal on a dark screen is heard (carrier, green LED, the receiver on) and the backlight stays off,
+//   OFF: a signal on a dark screen is heard (carrier, green LED, the receiver on) and the backlight stays off,
 //   asleep too; a key lights it; a screen that is lit when the signal starts stays lit through it. Kept over power-off.
 //   node tests/rxlight_emu.mjs          (some minutes: it waits for the sleep three times)
 import { spawn } from 'node:child_process';
@@ -71,11 +71,11 @@ await r.state();
 await r.wait(3000);
 await r.home();
 {
-  const [row, sec] = await r.row('RX LIGHT');
-  check(row && sec === 'DISPLAY/SOUND', 'RX LIGHT is in DISPLAY/SOUND: ' + sec);
-  check(row?.value === 'ON', 'RX LIGHT is ON on a radio that never set it: ' + row?.value);
+  const [row, sec] = await r.row('LIGHT ON RX');
+  check(row && sec === 'DISPLAY/SOUND', 'LIGHT ON RX is in DISPLAY/SOUND: ' + sec);
+  check(row?.value === 'ON', 'LIGHT ON RX is ON on a radio that never set it: ' + row?.value);
   const opts = row ? await readOptions(r, row) : [];
-  check(opts.join('|') === 'ON|STAY DARK', 'its two choices: ' + opts.join('|'));
+  check(opts.join('|') === 'OFF|ON', 'its two choices: ' + opts.join('|'));
 }
 await r.set('BACKLIGHT', '5S');
 await r.set('BAT SAVE', 'OFF');
@@ -93,13 +93,13 @@ await r.rx(0);
 await r.wait(7000);
 check(!back() && !green(), 'the signal over: dark again after 7 s');
 
-await r.set('RX LIGHT', 'STAY DARK');
+await r.set('LIGHT ON RX', 'OFF');
 await r.wait(7000);
-check(!back(), 'STAY DARK set, the screen dark');
+check(!back(), 'OFF set, the screen dark');
 r.lit = 0;
 await r.rx(1);
 await r.wait(3000);
-check(!back() && !r.lit, 'STAY DARK: a signal leaves the dark screen dark');
+check(!back() && !r.lit, 'OFF: a signal leaves the dark screen dark');
 check(green() && /carrier/.test(await r.state()), 'the signal is received: carrier, green LED on');
 await r.key('EXIT');
 check(back(), 'a key during it lights the screen');
@@ -111,7 +111,7 @@ check(!back(), 'the signal over: dark after 7 s');
 await r.key('EXIT');
 await r.rx(1);
 await r.wait(8000);
-check(back(), 'STAY DARK: a screen lit when the signal starts stays lit through it');
+check(back(), 'OFF: a screen lit when the signal starts stays lit through it');
 await r.rx(0);
 await r.wait(7000);
 check(!back(), 'and goes dark 5 s after it');
@@ -126,7 +126,7 @@ check(!back() && await r.share() < 0.35, 'a minute: asleep, dark, the receiver i
 r.lit = 0;
 await r.rx(1);
 await r.wait(3000);
-check(green() && /carrier/.test(await r.state()), 'STAY DARK asleep: the signal is received (carrier, green LED on)');
+check(green() && /carrier/.test(await r.state()), 'OFF asleep: the signal is received (carrier, green LED on)');
 check(!back() && !r.lit, 'and the backlight stays off');
 check(await r.share(20) > 0.9, 'the receiver is on all the time during it');
 await r.rx(0);
@@ -145,7 +145,7 @@ await r.rx(0);
 await r.wait(2000);
 check(back() && await r.share(20) > 0.9 && (await r.state()).includes('screen MAIN'), 'awake after it, on the main screen');
 
-await r.set('RX LIGHT', 'ON');
+await r.set('LIGHT ON RX', 'ON');
 await r.key('EXIT');
 await r.wait(68000);
 check(!back() && await r.share() < 0.35, 'ON: asleep after a minute');
@@ -158,14 +158,14 @@ check(!back() && await r.share() < 0.35, 'and it is asleep again soon after');
 await r.key('EXIT');
 
 // kept over power-off (MODE_REC byte 25 bit 7)
-await r.set('RX LIGHT', 'STAY DARK');
+await r.set('LIGHT ON RX', 'OFF');
 const FILE = 'build/tmp/rxlight_ext.bin';
 mkdirSync('build/tmp', { recursive: true });
 await r.save(FILE);
 r.end();
 const k = new Emu(FILE);
 await k.cmd('ping');
-check((await k.row('RX LIGHT'))[0]?.value === 'STAY DARK', 'kept over power-off: RX LIGHT STAY DARK');
+check((await k.row('LIGHT ON RX'))[0]?.value === 'OFF', 'kept over power-off: LIGHT ON RX OFF');
 check((await k.row('SCOPE SHOWS'))[0]?.value === 'WAVE' && (await k.row('CALL BREAK-IN'))[0]?.value === 'ALL APPS',
       'the settings in the same byte are as they were');
 k.end();

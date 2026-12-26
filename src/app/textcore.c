@@ -525,7 +525,7 @@ void TC_Tick(TextCore_t *t)
 /* ------------------------------------------------------------------ the screen */
 static void bottom(TextCore_t *t, const char *hint)
 {
-	TC_Line(ROWS, t->say_ms ? t->say : hint, t->say_ms ? COLOR_WARN : COLOR_DIM);
+	TC_Line(ROWS, t->say_ms ? t->say : hint, t->say_ms ? COLOR_WARN : COLOR_SOFT);
 }
 
 /* a text over three lines from row r on */
@@ -565,7 +565,7 @@ static void draw_list(TextCore_t *t)
 			b[k] = 0;
 		} else if (!i)
 			put(b, "NO MESSAGES YET");
-		TC_Line(i, b, i < t->n ? i == t->sel ? COLOR_ACCENT : color_of(&t->msg[i]) : COLOR_DIM);
+		TC_Line(i, b, i < t->n ? i == t->sel ? COLOR_ACCENT : color_of(&t->msg[i]) : COLOR_SOFT);
 	}
 	o = put(b, "SYNC ");
 	o = APPS_PutInt(o, t->syncs);
@@ -573,8 +573,8 @@ static void draw_list(TextCore_t *t)
 	o = APPS_PutInt(o, t->good);
 	o = put(o, " BAD ");
 	APPS_PutInt(o, t->bad);
-	TC_Line(TC_MSGS, b, COLOR_DIM);
-	TC_Line(TC_MSGS + 1u, "", COLOR_DIM);
+	TC_Line(TC_MSGS, b, COLOR_SOFT);
+	TC_Line(TC_MSGS + 1u, "", COLOR_SOFT);
 	if (t->waiting) {
 		o = put(b, "TRY ");
 		o = APPS_PutInt(o, t->tries);

@@ -17,14 +17,6 @@ For a radio that has not run an image in parts (core, system, apps) before. It r
 - [ ] Every app opens: APPS, BLUETOOTH, ABOUT → SYSTEM INFO
 - [ ] After a day of use: no restarts, nothing odd on the screen
 
-## 2. Task manager (SYSTEM → TASK MANAGER)
-
-- [ ] MEMORY: the numbers make sense; no bar is full
-- [ ] STORAGE: core, system and apps
-- [ ] RUNNING: CPU moves when you open SPECTRUM or FM RADIO
-- [ ] APPS: the list is right; MENU opens one
-- [ ] After 1.0.19 (TASK MANAGER is a module of the main flash now): it still opens from SYSTEM, the four pages as above, STACK is not 0
-
 ## 3. Updates in parts (charge the battery first)
 
 On the page: Apps → connect. Or `python tools/radio_update.py`.
@@ -48,6 +40,12 @@ By cable:
 - \[-\] Menu delete and page delete: the app is still gone after switching off and on (Sean: it came back). If it fails, note the words it shows (`FLASH LEFT ...`, `FLASH ERASE ...`)
 - \[x\] Install an app that was deleted: it is in the menu after the restart (Sean: it did not show up)
 - [ ] FM RADIO stays open once it plays, with no signal and with the squelch at 1 (Sean: it fell back to the main screen)
+- [ ] 1.7: a radio close by stops sending: the hiss after it is short, from the loudspeaker and in Listen. A weak or fading station is not chopped
+- [ ] 1.7: Listen on for a minute, squelch 1 to 3 and then 0: the sound log of the Mac app has "# tail" lines (C, O, Q); the sound does not stutter
+- [ ] 1.8: squelch 1, 2 and 3 on empty UHF channels for some minutes: shut. Just tuned, the first second too
+- [ ] 1.8: a weak station that breaks up at squelch 4: whole at 1, and more so at 1 than at 3; the hiss after it is short at each
+- [ ] 1.8: VHF (145, 162 MHz) at squelch 1: shut on an empty channel, and a weak station there is heard sooner than at 4
+- [ ] 1.8: a scan and dual watch at squelch 1 stop on stations only
 - [ ] WATERFALL runs past 42 rows without starting again (Sean: reset after 3 lines)
 - [ ] SPECTRUM, WEATHER and MARINE stay open 5 minutes with no call
 - [ ] A real call in BREAKOUT, HAM REF or another app: the top bar turns green with A or B, the name or frequency and the strength; you hear it; the app goes on; its own bar is back 5 s after
@@ -125,7 +123,6 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] A message for TEXT or AES TEXT by its calling tone opens it, AES TEXT from the external flash
 - [ ] EXIT held on such an app in the menu, MENU: deleted; installed again from the page
 - [ ] BUTTON MAP: a key on an app of the external flash opens it
-- [ ] All fifteen of ours installed; TASK MANAGER: both bars, the apps with +, MENU opens one
 - [ ] Power switched off while an app is being sent, and while one is opened: the radio starts, the app is the old or the new one, or says so
 - [ ] The page: an app changed in UV-5R-Mini-Apps is offered within ten minutes
 - [ ] An app over 16 KB (RX-P25 1.1, 38 KB) installs from the page and opens (from the big slot); then CALC, then it again: each the right one
@@ -153,6 +150,39 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] A call while an app is open leaves the app open, with its state (see the green bar boxes in section 3)
 - [ ] Each VFO keeps its own squelch
 - [ ] Battery save and sleep; wakes for a call
+- [ ] Bandit 1.10, BLUETOOTH on: the Mac connects as fast as before, Live and Listen go on for ten minutes, the link stays overnight
+- [ ] Bandit 1.10, dark for more than a minute: a key, PTT and a call each find the radio at once; the picture is whole; the first key beep is there
+- [ ] Bandit 1.10: battery in the evening and in the morning, the same settings as with 1.9
+- [ ] Bandit 1.11, BLUETOOTH off, squelch 1, SCOPE VIEW: a weak station opens the squelch as soon as on a factory radio beside it (1.10 did not
+  open: the spectrum took the receiver away while the squelch was counting)
+- [ ] Bandit 1.11: the same with DUAL WATCH on, on either side, and with PRIORITY CH
+- [ ] Bandit 1.11, BLUETOOTH off: the channel closes about as soon after a station as on the factory radio, and speech is not cut
+- [ ] Bandit 1.11, on a channel, by cable and by BLUETOOTH: the squelch turned quickly from 0 to 9 and back in Bandit Control: the link stays, the
+  sound goes on, and the channel has the last one after a power cycle (it is written once, a second after the last step)
+- [ ] Bandit 1.12, DUAL WATCH on, a button on POWER, W/N, SQUELCH or VFO/MR, pressed at any moment: only the active side changes, and PTT-A
+  sends where the screen says (`node tests/otherside_emu.mjs`: until 1.11 it could go to the other side, and into the channel's memory)
+- [ ] Bandit 1.12, DUAL WATCH on, ten banks or more, a bank picked by its number: the channel shown is the one heard and sent on
+- [ ] Bandit 1.12, PRIORITY CH heard and answered with PTT-A, a key pressed while sending: the screen goes on naming the priority channel
+- [ ] Bandit 1.12, PRIORITY CH with BAT SAVE on, a minute after the last key: it is still found within a second or two
+- [ ] Bandit 1.12, a broadcast station playing on A in SPLIT VIEW, PTT-B on a channel that may send: it sends at the first press
+- [ ] Bandit 1.12, FM RADIO with CALL BREAK-IN ALL APPS: a call still breaks in, and noise does not
+- [ ] Bandit 1.12: the main screen is as quick as before in all three views, a long name scrolls evenly, the meter moves smoothly
+- [ ] Bandit 1.12, the screen dark, then a key: what it shows is of now, not of when it went dark
+- [ ] Bandit 1.12: a weak station's bar and number are red to yellow, a strong one's green, in every view, FM RADIO, WEATHER, FREQ COPY and SDR
+- [ ] Bandit 1.12, DISPLAY/SOUND, LIGHT ON RX: a switch, and as it was set before the update
+- [ ] Bandit 1.13: SYSTEM has no HOME APP and no TASK MANAGER, every other setting and button is as it was before the update, and closing an app goes back to the main screen
+- [ ] Bandit 1.13, by cable and by BLUETOOTH: Live, Listen, the spectrum and channels in Bandit Control go on as with 1.12 (the screen's picture is no longer in the firmware)
+- [ ] Bandit 1.14, Listen by cable: voices are clearer than with 1.13, nothing stutters on a busy screen, and the radio answers its keys as before
+- [ ] Bandit 1.14, Listen by BLUETOOTH for some minutes: no buzz, no gaps that 1.13 did not have, the link stays (the sampling's interrupt is 9 % longer)
+- [ ] Bandit 1.14: the recordings of a voice made by cable have sound between 3 and 3.5 kHz (whether the radio chip passes any is not known)
+- [ ] Bandit 1.15, by cable, Listen on: WEATHER is heard on the computer as on the radio, and a channel on the main screen after it
+- [ ] Bandit 1.15, by cable: SDR, listening on a signal, is heard, and nothing while it sweeps
+- [ ] Bandit 1.15, by cable: FM RADIO is heard for some minutes without gaps, the radio's own speaker plays as before, its keys and RDS answer,
+  and it changes stations; the same for a station on the main screen
+- [ ] Bandit 1.15: from SDR on a channel to WFM and back, and out of FM RADIO with a channel heard: the sound comes each time (Listen lets
+  go of the converter before the FM receiver starts)
+- [ ] Bandit 1.13: airband sounds as with 1.12, near and far stations (AM FIX's code is gone; it was off)
+- [ ] Bandit 1.13: an app installed from Bandit Control opens from APPS, and HOLD EXIT there deletes it
 - [ ] Automatic battery full voltage: with no saved reference, it starts near 7.7 V. Leave the radio awake at a steady load through a full charge; a higher voltage sustained for 60 s raises the reference, which survives off/on. Check that unplugging, transmit recovery, sleep and load changes do not learn a brief peak. Nothing is learned while
       it counts as charging: after a full charge, unplug and leave it awake for a few minutes. See [BATTERY-AUTO-FULL](docs/BATTERY-AUTO-FULL.md).
 - [ ] The battery icon agrees with the percentage: four bars at 100 %, and it loses them as the percentage drops
@@ -175,9 +205,8 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] BUTTON MAP: MONITOR on a hold is open while the key is down; with an action on LAMP PRESS the light still works in apps and menus
 - [ ] 840–1300 MHz: type `1296*5` MENU, 915000, 840000; UP over 660 goes to 840; something strong is heard (a 900 MHz signal near by); PTT there is refused
 - [ ] The same in SPECTRUM and WATERFALL; 18–660 MHz is as before
-- [ ] MENU: BANDWIDTH, MODULATION, SCAN MODE, TSCAN SAVE, RX TONE and TX TONE step through all values, both ways
+- [ ] MENU: BANDWIDTH, MODULATION, SCAN MODE, TONE SAVE, RX TONE and TX TONE step through all values, both ways
 - [-] Airband AM (issue #60): an ATIS or AWOS is clear, without popping, with AM FIX on and off (NRF, Sean, 2026-12-17: the AM fix tried, the result was not described; AM FIX on against off not reported)
-- [ ] AM FIX (SYSTEM): airband, near and far stations, on and off: which sounds better; the squelch still opens and closes; the S-meter doesn't jump
 - [ ] Personal build: a channel scan and a frequency scan stopped with EXIT, = (SCAN) or another key stay on the channel or frequency the scan was on, not where it began
 - [ ] SDR app (personal, UV-5R-Mini-Apps sdr/): a known station stands up on PAN at its frequency and in the waterfall; MENU hears it in NFM, FM, AM (airband) and USB; LIST has it; LEVEL reads it and the history moves; V/M saves a receive-only channel; EXIT puts the VFO back as it was
 - [ ] Personal build, while scanning: one short tap of any key (=, a digit, #, A/B, V/M, MENU, EXIT) stops the scan at once, every time; with = PRESS on SCAN, = stops it on the press, with no wait (= DOUBLE and = HOLD do nothing while scanning); 0 still skips and UP/DOWN still turn it round
@@ -339,13 +368,16 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 
 - [ ] Web remote by cable: the real picture with colors, keys, long press
 - [ ] Web remote by Bluetooth
+- [ ] Web remote on an Island build (`!caps` says `picx`): the picture in the theme's true colors, smooth letters and the big frequency whole (119.250, not "1↑9.Z50"), by cable and by Bluetooth; the radio stays as quick while it is watched
+- [ ] The same while the built-in ZONES saves or undoes a change to the zone table (it takes the scratch RAM for that), during an app install and during CHIRP: the old picture meanwhile, the true colors again within 2 s after
+- [ ] Remote on an Island build whose `!caps` says `picx3`, the web page and the Mac app, by cable and by Bluetooth: a channel name too long for its line scrolls in the picture about as smoothly as on the radio (by cable nearly every step), and by cable no picture is ever half one screen and half another; by Bluetooth only a whole new screen that takes over 1.5 s to come (the first picture does) shows in parts as it comes; a page or Mac app from before (it asks `pic s x2`) sees the picture as before
+- [ ] If the radio ever restarts by itself: the start says `CRASH E` with a number and an address after an exception, or `RESTARTED at` and a letter after a hang (the letter says where the main loop was), not only `RESTARTED`
 - [ ] Web remote by cable: the screen follows at once; the radio stays quick (games, scan, menu) while it is watched
 - [ ] Web remote by Bluetooth: the same
 - [ ] Web remote: press a key many times fast: every press counts
 - [ ] **PTT-B does not key by itself** while you spam keys in the remote, during an update, or with the cable just plugged in (use a dummy load)
 - [ ] PTT-A and PTT-B still key at once, with and without the cable, on the main screen, in SPECTRUM and in WATERFALL
 - [ ] PTT-A and PTT-B let go: transmit ends at once
-- [ ] TASK MANAGER, APPS: each app shows its version and size
 - [ ] Tools tab by cable: every setting shows the value the radio has; change a few of each kind, look in the menu, switch off and on
 - [ ] Tools tab by Bluetooth: the same
 - [ ] Tools tab: change RX tone while on a channel: it does; CH NAME and SCAN ADD are listed, and work
@@ -597,6 +629,12 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 - [ ] ZONES+ 2.2 (personal, needs the personal build's zone writing): * then ADD A ZONE, a name typed on the keypad, MENU: the zone is listed (gray while empty); CH ZONES can put channels in it; RENAME changes its name
 - [ ] ZONES+ 2.2 DELETE: asks first; the zone goes, the later ones move up, and every channel is still in the radio with its settings; UNDO LAST CHANGE puts the zone back with its channels
 - [ ] After zones were changed on the radio, Codeplug Studio reads the table back as the radio shows it
+- [ ] CHANNELS (UTILITIES): opens on the side's channel; a number typed goes there; V/M goes through the zones; MENU puts the side on it
+- [ ] CHANNELS, *: rename, in the scan, its zones, delete (asks), undo; the main screen has the new name after EXIT
+- [ ] CHANNELS on a side on VFO: the side goes to channel mode, on the channel picked
+- [ ] ZONES, *, Skip in scan on a zone: SKIP on its row; a scan with the side on ALL passes its channels by, but not one that is in another zone too
+- [ ] A side in a zone marked Skip in scan still scans that zone; a scan with every zone marked says ALL ZONES SCANNED
+- [ ] A scan of all channels stopped on a signal: 0 held says the zone SKIPPED and goes on without it; 1 has it back; 0 pressed skips the channel alone
 - [ ] TEXT 1.9 (Mini mode), dummy loads, on a radio with calibration byte `0xF216` in 0-7 or 9-16 (8 and 17-255 give no trim): update to system 1.0.24 or newer. Both TEXT and AES TEXT 2.8 start at -550 Hz from the channel and retune up to +/-1200 Hz on retries. Immediately after opening the app, before a retry retunes it, read REG_38 and REG_39 using a debug build and remote link (`bk 38`, `bk 39` in `radiomon.py`). REG_39 is the high word and REG_38 the low word, in 10 Hz units. Compare with the same app, mode and offset on a radio with trim byte 8, or calculate the expected frequency: the trim is about (byte - 8) x 0.5 ppm, applied after the app offset. A message arrives both ways with a radio whose trim byte is 8, including on a channel at 435 MHz, where the largest trim is about 1.7 kHz. The AES TEXT 2.8 half is for someone licensed to try it, on dummy loads.
 - [ ] TEXT 1.7 and AES TEXT 2.6 on two radios: a message gets its = mark (the other radio answers) when the channel is a little noisy; the microphone stays off while it sends, also on an NRFB radio, and works again after
 
@@ -637,19 +675,6 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 - [ ] Sorting the channel list and writing: each channel keeps its zones
 - [ ] A phone at 360 px: the zone list and its channel ticks fit, and the page does not scroll sideways
 
-## Home app (SIMPLE HOME)
-
-- [ ] SIMPLE HOME asks SET AS HOME?; yes: it opens at power-on; other apps come back to it
-- [ ] Its MENU: change VOLUME and SQUELCH, SCAN and stop it, LOCK KEYS and * held to unlock
-- [ ] V/M in its menu: take a row out and add one; kept after a restart
-- [ ] V/M and UP/DOWN on its screen do not blink; the colors follow the THEME app
-- [ ] The key lock (* held, or LOCK KEYS): a padlock in the top bar of any app, gone again on unlock
-- [ ] EXIT held at power-on gives the normal screen; removing the app does too; HOME APP NORMAL switches it off
-- [ ] PTT and receive on the home app, and a signal while it is open
-- [ ] The APPS row in its menu opens the radio's APPS section; EXIT out of it comes back to SIMPLE HOME; an app opened from there closes back to it
-- [x] = on the home app is the monitor: the squelch opens at once while it is down and closes when it is let go (NRF, Sean, 2026-12-17)
-- [x] Typing a frequency in VFO mode on the home app: MHz digits, then decimals, MENU or a pause sets it (tried on a radio, 2026-12-16)
-
 ## Scan keys and range
 
 - [ ] A memory scan and a frequency scan stopped on a signal: UP goes on upwards, DOWN downwards (issue 105); the signal stops it again the next time round
@@ -660,6 +685,7 @@ Needs a zone table in the radio (MM9PDY's MMZ1 format, written over the programm
 From the code, the PC tests and the emulator (`tests/scan_next_host.py`, `tests/scan_candidate_host.py`,
 `tests/scanskip_app_host.py`, `tests/radio_host.py`, `tests/scanfix_emu.mjs`). None of it has been on a radio.
 
+- [ ] Beside a computer or with the cable in, where the level reads far over the squelch everywhere: a scan is fast again after a second or so, and still stops on a station, on channels and on frequencies (`tests/radio_host.py`)
 - [ ] A channel scan with several busy channels in a row, then a weak one that just opens the squelch by hand: the scan stops on the weak one too, lap after lap (the level look's noise average no longer counts signals)
 - [ ] A scan list where most channels are busy at a modest level: after a minute of scanning each of them still stops the scan
 - [ ] Issue 23 again: a VFO scan on VHF at the default squelch, and a channel scan over VHF and UHF channels mixed, run as fast as before and do not wait on each quiet step
@@ -925,6 +951,47 @@ An app's connectable advert can use a static random address (`addr` = 1) or the 
 - [ ] `addr` = 1 (static random): the same app is found by a phone (nRF Connect) and by the watch, and its address differs from the serial link's
 - [ ] `addr` = 0 (default): as before, BITCHAT beside the remote still connects, and the advert is still not found by the Garmin watch
 
+## First key on a dark screen (personal build)
+
+`node tests/darkkey_emu.mjs` checks this in the emulator. None of it has been tried on a radio.
+
+- [ ] BACKLIGHT 5S, the screen dark: a number key, UP, DOWN, MENU, EXIT, A/B, V/M, `*`, `#`, `=` and the flashlight key
+      each light the screen and do nothing else (no digit typed, no step, no menu, no flashlight). The same key pressed
+      again acts
+- [ ] Dark, a key held: MENU held does not open its BUTTON MAP action, `#` held does not scan, `*` held does not lock,
+      `=` held does not open the squelch, UP held does not step. After it is let go the keys work
+- [ ] Dark, `=` twice quickly: the second `=` is a single press (SCAN), not `=` DOUBLE. Dark, `#` then 0: FM RADIO does
+      not open
+- [ ] Dark, PTT: it transmits at the first press, and the screen is lit
+- [ ] BACKLIGHT 5S, PTT held more than 5 s (the screen goes dark while transmitting), then a digit, `*` or `#` with PTT
+      still held: its DTMF tone is sent at the first press. The same with `=`: the 1750 Hz burst
+- [ ] After a transmission longer than the BACKLIGHT time the screen is dark: the first key only lights it
+- [ ] AUTO LOCK on, BACKLIGHT 5S: a key 12 s after the last one lights the screen, and a key 5 s after that acts. The
+      keys do not lock between the two
+- [ ] BACKLIGHT 5S, a scan moving for more than 5 s (dark): the first key lights the screen and the scan goes on, the
+      second stops it. With the screen lit, one key stops it
+- [ ] A lit screen: every key acts at the first press. A key pressed while the backlight dims out acts too
+- [ ] BEEP on: no key beep for the press that only lights the screen
+- [ ] BACKLIGHT ALWAYS: no key is ever lost, except asleep. In the last 10 s before the sleep (the blinking) a key
+      stops the sleep and acts
+- [ ] BACKLIGHT 5S, SLEEP 1 MIN, in the sleep warning's blinking (the screen was dark before it): a key stops the
+      sleep, lights the screen and does nothing else, whether it is pressed in a blink or between two
+- [ ] In the sleep warning, SLEEP set to OFF from the PC (or a change being saved): the blinking stops and the
+      backlight is as it was before it, steadily on or off, not as the last blink left it
+- [ ] Asleep: a key wakes the radio and does nothing else, as before
+- [ ] LIGHT ON RX off, a station heard on the dark screen: the first key lights it only. LIGHT ON RX ON: the station
+      lights the screen and the first key acts
+- [ ] Keys locked, dark: the first key lights the screen with no LOCKED: HOLD * note, the next shows it. `*` held on
+      the dark screen does not unlock
+- [ ] FM RADIO open, dark: UP, a number, MENU and EXIT light the screen and the station, the page and the app stay as
+      they were. EXIT again closes it
+- [ ] An app that keeps the backlight on itself past the BACKLIGHT time: its keys act at the first press
+      (`node tests/lights_emu.mjs`)
+- [ ] An app that reads the keys itself (KEYS from the Make page, a game): it sees neither the press nor the let-go of
+      the key that lit the screen
+- [ ] The remote (web page) with the radio's screen dark: a key clicked there acts at once
+- [ ] The volume knob is as before, lit or dark
+
 ## BACKLIGHT times
 
 - [ ] MENU -> BACKLIGHT offers ALWAYS, 5S to 20S as before, then 30S, 1M, 2M and 5M; each keeps the screen lit that long after the last key or signal
@@ -967,7 +1034,7 @@ MONITOR was held; the sweep's timing was changed for that and has not been on a 
 - [ ] SCOPE VIEW: side A as on SINGLE VFO; under the tags a line ("TX 146.07000" on a repeater, else "STEP 12.5K") and the panel; A/B exchanges the sides' channels as on SINGLE VFO
 - [x] Which BK4819 level follows the received voice: REG_6F moved with it, REG_64 did not (one NRFB radio, 2026-12-17, with a test line since removed)
 - [ ] SINGLE VFO and SCOPE VIEW: no speaker icon at the top right; idle, how long ago something was heard as before; empty while receiving or sending
-- [ ] MENU's first page has DISPLAY/SOUND before SYSTEM (BEEP and END BEEP moved there too): BACKLIGHT, BRIGHTNESS, SHOW A AS, SHOW B AS, BATTERY, SCOPE SHOWS, BEEP, END BEEP; EXIT goes back to the first page on its row; numbers typed in the menu still reach every item
+- [ ] MENU's first page has DISPLAY/SOUND before SYSTEM (BEEP and END BEEP moved there too): BACKLIGHT, BRIGHTNESS, SHOW A, SHOW B, BATTERY, SCOPE SHOWS, BEEP, END BEEP; EXIT goes back to the first page on its row; numbers typed in the menu still reach every item
 - [ ] SCOPE SHOWS WAVE (MENU -> DISPLAY/SOUND): while a station is heard the voice goes by from right to left (REG_6F), flat in its pauses
 - [ ] SCOPE SHOWS BARS: the same level as bars that jump in place, tallest in the middle, falling back in the pauses
 - [ ] WAVE while sending: the bars follow your voice (the microphone's level, REG_64)
@@ -976,7 +1043,7 @@ MONITOR was held; the sweep's timing was changed for that and has not been on a 
 - [ ] SPECTRUM and the scan map: the floor row stays put (it bobbed a pixel as the quietest column changed); it moves only when the noise moves 2 dB (spectrum) or 3 dB (map)
 - [ ] SPECTRUM: your own frequency (the middle) is a dotted blue line up to the top, its level solid
 - [ ] The tone on the VFO (FREQ COPY, then 0 while it says SEEKING; TONE SCAN's menu row and F then * are gone): the same screen with 1 FREQ done (the VFO's frequency large); with no signal WAITING FOR A SIGNAL; a station with a tone: LISTENING and SEEK..., then the tone large in yellow, 2 TONE green, 3 SAVE blue, NOW RX .. TX .. under it, and a short beep; nothing is saved until MENU
-- [ ] The tone on the VFO: MENU saves the tone by TSCAN SAVE (RX+TX, RX, TX) and goes to the main screen; UP/DOWN look again; EXIT leaves with the RX and TX tones as they were (before, a key left the RX tone cleared)
+- [ ] The tone on the VFO: MENU saves the tone by TONE SAVE (RX+TX, RX, TX) and goes to the main screen; UP/DOWN look again; EXIT leaves with the RX and TX tones as they were (before, a key left the RX tone cleared)
 - [ ] The tone on the VFO: found on a second signal after the first one ended (before, the radio's TONE SEEN look turned the chip's scan off between signals); the same with TONE SEEN OFF
 - [ ] The tone on the VFO with DCS (normal and inverted) and a CTCSS repeater; PTT during it ends it with the tones as they were
 - [ ] SPECTRUM: a gray dot over each column where it was highest lately, falling about a pixel every half second; a short call nearby stays shown for a few seconds
@@ -1060,8 +1127,8 @@ The emulator (every page photographed, `keys_emu`, `text_emu`, `chset_emu`, `zon
 
 - [ ] The first page: CHANNEL, RADIO, SCAN, TRANSMIT, APPS, BLUETOOTH, DISPLAY/SOUND, POWER, SYSTEM, ABOUT, each with its numbers at the right; under them what the selected one holds (FREQ, TONES, POWER), for APPS and BLUETOOTH how many apps; the list scrolls to ABOUT
 - [ ] CHANNEL in order: FREQUENCY, CH NAME, MODULATION, BANDWIDTH, STEP, SQUELCH, RX TONE, TX TONE, SHIFT, OFFSET, TX POWER, SCAN ADD, CH ZONES, SAVE CH, DEL CH
-- [ ] RADIO: A/B, MEMORY, WATCH MODE (SINGLE, SCOPE or DUAL at the right), ZONE, PRIORITY, REPLY SIDE, TONE SEEN. SCAN: SCAN, SCAN MODE, SKIP TIME, FREQ COPY, TSCAN SAVE
-- [ ] TRANSMIT has MIC GAIN and MIC METER under BUSY LOCK; DISPLAY/SOUND has AWAKE LED; POWER: BAT SAVE, SLEEP, CHG SLEEP, SLEEP NOW; SYSTEM: RADIO NAME, HOME APP, AUTO LOCK, LOCK PTT, MENU EXIT, BUTTON MAP, TASK MANAGER, and the hidden items after them when switched on with = held
+- [ ] RADIO: A/B, MEMORY, WATCH MODE (SINGLE, SCOPE or DUAL at the right), ZONE, PRIORITY, REPLY SIDE, TONE SEEN. SCAN: SCAN, SCAN MODE, SKIP TIME, FREQ COPY, TONE SAVE
+- [ ] TRANSMIT has MIC GAIN and MIC METER under BUSY LOCK; DISPLAY/SOUND has AWAKE LED; POWER: BAT SAVE, SLEEP, CHG SLEEP, SLEEP NOW; SYSTEM: RADIO NAME, AUTO LOCK, LOCK PTT, MENU EXIT, BUTTON MAP, TASK MANAGER, and the hidden items after them when switched on with = held
 - [ ] Every setting shows its value in gray at the right of its row; the frequency as 145.520; one too long for the row (a 12-letter RADIO NAME) shows only under the rule. Actions (SCAN, FREQ COPY, SAVE CH, DEL CH, SLEEP NOW, BUTTON MAP, TASK MANAGER) show none
 - [ ] Changing a value: the row's value goes while it is changed (it is under the rule), and comes back with the new one after MENU or EXIT; no flicker when moving up and down
 - [ ] A number typed in the menu still goes to its item, and BUTTON MAP's EXIT goes back to SYSTEM on its row
@@ -1091,27 +1158,27 @@ and the header's S reading, RX or TX already says what it is.
 - [ ] A/B, a channel step and a theme from an app: the label is redrawn with the rest, in the theme's gray
 - [ ] The colors still cut at S9 (yellow) and S9+20 (red) on the shorter bar: a signal the bottom line reads as S9 lights the first yellow segment
 
-## RX LIGHT (personal build, 2026-12-20)
+## LIGHT ON RX (personal build, 2026-12-20)
 
-MENU, DISPLAY/SOUND, RX LIGHT (under BRIGHTNESS): ON (the default, as the factory firmware: a reception lights the
-screen and the keys and wakes a sleeping radio) or STAY DARK (a screen that is dark when the reception starts stays
+MENU, DISPLAY/SOUND, LIGHT ON RX (under BRIGHTNESS): ON (the default, as the factory firmware: a reception lights the
+screen and the keys and wakes a sleeping radio) or LIGHT ON RX off (a screen that is dark when the reception starts stays
 dark until a key or PTT; the sound and the green LED are as always). In the emulator: `node tests/rxlight_emu.mjs`.
 
 - [ ] ON, BACKLIGHT 5S: the screen goes dark, a station comes in: the screen and the keys light, as before
-- [ ] STAY DARK, BACKLIGHT 5S, the screen dark: a station comes in: it is heard at once at full volume, the green LED is on, the screen and the keys stay dark for the whole reception and after it
-- [ ] STAY DARK: a key during that reception lights the screen, and it then stays lit until 5 s after the station ends; the key also does its job
-- [ ] STAY DARK: the screen is lit when the station comes in: it stays lit through the reception, however long, and goes dark 5 s after it
-- [ ] STAY DARK, the radio asleep (SLEEP 1 MIN, or SLEEP NOW): a station comes in: heard, the green LED on in place of the red flash, the screen stays off. Its first syllable may be cut as before (the receiver's listen windows)
+- [ ] LIGHT ON RX off, BACKLIGHT 5S, the screen dark: a station comes in: it is heard at once at full volume, the green LED is on, the screen and the keys stay dark for the whole reception and after it
+- [ ] LIGHT ON RX off: a key during that reception lights the screen, and it then stays lit until 5 s after the station ends; the key also does its job
+- [ ] LIGHT ON RX off: the screen is lit when the station comes in: it stays lit through the reception, however long, and goes dark 5 s after it
+- [ ] LIGHT ON RX off, the radio asleep (SLEEP 1 MIN, or SLEEP NOW): a station comes in: heard, the green LED on in place of the red flash, the screen stays off. Its first syllable may be cut as before (the receiver's listen windows)
 - [ ] After it the red flash comes back, the screen is still off, and an answer within 15 s is heard from its start (the receiver stays on that long); then battery save as before
 - [ ] A key during or after that reception wakes the radio as always: the screen is whole and shows the present state, and that key does nothing else
 - [ ] PTT in the dark (backlight timed out, or asleep): the screen lights and the radio sends, as before
-- [ ] STAY DARK with END BEEP on: the beep is heard after a reception in the dark, asleep too
-- [ ] STAY DARK, the last 10 s before the sleep (the backlight blinks): a station comes in: the screen stays lit if it was lit before the blinking, and goes dark if the backlight had already timed out
-- [ ] STAY DARK with DUAL WATCH, a PRIORITY CH and a scan that stops on a station: the same rule, dark stays dark and lit stays lit
-- [ ] STAY DARK, asleep with FM RADIO playing and CALL BREAK-IN ALL APPS: a call is heard with the screen off, and FM RADIO plays again 5 s after it, the screen still off
-- [ ] An app's news (BITCHAT, TEXT), the timer's end, the charger and a call code that opens an app (DTMF) still light and wake the screen with STAY DARK
+- [ ] LIGHT ON RX off with END BEEP on: the beep is heard after a reception in the dark, asleep too
+- [ ] LIGHT ON RX off, the last 10 s before the sleep (the backlight blinks): a station comes in: the screen stays lit if it was lit before the blinking, and goes dark if the backlight had already timed out
+- [ ] LIGHT ON RX off with DUAL WATCH, a PRIORITY CH and a scan that stops on a station: the same rule, dark stays dark and lit stays lit
+- [ ] LIGHT ON RX off, asleep with FM RADIO playing and CALL BREAK-IN ALL APPS: a call is heard with the screen off, and FM RADIO plays again 5 s after it, the screen still off
+- [ ] An app's news (BITCHAT, TEXT), the timer's end, the charger and a call code that opens an app (DTMF) still light and wake the screen with LIGHT ON RX off
 - [ ] The setting is still there after a restart; SCOPE SHOWS, CALL BREAK-IN, WATCH MODE and END BEEP's sound are unchanged by it (one stored byte)
-- [ ] The row reads RX LIGHT with ON or STAY DARK large under the list
+- [ ] The row reads LIGHT ON RX with ON or LIGHT ON RX off large under the list
 
 ## Keys while a station is heard (personal build, 2026-12-20)
 
@@ -1145,7 +1212,7 @@ Second report on a radio, same day: switching views (WATCH MODE: SCOPE VIEW, SIN
 is heard clicks it out for a split second. That one a key did ask for: every step of a menu row ended in a full
 receiver set-up (the chip's receive off and on with a new calibration, the squelch counted from nothing, the amp and
 the green LED off until three open readings, about 30 ms). WATCH MODE does not change what is received, and neither do
-the tuning step, the transmit tone, shift, offset and power, SCAN MODE, TSCAN SAVE, HOME APP and PRIORITY CH. Those
+the tuning step, the transmit tone, shift, offset and power, SCAN MODE, TONE SAVE and PRIORITY CH. Those
 rows now leave the receiver alone; so do F 6 (which set it up twice), F 1, a squelch key at 0 or 9, and WATCH MODE to
 one side with B selected (A gets what the receiver is tuned to already). In the emulator:
 `node tests/viewkeep_emu.mjs`. Not tried on a radio.
@@ -1154,7 +1221,7 @@ one side with B selected (A gets what the receiver is tuned to already). In the 
 - [ ] The same with a tone squelch channel (CTCSS or DCS): the station is not dropped for the tone's 30 ms either
 - [ ] DUAL WATCH with B selected and the station on B, F then 8: SCOPE VIEW shows B's channel as A and the station is heard through it
 - [ ] If a click is still there at a view switch, hold MONITOR and switch again: still there means it is not the receiver (the whole screen is drawn at a view switch, the longest SPI burst there is); say so
-- [ ] A station heard: F 6 (POWER HIGH / LOW), F 1 (STEP), a side button set to POWER, F UP at squelch 9 and F DOWN at squelch 0, and in the menu TX TONE, SHIFT, OFFSET (UP, DOWN and typed), TX POWER, STEP, SCAN MODE, HOME APP, PRIORITY CH: no gap
+- [ ] A station heard: F 6 (POWER HIGH / LOW), F 1 (STEP), a side button set to POWER, F UP at squelch 9 and F DOWN at squelch 0, and in the menu TX TONE, SHIFT, OFFSET (UP, DOWN and typed), TX POWER, STEP, SCAN MODE, PRIORITY CH: no gap
 - [ ] These still take effect at once, with nothing received: TX POWER and F 6 (the next transmission has the new power), TX TONE, SHIFT and OFFSET (the next transmission is on the new frequency with the new tone), STEP (UP and DOWN move by it)
 - [ ] These still set the receiver up, and a station heard is cut for a moment as before: SQUELCH, BANDWIDTH and W/N, MODULATION, RX TONE, VOLUME, FREQUENCY, MEMORY (VFO/MR), A/B, a ZONE that moves to another channel
 - [ ] Letting go of MONITOR (or F 9 off) with a station heard still mutes it for about 30 ms, until the squelch has counted it open again. Known, not changed
@@ -1244,8 +1311,6 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 - [ ] HEARD 1.1: the side and the channel number (VFO for a frequency) as badges, the name or frequency after them;
       the frequency large under the list with how long and how long ago; the pick stays on its row when a new one comes
 - [ ] SYSTEM INFO 1.3: the rows on a panel, EXIT BACK as a badge
-- [ ] TASKS 1.1: MEMORY and STORAGE in panels with bars; RUNNING as the info page; APPS as the menu's list with the
-      size and where it is stored; MENU opens the picked app
 - [ ] FM RADIO 2.3: only after a crash at the FM start, "FM CRASHED LAST TIME", the step and the address in place of
       the RDS panel
 - [ ] FM RADIO 2.4, the RDS page's last line: G (longest wait in ms), S (sync lost) and D (samples dropped) are for
@@ -1430,7 +1495,7 @@ badges, as on the main screen. The info page (SYSTEM INFO, TASKS' RUNNING) has i
 
 The big name or frequency on the main screen, and the menu's value under the list, are in a display window: darker than
 the panels, with a rim in the accent's tint and rounded corners (src/ui/screen_main.c display_frame, src/ui/screen_menu.c
-win_frame). The menu's RESET? and DELETE? prompts show MENU YES and EXIT NO as key badges in it; SET AS HOME? too.
+win_frame). The menu's RESET? and DELETE? prompts show MENU YES and EXIT NO as key badges in it.
 
 - [ ] Two sides: each side's name or frequency in its window; switching sides, receiving, typing a frequency and
       scanning leave no stray pixels at the window's edges
@@ -1474,7 +1539,6 @@ The remote's picture is in the low RAM at 0x12800 (not used by anything else as 
 - [ ] With the remote watching: FM RADIO, a scan, SDR and other apps opened and left, a CHIRP read and write, an app installed from the page, sleep and wake
 - [ ] With the remote watching: a patch or app update from the page goes through
 - [ ] Start a full cable update (PTT-A + `=`) after a session with the remote: it works as before
-- [ ] TASK MANAGER, MEMORY: VARIABLES reads about 45 KB of 57 KB (it does not count the 5.6 KB of the picture in the low RAM)
 - [ ] Optional, on a debug build of the firmware before this change: `!rb 12800 100` and on to 0x13FFF at power-on and again after FM, Bluetooth, an app, a save and sleep. The same bytes each time mean nothing else writes there
 
 ## Key beep cut short (personal build, 2026-12-21)
@@ -1503,3 +1567,177 @@ code before this change). Not tried on a radio.
 - [ ] As before: a DTMF key sent with the tones heard locally, the roger heard locally, a PTT ID's codes with no pop
       between them, the CW sidetone (it ends at once when the key is let go), END BEEP, and an app's sound
 - [ ] VOX ON: a key beep still does not key the radio
+
+## BUTTON MAP rows showed each other's app (personal build, 2026-12-21)
+
+Reported from a radio: moving through the rows of BUTTON MAP switched the values shown at the right of the rows. Every
+key with an app on it showed the same app, and which one changed with the selected row: the selected row's app, or,
+with a built-in action selected (SCAN, MONITOR), the app of the lowest such row. The large value under the line was
+right, the keys did what they were set to, and nothing stored was wrong. The cause: an app's name (and shortcut) for
+this list was written into one buffer for all rows, and the rows are drawn after all of them are filled, so they all
+showed what was written last. It took two keys on different apps to see it, and it was there since each row got its
+value at the right (2026-12-18). Each row now keeps its own copy. The other sections were checked for the same fault
+and have none. In the emulator: `node tests/bmap_emu.mjs` (stand-in apps named SDR, ZONES+ and THEME+; every row of
+every section is read at every step; it fails on the code before this change). Not tried on a radio.
+
+- [ ] MENU → SYSTEM → BUTTON MAP with two or more keys on different apps (say = DOUBLE SDR, LAMP PRESS THEME+, V/M HOLD ZONES+, MENU HOLD HEARD): each row shows its own app at the right
+- [ ] DOWN through all seven rows and past the last to the first, then UP the same way: no row's value changes at any step
+- [ ] A row with a built-in action selected (= PRESS SCAN, = HOLD MONITOR): the app rows still show their own apps
+- [ ] MENU on one row, UP and DOWN through its choices: only the large value under the line changes, the other rows keep theirs; EXIT, and the row shows the value it was left on (a choice is taken at each step, EXIT does not bring the old one back; set the key back after)
+- [ ] A key on an app's shortcut (ZONES+ NEXT ZONE or the like): too long for its row, so the row shows the name alone and the value is under the line when selected, as before
+- [ ] EXIT to SYSTEM and MENU on BUTTON MAP again: the same values; each key still does what its row says
+- [ ] The other sections (CHANNEL, RADIO, SCAN, TRANSMIT, DISP/SOUND, POWER, SYSTEM): values at the right of the rows as before, MODULATION too with a mode app installed
+
+## SCREEN STYLE ISLAND (Island edition, 2026-12-22)
+
+The main screen and the menu in another layout ([docs/ISLAND.md](docs/ISLAND.md)). Tested on the PC
+(`python tests/island_preview.py`) and in the emulator (`node tests/island_emu.mjs`). Not tried on a radio.
+
+- [ ] The radio starts in ISLAND; the text is readable indoors and in the sun
+- [ ] The S-meter and the time move without flicker while receiving, and the audio has no clicks from the drawing
+- [ ] PTT into a dummy load: the frequency and the rim turn red at once, and back when it is let go
+- [ ] Dual watch, a call on the other side: the footer turns green with its name
+- [ ] SCOPE VIEW and a scan: as fast as in the personal build
+- [ ] The small letters in the apps (WEATHER, FM RADIO, SDR, ZONES+) are readable; opening an app and its updates are not slower than in the personal build
+- [ ] Settings, BATTERY: the percentage and voltage agree with SYSTEM INFO; on the charger it says Charging after a while, and Low near empty
+- [ ] A switch (TRANSMIT, BUSY LOCK): MENU turns it over, and it is kept over power-off
+- [ ] A channel with SHOW A as NAME, FREQ and NUMBER: the one chosen is large, the other small beside the number; SHOW B the same
+- [ ] SCOPE VIEW: the window is seen with nothing received; the spectrum, the voice's wave and the scan's map stay inside it
+- [ ] DUAL WATCH: both cards; the side heard turns green, with its level; the other side's text is readable
+- [ ] MENU: the list; every key in docs/ISLAND.md does what it says; EXIT goes back one step each time
+- [ ] FM RADIO from UTILITIES, MENU in it, EXIT: back to FM RADIO
+- [ ] UTILITIES: every app but HEARD, each with its version; EXIT held on an added app asks, MENU deletes it; EXIT from an app goes back to UTILITIES
+- [ ] One VFO: SHOW A and SHOW B on NAME, FREQ and NUMBER: the card and the footer each show what is chosen; a call shows its time beside the badges, its tone on the step's row and its dBm under it
+- [ ] The menu's icons are clear on the radio's screen, every app has one (four squares: one it does not know)
+- [ ] MENU starts on CHANNEL; the number at the right of a row is the key that opens it; the list scrolls without flicker or delay
+- [ ] A signal: the bar is named RSSI, in colors, moves at once and has a white peak
+- [ ] Transmitting: On air and the time in red; the frequency in red is the one sent on (a repeater channel: with its shift), and the receive one is back after
+- [ ] Receiving: the frequency is green, small over the name or large
+- [ ] Nothing heard: the bar is named dBm and shows the noise in gray; it is steady and the name does not flicker
+- [ ] FM RADIO, its RDS page, WEATHER and FREQ COPY: black background, badges with their text in the middle
+- [ ] HEARD, ZONES+ 2.5 and THEME+ 1.5: rows as large as the menu's; a call heard over them shows in the bar
+- [ ] A radio that was set to CLASSIC before: it starts with this look, all other settings as they were; there is no SCREEN STYLE in Display
+- [ ] THEME: another theme changes the ISLAND colors too
+
+## Names scroll (Island edition, 2026-12-22)
+
+A channel name too long for its line scrolls at its full size, large (SHOW A: NAME) and beside the badges (FREQ).
+
+- [ ] A 12-letter name with SHOW A NAME: waits, scrolls smoothly, starts again; the other lines do not flicker
+- [ ] The same with SHOW A FREQ beside the number, and on both sides in DUAL WATCH
+- [ ] A short name stands still; a channel step starts the new name from its beginning
+- [ ] Scanning channels is as fast as before, the names not moving; SCOPE VIEW's spectrum still sweeps while a name scrolls
+- [ ] Keys, PTT and received sound are as before while a name scrolls
+
+## SCOPE VIEW's panel as the footer (Island edition, 2026-12-22)
+
+- [ ] The panel is as wide and as high as the footer, with the same outline; receiving and sending it is in the green or red outline, one line at the foot and sides
+- [ ] WAVE and BARS: quiet parts green, louder yellow, the loudest red; the same while sending
+- [ ] The spectrum: columns green, yellow and red by level, the frequency's own blue, the strongest with a white cap
+
+## Times stand still (Island edition, 2026-12-22)
+
+- [ ] Receiving and sending, on one side and on two: the minutes and the colon stay where they are as the seconds count
+- [ ] "Heard 42s" and the dBm reading change without the text beside them moving
+
+## Badges and meters (Island edition, 2026-12-22)
+
+- [ ] FM RADIO: STEREO, the call sign and the type in even badges, all three when they fit; the signal bar is twice as high; seeking and the dial are as quick as before
+- [ ] FREQ COPY: the steps, band, tone and keys in the same badges; the bar sweeps smoothly while seeking and shows the level when found
+- [ ] The RDS page, WEATHER, TASK MANAGER, ABOUT, UPDATE, the key help and the yellow F: the same badges, no text cut or touching another
+- [ ] FM RADIO, FREQ COPY, TONE SCAN, WEATHER and SDR 1.10: MHz beside the frequency, over its small digits; it does not blink while seeking or tuning
+- [ ] A long channel name scrolls evenly; in SCOPE VIEW it scrolls through once without a stop, then stands still and the spectrum goes on; FM RADIO's radio text scrolls by pixels, and RDS keeps up
+- [ ] The key help, ABOUT and SYSTEM INFO: the keys look like buttons, the page's own keys are in a frame at the bottom, UP and DOWN go through the whole help
+- [ ] The footer: the other side's letter and channel number as badges, and in green while it is heard
+- [ ] SCOPE VIEW: a gray line over the panel and no box; the green (receiving) or red (on air) frame goes around the whole card with the panel
+- [ ] The keys at the bottom are buttons in UTILITIES, the settings, BATTERY, ZONES, THEME, WEATHER, FM RADIO, TASKS, FREQ COPY and the install question; UTILITIES is 4 in the menu and SETTINGS 5
+- [ ] ZONES 2.7 and THEME 1.7 are in the firmware: both open from UTILITIES and from a key of BUTTON MAP, which is still set after a restart; a zone added, renamed and deleted; colors applied. The apps ZONES+ and THEME+ can be deleted (EXIT held)
+- [ ] SDR 1.9, ZONES+ 2.6 and THEME+ 1.6: the same badges; they also install on the personal build and look as before there
+
+## Settings rows as large as the menu's (Island edition, 2026-12-22)
+
+- [ ] Every section: the names are as large as in the menu, the tile's number is easy to read, no name or value is cut in a letter
+- [ ] A long value (WATCH MODE: DUAL WATCH) shows its first word in the row and the whole of it under the rows when chosen
+
+## Beeps and tones without clicks (2026-12-22)
+
+- [ ] Key beep, errors, END BEEP (BEEP, TWO-TONE, CHIRP), ROGER heard locally (STOCK, CHIRP 1, CHIRP 2), PTT-ID and a DTMF key held in TX with SIDETONE on: no tick where a note starts, changes or ends, no buzz on the high notes (1300-1800 Hz); the pitches and lengths sound as before (the PC model of them: `python tests/beep_host.py`)
+- [ ] A key that gives an error (eight 0s typed, UP past the band edge) plays the 400 Hz alone, without a short 1000 Hz first; an ordinary key beep still comes at once after MENU, EXIT, a key in an app (HEARD, FM RADIO) and an app opened from the launcher, not after its screen is drawn
+- [ ] After a PTT-ID (SIDETONE on) or a DTMF key held in TX: the roger and the next key beep start as softly as any other, no thump
+- [ ] If a beep ever comes from the BK4819 (only when the DAC did not open): no pop at its start or end, nor when a channel key retunes while it plays
+- [ ] END BEEP set to BEEP, TWO-TONE and CHIRP in turn, a second radio sending to this one on your own simplex channel (the second radio into a dummy load): each sound is even, CHIRP's four notes the same length every time and no tick between them, also with the menu or another screen being drawn when the signal ends; a new signal right after it fades the sound out
+- [ ] A key pressed during END BEEP: the key beep alone from there, no END BEEP notes after it
+- [ ] Key beeps over a long draw (MENU, EXIT, an app opened from the launcher): whole, at once, as before (the LCD's hook is now app.c's `lcd_after`)
+- [ ] ROGER CHIRP 1, this radio into a dummy load on your own simplex channel, a second radio listening: 3 chirps with 2 gaps on 10 of 10 PTT releases, also released on a busy screen (MENU open, SCOPE VIEW, an app); CHIRP 2 five notes, STOCK 1000 then 850 Hz, each even; the squelch tail after the roger as before (`python tests/toneseq_host.py`)
+- [ ] TAIL ELIM ON with CTCSS and DCS: the roger is heard whole, then the tail; the transmission ends about 400 ms after the roger
+- [ ] Tones on the air in and out over 3 ms (ROGER STOCK, CHIRP 1, CHIRP 2, PTT-ID, a DTMF key held in TX): this radio into a dummy load on your own simplex channel, a second radio listening on it: no click where a tone starts, stops or pauses (CHIRP 1's gaps, the gaps between PTT-ID codes); the pitches, lengths and loudness as before (`python tests/txfade_host.py`, `node tests/tone_emu.mjs`)
+- [ ] The same with an SDR's waterfall on your own simplex channel (dummy load, the SDR close by), the old build against this one: no wideband ticks at the tone edges with this one
+- [ ] PTT-ID and DTMF keys sent this way still decode on a second radio (its DTMF decoder, or a phone app), every code, on your own simplex channel
+- [ ] CTCSS and DCS on your own simplex channel, the second radio with the same tone set: its squelch holds through the whole roger, no drop at the roger's edges
+- [ ] The tail after the roger with the mic left out until the end (it used to come back for the last 400 ms): with CTCSS and with DCS, TAIL ELIM ON and OFF, the second radio closes cleanly at the end with no noise burst and no mic sound (talk or blow into the mic as you let go of PTT: none of it after the roger); the next PTT has the mic at once
+- [ ] Beeps over broadcast FM (FM RADIO playing a station, BEEP on): every key beep is heard over the station at volume 3 and at volume 15, the station dips under it and comes back up smoothly, with no pumping when UP or DOWN is held to tune, no FM dropout or crackle while it beeps, and the station sounds as before between beeps (`python tests/fmmix_host.py`)
+- [ ] Over a station at volume 3: a warning (an error beep, a wrong key or UP past the band's edge) is clearly louder than a key beep; at volume 15 neither is distorted or clipped
+- [ ] Over a station, a warning as it happens: a low battery (or a TEXT received, or TIMER's end) is heard over the station; with FM RADIO playing, VOX does not start from the beep
+- [ ] EXIT from FM RADIO during a key beep or just after one: no click, and the key beeps on the main screen sound as before (the DAC back to the beeps alone)
+- [ ] END BEEP TWO-TONE and CHIRP stopped by a new signal (a second radio, into a dummy load, keyed on your own simplex channel just as the END BEEP starts, then again a little later each time): the sound fades out with no click wherever it is cut, also near a note change (`python tests/beep_host.py`)
+- [ ] Over a station at volume 3: a key that gives an error (eight 0s typed, UP past the band's edge), and an error with a key pressed during it: the two meet with no click, the station's dip smooth (`python tests/fmmix_host.py`)
+- [ ] END BEEP after FM RADIO: with END BEEP CHIRP set and BEEP off, let a second radio's signal on your own simplex channel end, open and close FM RADIO during the CHIRP, then press a key with BEEP on: the key beep alone, no CHIRP note before it
+- [ ] With FM RADIO playing and VOX on: a key beep or a warning, then VOX still starts from your voice right after it (the beep's hold ends)
+- [ ] ROGER STOCK, CHIRP 1 and 2 with APRS receive armed (an APRS app installed, its receive on), this radio into a dummy load on your own simplex channel, a second radio listening: each roger as without APRS, no low thump at its tone edges
+
+## The flashlight follows BUTTON MAP, EXIT held is the key help (Island, 2026-12-23)
+
+The flashlight key lit the lamp in the menu and in every app, whatever LAMP PRESS was set to. Now only a button set to LAMP
+does. The key help moved from LAMP held to EXIT held, and LAMP HOLD is a row of BUTTON MAP (LAMP until changed).
+
+- [ ] LAMP PRESS on SCAN: LAMP pressed scans on the main screen, and does not light the lamp in the menu, SDR or ZONES
+- [ ] LAMP HOLD on LAMP: LAMP held gives light, strobe, off on every screen, and with the keys locked
+- [ ] EXIT held: the key help on the main screen, in the menu and in SDR; a short EXIT still goes back at once
+- [ ] EXIT held on an app in UTILITIES still asks DELETE?
+- [ ] The strobe on, an app opened and left: the lamp is off and stays off, and the next press lights it
+- [ ] LAMP HOLD changed, the radio off and on: kept, and the seven other buttons too
+- [ ] 5 held on the main screen opens SDR
+- [ ] With the new defaults: `=` opens FREQ COPY, `=` twice scans, `=` while scanning stops the scan and opens nothing
+
+## DUAL WATCH in every view, F lock, brighter small text (Island, 2026-12-23)
+
+WATCH MODE is now two settings in RADIO: VIEW (SCOPE VIEW, SINGLE VFO, SPLIT VIEW) and DUAL WATCH (on, off).
+
+- [ ] The first start after the update: the view and the dual watch it had
+- [ ] DUAL WATCH on in SCOPE VIEW and SINGLE VFO: a call on B is heard, the footer goes green with its level, PTT-A sends on A and PTT-B on B
+- [ ] SCOPE VIEW with DUAL WATCH on: the spectrum still moves, a weak station on A and one on B both open the squelch
+- [ ] SPLIT VIEW with DUAL WATCH off: only the side in use is heard, "Listening on A" at the bottom; on: the DW badge
+- [ ] A button on DUAL WATCH turns it on and off; VIEW on A/B HOLD goes through the three views
+- [ ] `#` held: F stays lit, F keys work one after the other; `#` or EXIT ends it; `#` tapped is still for one key
+- [ ] The small text (step, tone, MHz, heard) can be read from the side, in every theme
+
+## SQUELCH (Island, 2026-12-23)
+
+- [ ] SQUELCH 1 to 9 on one weak station: it opens at the low levels and not at the high ones; 0 is always open
+- [ ] The same on airband (under 130 MHz), where a radio with its own calibration had level 9 whatever was set
+- [ ] SQUELCH changed in CHIRP or the CPS and written: both VFOs have it; a channel with its own keeps its own
+
+## FM RADIO's title scrolls (Island, 2026-12-23)
+
+- [ ] A station with a song in its radio text: the title scrolls to its end and round, and does not jump back
+- [ ] The next song: the title changes and starts at its beginning
+- [ ] A station that passes the song by in its name, a word at a time: the whole line scrolls
+
+## SDR in the firmware (Island, 2026-12-23)
+
+- [ ] UTILITIES has SDR once, also with the SDR app still installed
+- [ ] 5 held, and a button that was set to the SDR app, open it
+- [ ] The band, the view and the skipped frequencies are as the app had them, and are kept over a restart
+- [ ] An update in place from the build before: the first one leaves SDR out, the second puts it in
+
+## FM RADIO's screens in the app (Island, 2026-12-23)
+
+- [ ] FM RADIO: BARS, DIAL and the RDS page look and move as before, also with a NAME font and another theme
+
+## The main screen as data (Island, 2026-12-23)
+
+`!live` (src/app/live.h) for an interface of the Mac app's own. The encryption calls and the apps' own transmit control are left
+out of this edition (features.mk ENABLE_CRYPT, ENABLE_APP_RF): BITCHAT and MORSE of the apps repo do not work.
+
+- [ ] The Remote as before with this build, by cable and Bluetooth
+- [ ] PTT, the roger beep, the 1750 Hz tone and Morse heard on the main screen as before

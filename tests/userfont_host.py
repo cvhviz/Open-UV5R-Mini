@@ -28,6 +28,7 @@ def build():
                         os.path.join(ROOT, 'tests', 'userfont_host.c'),
                         os.path.join(SRC, 'ui', 'theme.c'), os.path.join(SRC, 'ui', 'userfont.c'),
                         os.path.join(SRC, 'ui', 'helper.c'), os.path.join(SRC, 'ui', 'font.c'),
+                        os.path.join(SRC, 'ui', 'island_text.c'), os.path.join(SRC, 'ui', 'island_gfx.c'), '-DUI_STYLE_DEFAULT=0',
                         os.path.join(SRC, 'app', 'remset.c'), os.path.join(SRC, 'app', 'program.c'),
                         os.path.join(SRC, 'app', 'serial.c'), os.path.join(SRC, 'app', 'serialguard.c'),
                         os.path.join(SRC, 'store', 'settings.c'), os.path.join(SRC, 'radio', 'tones.c'),
@@ -61,7 +62,7 @@ def main():
              'extflash: the font sector is one of the areas it writes')
     rc |= ok('table SYS_FEATURE_THEME 11 3 8 36 size rev get set reset font_get font_set font_info sysfont_get sysfont_set'
              in read('tools', 'api.baseline'), 'api.baseline: the table at revision 3')
-    rc |= ok('sysfont_get' in read('src', 'module', 'abi.h') and 'sizeof(ThemeFeature_t) == 36'
+    rc |= ok('sysfont_get' in read('src', 'module', 'abi.h') and 'sizeof(ThemeFeature_t) == 48'
              in read('src', 'module', 'abi.h'), 'abi.h: the table\'s new layout')
     rc |= ok('sysfont_set' in read('docs', 'app_api.h'), 'docs/app_api.h: the new members')
     rc |= ok('c.font' in read('web', 'lib', 'settings.js'), 'web/lib/settings.js: readConf reads font')

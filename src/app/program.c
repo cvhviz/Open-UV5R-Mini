@@ -63,6 +63,11 @@ static void bt_wait_ms(uint32_t ms)
 	} while ((uint32_t)(SYSTEM_Ms() - t0) < ms);
 }
 #define PROGRAM_WAIT_MS(ms) bt_wait_ms(ms)
+/* the replies wait up to 2 s for room, as the session holds the main loop anyway (bt_le.c BT_Send gives up sooner) */
+#define PROGRAM_BT_SEND(p, n) BTLE_SendAll(p, n)
+#endif
+#ifndef PROGRAM_BT_SEND
+#define PROGRAM_BT_SEND(p, n) BT_Send(p, n)
 #endif
 #endif
 #ifndef PROGRAM_HOST_TEST
@@ -409,6 +414,8 @@ void PROGRAM_SectorDrop(void)
 	s_sec_addr = -1;                     /* the scratch RAM is someone else's now; the next write loads it again */
 }
 
+bool PROGRAM_SectorHeld(void) { return s_sec_addr >= 0; }
+
 bool PROGRAM_PictureEnd(void)
 {
 	return sector_end();
@@ -559,7 +566,7 @@ static void send(const uint8_t *p, uint32_t n)
 {
 #if PROGRAM_BT
 	if (s_link == LINK_BT) {
-		BT_Send(p, (uint16_t)n);
+		PROGRAM_BT_SEND(p, (uint16_t)n);
 		return;
 	}
 #endif
@@ -755,10 +762,14 @@ void PROGRAM_PauseCable(bool pause)
 #endif
 }
 
+void (*gProgramStart)(void);
+
 static int start(uint8_t link)
 {
 	int r;
 
+	if (gProgramStart)
+		gProgramStart();             /* what waits to be written goes to the flash before a computer reads or writes it */
 	s_link = link;
 	s_busy = true;
 	SERIAL_LinkTaken();                /* programming has the cable: an app's session ends here (app/serial.c) */

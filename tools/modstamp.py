@@ -22,6 +22,9 @@ The .bin's header (.head in module.ld) has api_count at bytes 6-7, little endian
     --names a,b,c       instead of objects: what the module calls, for tests
     --defined a,b       names the module itself defines (its other files), for --names
     --print             say what it found
+    --shortcuts A,B     the names BUTTON MAP offers of the app (#define APP_SHORTCUTS, up to 4; tools/mkapi.py puts it in
+                        modules.mk): their count in the header's byte 35 and the names in its modes area, as
+                        web/lib/userapp.js does for an app of the external flash
 """
 import os
 import struct
@@ -118,6 +121,15 @@ def main():
             raise SystemExit('%s: not a module image' % bin_path)
         f.seek(6)
         f.write(struct.pack('<H', n))
+        if '--shortcuts' in a:
+            names = a[a.index('--shortcuts') + 1].split(',')
+            text = b''.join(x.encode('ascii') + b'\0' for x in names)
+            if len(names) > 4 or len(text) > 19 or not all(names):
+                raise SystemExit('%s: APP_SHORTCUTS: up to 4 names, 18 characters in all with one more for each' % bin_path)
+            f.seek(35)
+            f.write(bytes([len(names)]))
+            f.seek(44)
+            f.write(text.ljust(20, b'\0'))
     if '--print' in a:
         print('%s: api_count %d' % (bin_path, n))
     return 0

@@ -50,8 +50,15 @@ static void fill(void)
 static const char *version(void)
 {
 	static char v[12];
+	static const char OWN[] = "bandit-";     /* this edition's: bandit-1.2-5f3a9c1, its number */
 	const char *b = VERSION_Build();
 	unsigned n = 0;
+
+	while (n < sizeof OWN - 1 && b[n] == OWN[n])
+		n++;
+	if (n == sizeof OWN - 1)
+		b += n;
+	n = 0;
 
 	for (const char *p = b; *p; p++)
 		if (p[0] == '-' && p[1] == 'g')

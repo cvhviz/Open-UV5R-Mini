@@ -86,6 +86,9 @@ static const uint16_t AGC_TABLE[16] = {
 	0x8041, 0x9037, 0xA025, 0xB017, 0xC0E4, 0xD0CB, 0xE0B5, 0xF09F,
 };
 
+static uint16_t s_4f_band = 0x3732;      /* stock's: as written at init, which stays on NRF, then the band's */
+static uint16_t s_gate[3];               /* REG_4F, 4D and 4E as last written (BK4819_SquelchGate); 4F by RxBand too */
+
 void BK4819_Init(void)
 {
 	s_r73 = 0;
@@ -132,6 +135,7 @@ void BK4819_Init(void)
 	BK4819_WriteRegister(BK4819_REG_3E, 0xA037);
 	BK4819_WriteRegister(BK4819_REG_77, 0x88EF);
 	BK4819_WriteRegister(BK4819_REG_4F, 0x3732);
+	s_gate[0] = s_gate[1] = s_gate[2] = 0;
 	BK4819_WriteRegister(BK4819_REG_26, 0x13A0);
 	/* The registers only this kind's stock init writes (variant/nrfb.c for V0.04): the V0.27-derived sequence above
 	 * has no values for them, and the chip stayed at its reset state, which is not how the radio's own firmware has
@@ -150,9 +154,34 @@ void BK4819_Init(void)
 
 /* REG_4F, the squelch's noise thresholds, by band at every receive set-up, as stock V0.04 does with REG_78 (NRFB
  * only). */
+static void rx_band_write(uint8_t reg, uint16_t value)
+{
+	if (reg == BK4819_REG_4F)
+		s_4f_band = s_gate[0] = value;
+	BK4819_WriteRegister(reg, value);
+}
+
 void BK4819_RxBand(uint32_t freq_10hz)
 {
-	VARIANT_RxBand(BK4819_WriteRegister, freq_10hz);
+	VARIANT_RxBand(rx_band_write, freq_10hz);
+}
+
+uint8_t BK4819_NoiseClose(void) { return (uint8_t)(s_4f_band >> 8 & 0x7Fu); }
+uint8_t BK4819_NoiseOpen(void) { return (uint8_t)(s_4f_band & 0x7Fu); }
+uint8_t BK4819_GlitchClose(void) { return gVariantRf.glitch_close ? (uint8_t)gVariantRf.glitch_close : 0xFFu; }
+
+bool BK4819_SquelchGate(uint8_t noise_open, uint8_t noise_close, uint8_t glitch_open, uint8_t glitch_close)
+{
+	static const uint8_t REG[3] = { BK4819_REG_4F, BK4819_REG_4D, BK4819_REG_4E };
+	const uint16_t v[3] = { (uint16_t)(s_4f_band + (noise_close << 8) + noise_open), (uint16_t)(gVariantRf.glitch_close + glitch_close),
+	                        (uint16_t)(gVariantRf.glitch_open + glitch_open) };
+
+	if (!gVariantRf.glitch_open)
+		return false;
+	for (unsigned i = 0; i < 3u; i++)
+		if (s_gate[i] != v[i])
+			BK4819_WriteRegister(REG[i], s_gate[i] = v[i]);
+	return true;
 }
 
 /* The filter sets stock V0.04 writes at power-on from the calibration bytes 0xF21B-0xF21E (NRFB only; the variant
@@ -247,13 +276,16 @@ void BK4819_SetGpio(uint8_t mask, bool on)
 	BK4819_WriteRegister(BK4819_REG_33, r);
 }
 
-/* Squelch thresholds: RSSI (REG_78), noise (REG_4F), glitch (REG_4D / REG_4E). */
+/* Squelch thresholds: RSSI (REG_78), noise (REG_4F), glitch (REG_4D / REG_4E). REG_4E's upper byte also has the chip's own
+ * delays: bits 11-13 before it opens (0 to 7: 5, as stock), bits 9-10 before it closes (0 to 3). Stock has the longest, 3;
+ * 1 here since 2026-12-24, as UV-K5 firmware has it (fagci's), for a shorter tail: radio.c's tail_cut looks at the level too,
+ * so a voice that dips is not cut by the chip's verdict alone. */
 void BK4819_SetupSquelch(uint8_t open_rssi, uint8_t close_rssi, uint8_t open_noise, uint8_t close_noise,
                          uint8_t open_glitch, uint8_t close_glitch)
 {
 	BK4819_WriteRegister(BK4819_REG_70, 0);
 	BK4819_WriteRegister(BK4819_REG_4D, (uint16_t)(0xA000u | close_glitch));
-	BK4819_WriteRegister(BK4819_REG_4E, (uint16_t)(0x6F00u | open_glitch));
+	BK4819_WriteRegister(BK4819_REG_4E, (uint16_t)(0x6B00u | open_glitch));
 	BK4819_WriteRegister(BK4819_REG_4F, (uint16_t)(close_noise << 8 | open_noise));
 	BK4819_WriteRegister(BK4819_REG_78, (uint16_t)(open_rssi << 8 | close_rssi));
 }
@@ -462,15 +494,56 @@ uint16_t BK4819_ToneWord(uint16_t hz)
 	return (uint16_t)(((uint32_t)hz * 1032444u + 50000u) / 100000u);
 }
 
-void BK4819_TxTonesOn(bool dual)
+/* REG_70 with the gain of each generator it turns on (bit 15: tone 1, gain in bits 8-14; bit 7: tone 2, bits 0-6)
+ * scaled by w / 128, rounded. w = 128 gives the word back unchanged, w = 0 the gains 0 with the generators left on.
+ * One tone (s_tone_pair false): tone 1 only. Its word keeps REG_70's low byte as it was, tone 2's bit and gain
+ * included (0x00E0 while APRS receive is armed, BK4819_FskRxOn), held through the fades as before them: faded with
+ * tone 1 it made a small bump at each edge (review of 2026-12-23). */
+static bool s_tone_pair;                 /* the DTMF generator (tones_on) */
+
+static uint16_t tone_level(uint16_t word, unsigned w)
 {
-	if (dual) {
+	for (unsigned sh = s_tone_pair ? 0u : 8u; sh <= 8u; sh += 8u)
+		if (word >> sh & 0x80u)
+			word = (uint16_t)((word & ~(0x7Fu << sh)) | (((word >> sh & 0x7Fu) * w + 64u) >> 7) << sh);
+	return word;
+}
+
+/* The generators on, in the stock order and with stock's gains; at gain 0 if quiet. Returns the word with the gains. */
+static uint16_t tones_on(bool dual, bool quiet)
+{
+	uint16_t w = dual ? 0xE0E0u : (uint16_t)((BK4819_ReadRegister(BK4819_REG_70) | 0xBC00u) & 0xFCFFu);
+
+	s_tone_pair = dual;
+	if (dual)
 		BK4819_WriteRegister(BK4819_REG_24, gVariantRf.dtmf_tx);
-		BK4819_WriteRegister(BK4819_REG_70, 0xE0E0);
+	BK4819_WriteRegister(BK4819_REG_70, quiet ? tone_level(w, 0) : w);
+	if (dual)
 		BK4819_WriteRegister(BK4819_REG_3F, 0x0800);
-	} else
-		BK4819_WriteRegister(BK4819_REG_70,
-		                     (uint16_t)((BK4819_ReadRegister(BK4819_REG_70) | 0xBC00u) & 0xFCFFu));
+	return w;
+}
+
+void BK4819_TxTonesOn(bool dual) { (void)tones_on(dual, false); }
+
+/* The same at gain 0, for BK4819_TxToneFade to bring in: the word with the gains, read once here, so the level is
+ * stock's exactly. */
+uint16_t BK4819_TxTonesQuiet(bool dual) { return tones_on(dual, true); }
+
+/* The tones sent on the air in (up) or out over about 3 ms (2026-12-22; the gain went from 0 to all of it at once, a
+ * click and a wideband tick on the air). Each generator that `word` turns on (tone 1 alone for one tone, as
+ * tone_level) goes from gain 0 to its gain in `word` or back, on a raised cosine: 6 steps 0.5 ms apart, the same step
+ * for both, so a DTMF pair's twist stays. Up ends on `word` itself, down on the gains 0 with the generators and the
+ * words left on. `word` is the last BK4819_TxTonesQuiet's. Only REG_70 is written. Blocks
+ * for the 3 ms: main loop only (the bus is not reentrant). */
+void BK4819_TxToneFade(uint16_t word, bool up)
+{
+	static const uint8_t RISE[7] = { 0, 9, 32, 64, 96, 119, 128 };   /* 128 x (1 - cos(pi k / 6)) / 2 */
+
+	for (unsigned i = 1; i <= 6u; i++) {
+		if (i > 1u)
+			SYSTEM_WaitUs(500);
+		BK4819_WriteRegister(BK4819_REG_70, tone_level(word, RISE[up ? i : 6u - i]));
+	}
 }
 
 void BK4819_TxTonePair(uint16_t w1, uint16_t w2)
@@ -593,8 +666,9 @@ void BK4819_TxPrepare(bool pulse_cal)
 /* A local tone through the speaker (key beep). The tone generator only runs with the transmit audio path on: with the
  * chip left in receive (REG_30 = 0xBFF1) AF = beep gave hiss, not a tone (radio, 2026-11-24). So, as the UV-K5 open
  * firmware plays a tone: modulation muted (REG_50), AF = beep, tone 1 on (REG_70, REG_71), then REG_30 = AF DAC |
- * discriminator | TX DSP (0x0302): no VCO or PA bits, so nothing is radiated. hz 0 = off; the caller puts receive back
- * (BK4819_RxOn). */
+ * discriminator | TX DSP (0x0302): no VCO or PA bits, so nothing is radiated. Tone 1's gain (REG_70 bits 8-14) is 0
+ * here: the caller turns the speaker amp on over silence and brings the tone in with BK4819_BeepLevel. hz 0 = off;
+ * the caller puts receive back (BK4819_RxOn). */
 void BK4819_Beep(uint16_t hz)
 {
 	if (!hz) {
@@ -604,10 +678,22 @@ void BK4819_Beep(uint16_t hz)
 	}
 	BK4819_TxMute(true);
 	BK4819_SetAF(BK4819_AF_BEEP);
-	BK4819_WriteRegister(BK4819_REG_70, (uint16_t)(0x8000u | 96u << 8));
+	BK4819_WriteRegister(BK4819_REG_70, 0x8000u);
 	BK4819_WriteRegister(BK4819_REG_71, BK4819_ToneWord(hz));
 	BK4819_WriteRegister(BK4819_REG_30, 0x0000);
 	BK4819_WriteRegister(BK4819_REG_30, 0x0302);
+}
+
+/* The local beep's tone in (up) or out: tone 1's gain from 0 to 96 or back on a raised cosine, 8 steps 0.25 ms apart
+ * (2026-12-22; it went from 0 to 96 at once). For BK4819_Beep only: the tones sent on the air have BK4819_TxToneFade. */
+void BK4819_BeepLevel(bool up)
+{
+	static const uint8_t RAMP[9] = { 0, 4, 14, 30, 48, 66, 82, 92, 96 };
+
+	for (unsigned i = 1; i < 9u; i++) {
+		BK4819_WriteRegister(BK4819_REG_70, (uint16_t)(0x8000u | (unsigned)RAMP[up ? i : 8u - i] << 8));
+		SYSTEM_WaitUs(250);
+	}
 }
 
 /* The chip's own squelch result (RSSI, noise and glitch against REG_78 / REG_4F / REG_4D-4E): REG_0C bit 1, set
@@ -621,6 +707,8 @@ uint8_t BK4819_GetNoise(void)
 {
 	return (uint8_t)(BK4819_ReadRegister(BK4819_REG_65) & 0x7F);
 }
+
+uint8_t BK4819_GetGlitch(void) { return (uint8_t)BK4819_ReadRegister(0x63); }
 
 /* REG_64: the voice amplitude (the UV-K5 firmware reads it for VOX, on the mic). What it shows on receive is not
  * known yet: the MORSE app shows it live so it can be checked on a radio. */

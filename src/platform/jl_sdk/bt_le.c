@@ -21,6 +21,7 @@
 #include "store/name.h"
 #include "bsp/ac695n.h"
 #include "driver/system.h"
+#include "driver/wire.h"
 #include "platform/jl_sdk/bt_glue.h"
 #include "platform/jl_sdk/bt_le.h"
 #if APP_FM_ENABLE
@@ -103,6 +104,7 @@ static uint8_t s_key_at = 4;             /* the next key to hand out, of 4 */
 static uint8_t s_irk[16];                /* the identity key: paired phones know the radio by it under any address */
 static volatile uint8_t s_upd_due, s_upd_n; /* ask the phone for another connection interval (see rate) */
 static bool     s_fast;                  /* much goes over the link */
+static bool     s_keep;                  /* or will at any moment: the sound (BT_KeepFast) */
 static uint8_t  s_upd_id;
 static uint32_t s_rate_ms, s_busy_ms, s_rate_n;
 
@@ -121,6 +123,10 @@ static volatile uint8_t s_quiet;         /* transmitting: advertise nothing whil
 static volatile uint8_t s_credits;       /* ACL packets the controller can still take */
 static uint16_t s_handle;
 static uint32_t s_credit_ms;             /* when the last packet went out without a credit back */
+static uint32_t s_wait_ms;               /* how long BT_Send has waited for credits in this pass of the main loop */
+static uint8_t  s_sending;               /* in BT_Send: its BTLE_Tick calls are its wait, not a new pass */
+static uint8_t  s_open;                  /* the last byte of the serial link out was not a line's end: a line is part sent */
+static uint8_t  s_cut;                   /* BT_Send dropped the rest of that line: CR LF goes first (notify) */
 static BT_ReceiveHandler_t s_rx;
 /* The connection rate we ask for (1.25 ms units; L2CAP Connection Parameter Update Request): 30-50 ms for the battery, 15 ms (the
  * least an iPhone gives) while much goes over the link. No latency, 4 s timeout. */
@@ -130,7 +136,8 @@ static BT_ReceiveHandler_t s_rx;
 #define FAST_FRAMES 8u                   /* frames in half a second that are much; */
 #define FAST_MS 5000u                    /* and how long after the last such half second it stays fast */
 #define CONN_TIMEOUT 400u
-#define CREDITS 6                        /* of config_btctler_le_acl_total_nums (8) */
+#define CREDITS 20                       /* of config_btctler_le_acl_total_nums (24): 90 ms of the sound, which the controller's interrupt sends by itself
+                                          * while the main loop is busy. With 6 (27 ms) a pass of 40 ms every third lost a third of it (2026-12-24) */
 BtLeStats_t gBtLe;
 BtRaw_t gBtRaw;
 
@@ -378,6 +385,7 @@ int hci_packet_handler(uint8_t type, const uint8_t *packet, uint16_t size)
 		else if (packet[2] == 0x01 && size >= 6 && packet[3] == 0) {   /* LE Connection Complete, success */
 			s_handle = (uint16_t)((packet[4] | packet[5] << 8) & 0x0FFFu);
 			s_credits = CREDITS;
+			s_open = s_cut = 0;
 			R.ir = R.iw = R.in_n = 0;
 			R.frag_want = 0;
 			GATT_Reset(gRadioName, s_rx);
@@ -483,10 +491,11 @@ int BT_AclSend(const uint8_t *data, uint16_t len, bool first)
 	return 1;
 }
 
+static bool busy;                        /* serve: a receive handler that sends runs it again, and its own frame is still first */
+
 static void serve(void)                  /* the frames received: through the GATT server, answers back */
 {
 	uint8_t out[GATT_MTU + 4];
-	static bool busy;                    /* a receive handler that sends runs this again: its own frame is still first */
 	uint16_t cid;
 
 	while (R.in_n && !busy) {
@@ -604,7 +613,10 @@ static bool start(void)
 	gBtLe.step = 3;
 	btctrler_task_init(hci_transport_h4_controller_instance(), 0);  /* records the transport; no task is made */
 	gBtLe.step = 4;
-	IRQ_Init();                          /* a clean table: the controller asks for its own (38 receive, 39 events) */
+	IRQ_InitKeep();                      /* a clean table: the controller asks for its own (38 receive, 39 events). The exceptions' handlers
+	                                      * stay: until 1.9 they went here, and with Bluetooth on an exception came again and again at the
+	                                      * same place, with nothing noted, until the watchdog */
+	FMGLUE_IrqMask(WIRE_MaskTest() & 1u);    /* its critical parts let the sound's samples through, where this chip does that */
 	hci_controller_init();               /* RF, analog, link layer: what the SDK's controller task does first */
 	IRQ_GlobalOn();
 	gBtLe.step = 5;
@@ -635,6 +647,8 @@ static void stop(void)
 	hci_controller_destory();
 	IRQ_Free(38);
 	IRQ_Free(39);
+	FMGLUE_IrqMask(false);
+	IRQ_Mask(false);
 #if APP_FM_ENABLE
 	FMRX_ClockBack();
 #endif
@@ -779,7 +793,7 @@ static void rate(void)
 	if (now - s_rate_ms < 500u)
 		return;
 	s_rate_ms = now;
-	if (n - s_rate_n >= FAST_FRAMES) {
+	if (s_keep || n - s_rate_n >= FAST_FRAMES) {
 		s_busy_ms = now;
 		fast = true;
 	} else if (now - s_busy_ms > FAST_MS)
@@ -795,6 +809,8 @@ static void rate(void)
 /* ------------------------------------------------------------------ the main loop's part */
 void BTLE_Tick(void)
 {
+	if (!s_sending)
+		s_wait_ms = 0;                   /* a new pass of the main loop: BT_Send may wait again (SEND_WAIT_MS) */
 	if (!s_on)
 		return;
 	BTGLUE_TimersRun(SYSTEM_Ms());
@@ -856,6 +872,7 @@ void BTLE_Tick(void)
 /* ------------------------------------------------------------------ pairing (bt/bt.h) */
 void BT_SetPairable(bool on) { SMP_SetPairable(on); }
 void BT_Quiet(bool on) { s_quiet = on; }
+void BT_KeepFast(bool on) { s_keep = on; }
 bool BT_Pairable(void) { return SMP_Pairable(); }
 
 BT_PairState_t BT_PairState(void)
@@ -939,38 +956,99 @@ void BT_Private(bool on)
 
 bool BT_IsConnected(void) { return s_conn && GATT_NotifyOn(); }
 
-/* Sends in notifications of up to 20 bytes. Waits (running the controller) while its buffers are full, up to 2 s. */
-int BT_Send(const uint8_t *data, uint16_t len)
+/* One notification of up to GATT_CHUNK bytes of data, if the controller takes it now: how many of the data bytes went, 0
+ * if none. After BT_Send dropped the rest of a line (s_cut), a CR LF of its own goes first, so the next line is read on
+ * its own. Without it, in the emulator (2026-12-23, a slow link), the next "@stream x2" ran into a picture line cut
+ * short: the page read both as one bad picture line, and the keep-alive as answered without a stream. Its own
+ * notification keeps every line starting at one: a rich line cut after 20 * n bytes has 20 * n - 3 base64 characters,
+ * which no client reads (web/lib/remote.js atob), so it asks for every tile again. */
+static int notify(const uint8_t *data, uint16_t len)
 {
+	static const uint8_t CRLF[2] = { '\r', '\n' };
 	uint8_t att[GATT_MTU];
-	uint32_t t0 = SYSTEM_Ms();
+	int k = len > GATT_CHUNK ? GATT_CHUNK : len;
 
+	if (!k)
+		return 0;
+	if (s_cut) {
+		if (!l2cap_send(L2CAP_CID_ATT, att, GATT_Notify(CRLF, 2, att)))
+			return 0;
+		s_cut = s_open = 0;
+	}
+	if (!l2cap_send(L2CAP_CID_ATT, att, GATT_Notify(data, k, att)))
+		return 0;
+	s_open = data[k - 1] != '\n';
+	return k;
+}
+
+/* Sends in notifications, waiting (running the controller) while its buffers are full; then what is left is dropped (-1).
+ * The watchdog is cleared as it waits. most_ms 0 (BT_Send): no more than SEND_WAIT_MS in one pass of the main loop, all
+ * calls together. serve() answers every command queued in one pass, and the remote's replies are up to three calls each
+ * (app/monitor.c MON_Line). With 2 s a call, a slow or stalled link (credits back late, or none for up to the 4 s
+ * CONN_TIMEOUT) held one pass for over 4 s in the emulator (2026-12-23), past the watchdog (about 4 s, docs/RE-NOTES.md
+ * PB10 test), which restarts the radio. A reply lost so is asked again by the remote's client (its keep-alive, its
+ * time-out). Else (BTLE_SendAll) up to most_ms for the call, as BT_Send was before. */
+#define SEND_WAIT_MS 500u
+static int send_wait(const uint8_t *data, uint16_t len, uint32_t most_ms)
+{
+	uint32_t t1 = SYSTEM_Ms();
+	int r = 0;
+
+	s_sending++;
 	while (len) {
-		int k = len > GATT_CHUNK ? GATT_CHUNK : len;
-		if (!s_conn || !GATT_NotifyOn())
-			return -1;
-		int n = GATT_Notify(data, k, att);
-		while (!l2cap_send(L2CAP_CID_ATT, att, n)) {
-			if (!s_conn || (uint32_t)(SYSTEM_Ms() - t0) > 2000u)
-				return -1;
+		uint32_t t0 = SYSTEM_Ms();
+		int k = 0;
+
+		while (s_conn && GATT_NotifyOn() && !(k = notify(data, len))) {
+			uint32_t t = SYSTEM_Ms();
+			if (most_ms ? t - t1 > most_ms : s_wait_ms + (t - t0) >= SEND_WAIT_MS)
+				break;
+			SYSTEM_WatchdogClear();
 			BTLE_Tick();
 		}
+		if (!k) {
+			r = -1;
+			if (!most_ms) {
+				s_wait_ms = SEND_WAIT_MS;    /* the rest of this pass sends only what has room at once */
+				s_cut |= s_open;
+			}
+			break;
+		}
+		if (!most_ms)
+			s_wait_ms += SYSTEM_Ms() - t0;
 		data += k;
 		len = (uint16_t)(len - k);
 		BTLE_Tick();
 	}
-	return 0;
+	s_sending--;
+	return r;
 }
 
-/* one notification, if the controller has room for it now */
+int BT_Send(const uint8_t *data, uint16_t len) { return send_wait(data, len, 0); }
+
+/* A programming session (app/program.c) holds the main loop anyway, and its client fails a write whose answer does not
+ * come (web/lib/cps.js waits 3 s for it): up to 2 s, not SEND_WAIT_MS. */
+int BTLE_SendAll(const uint8_t *data, uint16_t len) { return send_wait(data, len, 2000u); }
+
+/* the controller's events alone, so its credits come back, in the middle of a long draw (app/monitor.c MON_PumpSound): no command
+ * that came in is carried out here, as BTLE_Tick does */
+void BTLE_Pump(void)
+{
+	if (s_on && !busy)                   /* not from within a frame that is being answered */
+		pump();
+}
+
+unsigned BT_Room(void) { return s_conn ? s_credits : 0u; }
+
+/* one notification, if the controller has room for it now (after a line cut short, its CR LF first: notify). Only on a
+ * credit: not the way round BT_AclSend takes after 1 s without one, as the controller may really be full and drop it
+ * without a word (a picture line then reads on with 20 bytes gone, app/monitor.c MON_Pump). Should the credits stop
+ * coming, the next reply (BT_Send) takes that way */
 int BT_SendStart(const uint8_t *data, uint16_t len)
 {
-	uint8_t att[GATT_MTU];
-	int k = len > GATT_CHUNK ? GATT_CHUNK : len;
-
 	if (!s_conn || !GATT_NotifyOn())
 		return -1;
-	return k && l2cap_send(L2CAP_CID_ATT, att, GATT_Notify(data, k, att)) ? k : 0;
+	return s_credits ? notify(data, len) : 0;
 }
 
 bool BT_LeScanStart(bool active)

@@ -272,6 +272,7 @@ export const ZONE_MAX = 24;
 export const ZONE_NAME_LEN = 12;
 export const ZONE_MAP_LEN = 128;
 const ZONE_NAMES_AT = 0x200;
+const ZONE_SKIP_AT = 14;                 // in a zone's record: bit 0, left out of a scan of all channels
 const ZONE_MAPS_AT = 0x400;
 
 // CRC-16/XMODEM, the same as src/store/zones.c crc16 and tests/zones_host.py.
@@ -304,7 +305,8 @@ function zoneNameAt(a, at) {
 }
 
 // A zone area as {zones, damaged}: zones is a list of {name, members} with members sorted and 0-based, damaged says a
-// table is there (MMZ1) but the radio would refuse it. A blank area is no table, not a damaged one.
+// table is there (MMZ1) but the radio would refuse it. A blank area is no table, not a damaged one. A zone has skip: true
+// when a scan of all channels leaves it out (src/store/zones.h: bit 0 of the byte after its member count), else no skip.
 export function decodeZones(area) {
   const a = area || new Uint8Array(AREAS.zones.len).fill(0xFF);
   const none = { zones: [], damaged: false }, bad = { zones: [], damaged: true };
@@ -318,7 +320,7 @@ export function decodeZones(area) {
     const name = zoneNameAt(a, ZONE_NAMES_AT + 16 * z);
     if (!name) return bad;
     crc = crc16(a.subarray(ZONE_NAMES_AT + 16 * z, ZONE_NAMES_AT + 16 * z + 16), crc);
-    zones.push({ name, members: [] });
+    zones.push(a[ZONE_NAMES_AT + 16 * z + ZONE_SKIP_AT] & 1 ? { name, members: [], skip: true } : { name, members: [] });
   }
   for (let z = 0; z < count; z++) {
     const base = ZONE_MAPS_AT + ZONE_MAP_LEN * z;
@@ -342,13 +344,13 @@ function zonesNormal(list) {
     const members = [...new Set(z.members || [])]
       .filter(n => Number.isInteger(n) && n >= 0 && n < CHANNEL_COUNT)
       .sort((x, y) => x - y);
-    out.push({ name, members });
+    out.push(z.skip ? { name, members, skip: true } : { name, members });
   }
   return out;
 }
 
 function sameZoneList(a, b) {
-  return a.length === b.length && a.every((z, i) => z.name === b[i].name && z.members.length === b[i].members.length
+  return a.length === b.length && a.every((z, i) => z.name === b[i].name && !z.skip === !b[i].skip && z.members.length === b[i].members.length
     && z.members.every((n, k) => n === b[i].members[k]));
 }
 
@@ -370,6 +372,7 @@ export function encodeZones(list, oldArea) {
     const at = ZONE_NAMES_AT + 16 * i;
     for (let k = 0; k < ZONE_NAME_LEN && k < z.name.length; k++) out[at + k] = z.name.charCodeAt(k);
     put16(out, at + 12, z.members.length);
+    out[at + ZONE_SKIP_AT] = z.skip ? 1 : 0;
     const base = ZONE_MAPS_AT + ZONE_MAP_LEN * i;
     for (const n of z.members) out[base + (n >> 3)] |= 1 << (n & 7);
   });
@@ -766,7 +769,7 @@ export function changeSummary(radio, edited) {
   let zones = 0;
   for (let i = 0; i < Math.max(za.length, zb.length); i++) {
     const x = za[i], y = zb[i];
-    if (!x || !y || x.name !== y.name || x.members.length !== y.members.length
+    if (!x || !y || x.name !== y.name || !x.skip !== !y.skip || x.members.length !== y.members.length
         || x.members.some((n, k) => n !== y.members[k])) zones++;
   }
   return {

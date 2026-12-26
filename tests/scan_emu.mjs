@@ -33,14 +33,15 @@ await r.state();
 await r.wait(3000);
 for (let i = 0; i < 4 && !(await r.state()).includes('screen MAIN'); i++) await r.key('EXIT');
 const tune = async f => { for (const c of f) await r.key(c); await r.wait(1700); };
+const SET = { VIEW: 1, 'DUAL WATCH': 0, '= PRESS': 2, '= DOUBLE': 0 };   // = scans at once
 for (const s of (await readConf(r)).sections) {       // one side only: with dual watch the state shows the side listened to
-  const row = (await readSection(r, s.id)).find(x => x.name === 'WATCH MODE');
-  if (row) await putSetting(r, row.id, 1);
+  for (const row of await readSection(r, s.id))
+    if (row.name in SET) await putSetting(r, row.id, SET[row.name]);
 }
 
 await tune('133350');
 check(await r.freq() === 133.35, 'tuned to 133.350: ' + await r.freq());
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(600);
 let f = await r.freq();
 check(f > 133.35 && f < 200, 'the scan goes on from 133.350: ' + f);
@@ -50,7 +51,7 @@ await r.wait(600);
 check(left > 133.35 && left < 200 && await r.freq() === left, 'EXIT stays where the scan was (personal build): ' + left);
 
 await tune('469000');                              // just under the default SCAN TO
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(900);
 f = await r.freq();
 check(f > 470, 'it goes on past 470, not round a part: ' + f);
@@ -80,20 +81,20 @@ check(from.value === 'ALL' && to.value === 'ALL', 'both read ALL at first: ' + f
 await putSetting(r, from.id, 144);
 await putSetting(r, to.id, 146);
 await tune('145000');
-await r.key('#', 900);
+await r.key('EQ');
 let lo = 999, hi = 0;
 for (let i = 0; i < 12; i++) { await r.wait(250); const g = await r.freq(); lo = Math.min(lo, g); hi = Math.max(hi, g); }
 check(lo >= 144 && hi <= 146 && hi > lo, 'the scan stays between 144 and 146: ' + lo + ' to ' + hi);
 await r.key('EXIT');
 await tune('300000');                              // outside: it comes in at the near end
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(500);
 f = await r.freq();
 check(f >= 144 && f <= 146, 'from outside it comes in at 144: ' + f);
 await r.key('EXIT');
 await putSetting(r, from.id, 0);
 await tune('145000');
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(3000);
 f = await r.freq();
 check(f > 146 || f < 144, 'with ALL it is not held in 144 to 146 (' + f + ')');

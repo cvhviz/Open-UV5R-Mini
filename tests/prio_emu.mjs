@@ -13,15 +13,17 @@ import { readConf, readSection, readOptions, putSetting } from '../web/lib/setti
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); return ok; };
 const events = [];
+let seqs = 0;                               // sounds of several notes begun (FMRX_BeepSeq)
 const beeps = [];                           // [ms, hz, length] from the emulator's FMRX_Beep
 class Emu extends LineLink {
   constructor(ext) {
     super();
-    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--calib', '--tones', ...(ext ? ['--ext', ext] : [])],
+    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--calls', 'FMRX_BeepSeq', '--calib', '--tones', ...(ext ? ['--ext', ext] : [])],
                    { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (/OUTSIDE/.test(l)) check(false, l);
       else if (l.startsWith('#tone ')) events.push(l.split(' '));
+      else if (l.startsWith('#call FMRX_BeepSeq')) seqs++;
       else if (l.startsWith('#beep ')) beeps.push(l.split(' ').map(Number).slice(1));
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
     });
@@ -52,7 +54,7 @@ const r = new Emu();
 await r.state();
 await r.wait(3000);
 await r.home();
-await r.set('WATCH MODE', 'SCOPE VIEW');
+await r.set('VIEW', 'SCOPE VIEW'); await r.set('DUAL WATCH', 'OFF');
 const tune = async f => { for (const c of f) await r.key(c); await r.wait(1700); };
 const save = async () => {                  // MENU, CHANNEL, SAVE CH (14th, after CH ZONES), the first free one
   await r.key('MENU');
@@ -69,9 +71,8 @@ check(/ VFO /.test(await r.state()) && (await r.freq()).startsWith('146.0'), 'VF
 
 // MENU, RADIO (the second section since 2026-12-18), PRIORITY (5th): the first channel
 await r.key('MENU');
-await r.key('DOWN');
-await r.key('MENU');
-for (let i = 0; i < 4; i++) await r.key('DOWN');   // A/B, MEMORY, WATCH MODE, ZONE, PRIORITY
+await r.key('3');                                  // by its number: sections come and go
+for (let i = 0; i < 5; i++) await r.key('DOWN');   // A/B, MEMORY, VIEW, DUAL WATCH, ZONE, PRIORITY
 await r.key('MENU');
 await r.key('UP');
 await r.key('MENU');
@@ -101,8 +102,8 @@ check(seen145 < 20, `nothing heard: a look now and then, not held (${seen145} of
 // PRIORITY OFF again (the menu's first page opens on RADIO, the section left last), then REPLY SIDE with dual watch:
 // B on 147.000
 await r.key('MENU');
-await r.key('MENU');
-for (let i = 0; i < 4; i++) await r.key('DOWN');
+await r.key('3');
+for (let i = 0; i < 5; i++) await r.key('DOWN');
 await r.key('MENU');
 await r.key('DOWN');
 await r.key('MENU');
@@ -115,7 +116,7 @@ await tune('147000');
 await r.key('AB');
 check((await r.freq()).startsWith('146.0'), 'A on 146.000 again: ' + await r.freq());
 await r.set('REPLY SIDE', '5S');
-await r.set('WATCH MODE', 'DUAL WATCH');
+await r.set('VIEW', 'SPLIT VIEW'); await r.set('DUAL WATCH', 'ON');
 r.line('RX 14700000');
 await r.wait(1500);
 r.line('RX 0');
@@ -139,11 +140,10 @@ check(t3.length && Math.abs(kHz(Number(t3[0][4])) - 146000) <= 1, 'after a key: 
 await r.set('END BEEP', 'TWO-TONE');
 r.line('RX 14600000');                      // a signal on A, a second long, then gone: TWO-TONE, high then low
 await r.wait(1200);
-beeps.length = 0;
+seqs = 0;
 r.line('RX 0');
 await r.wait(800);
-const eb = beeps.map(b => b[1]).join(' ');
-check(/1000 750/.test(eb), 'END BEEP TWO-TONE: 1000 then 750 Hz when the signal ends: ' + (eb || 'none'));
+check(seqs === 1, 'END BEEP TWO-TONE: its notes are played once when the signal ends: ' + seqs);   // the notes: tests/toneseq_host.py
 await r.set('TONE SEEN', 'OFF');
 const FILE = 'build/tmp/prio_ext.bin';
 mkdirSync('build/tmp', { recursive: true });

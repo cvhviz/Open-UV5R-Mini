@@ -100,7 +100,7 @@ async function build(have) {
   marks([]);
   msg('Building. First time: 21 MB download.');
   try {
-    const m = await buildOwn(text, marketVersion(), have, log, l => out.push(l), [...APPS.filter(a => !a.moved).map(a => a.name), ...ourNames()]);
+    const m = await buildOwn(text, marketVersion(), have, log, l => out.push(l), [...APPS.filter(a => !a.moved).flatMap(a => a.was ? [a.name, a.was] : [a.name]), ...ourNames()]);
     const s = load();
     s.apps[name] = text;
     save(s);

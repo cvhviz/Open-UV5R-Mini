@@ -6,8 +6,8 @@
  *
  * It is a feature table behind SYS_Feature(SYS_FEATURE_STORE, APPDATA_FEATURE_REV), so an app reaches it without a
  * new entry in the 209-function table: an app that calls SYS_Feature is stamped 209 either way, and a system without
- * this feature answers NULL and the app runs with storage off. Only an app of the shelf has sectors to keep it in; one
- * built into the system gets 0 from both calls.
+ * this feature answers NULL and the app runs with storage off. An app of the shelf has sectors to keep it in, and so has
+ * SDR, built in since 2026-12-23 (module/shelf.c own_data); any other one of the system's gets 0 from both calls.
  *
  * APP_Load/APP_Save are per app: the core knows which app is open (APPDATA_Open from app.c), and a background app's
  * tick sees nothing. The key is the app's own tag for the bytes (a version, a magic); a record written under another

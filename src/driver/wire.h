@@ -19,10 +19,18 @@
 typedef void (*WireTap_t)(const int16_t *x, uint32_t n);
 
 bool     WIRE_Start(WireTap_t tap);      /* false: it already runs for another */
+/* The same, but the converter reads the DAC's right output (channel 15) and not PC6: on a radio without the wire the received sound
+ * comes back onto it once the DAC lets go of it (FMRX_OutFree; app/audiolink.c). It rests near 0 and swings less than the wire. */
+bool     WIRE_StartOut(WireTap_t tap);
 void     WIRE_Stop(void);
+/* Whether this chip holds and lets through interrupts by priority as JieLi's headers say (driver/irq.h IRQ_Mask), tried with Timer 1 for
+ * a millisecond, once: bit 0 a mask of 6 holds priority 2 and lets 7 through; bit 1 priority 7 comes in the middle of a handler of
+ * priority 2. Timer 1 has to be free: bt_le.c asks as Bluetooth starts */
+unsigned WIRE_MaskTest(void);
+unsigned WIRE_Masks(void);               /* its last answer, 0 before */
 bool     WIRE_On(void);
 uint32_t WIRE_Count(void);               /* samples since WIRE_Start (missed ones counted, filled in) */
-uint32_t WIRE_Filled(void);              /* of those, the ones filled in for ADC_Sum */
+uint32_t WIRE_Filled(void);              /* of those, the ones filled in: for ADC_Sum, and where the interrupt came late */
 extern void (*volatile gWireAfter)(void);   /* the system's: called in the interrupt after each block (the DAC's feed, fmrx.c) */
 
 /* driver/adc.c's */

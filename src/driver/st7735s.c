@@ -133,6 +133,12 @@ void ST7735S_Sleep(bool on)
 	}
 }
 
+/* The waking in two parts, for a caller that has other things to do in the 120 ms */
+void ST7735S_Wake(bool shown)
+{
+	LCD_Command(shown ? 0x29 : 0x11);                   /* DISPON, SLPOUT */
+}
+
 void ST7735S_Init(void)
 {
 	s_n = 0;
@@ -219,6 +225,35 @@ void ST7735S_PushPixel(uint16_t color)
 		flush();
 }
 
+#if !CORE_BUILD
+/* n pixels at once: a screen row is 128 of them, and a call for each was a third of what a drawing costs (2026-12-25) */
+void ST7735S_PushRow(const uint16_t *c, unsigned n)
+{
+#if MON_ENABLE
+	if (gPicOn) {                        /* the remote's picture takes them one by one */
+		while (n--)
+			ST7735S_PushPixel(*c++);
+		return;
+	}
+#endif
+	while (n) {
+		unsigned m = (BUF_LEN - s_n) / 2u;
+		uint8_t *b = s_buf[s_cur] + s_n;
+
+		m = m > n ? n : m;
+		s_n = (uint16_t)(s_n + 2u * m);
+		n -= m;
+		for (; m; m--, b += 2) {
+			unsigned v = *c++;
+			b[0] = (uint8_t)(v >> 8);
+			b[1] = (uint8_t)v;
+		}
+		if (s_n >= BUF_LEN)
+			flush();
+	}
+}
+#endif
+
 void ST7735S_End(void)
 {
 	drain();
@@ -229,6 +264,11 @@ void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t color
 {
 	uint32_t n = (uint32_t)w * h * 2u;
 	uint8_t *b;
+
+#if !CORE_BUILD
+	if (n > 2u)
+		gLcdBox = (LcdBox_t){ x, y, w, h };
+#endif
 
 #if MON_ENABLE
 	MON_Clear(x, y, w, h);

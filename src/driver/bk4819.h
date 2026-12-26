@@ -97,6 +97,8 @@ int      BK4819_DtmfTake(void);                      /* 0-15 or -1 */
 uint16_t BK4819_ToneWord(uint16_t hz);               /* REG_71 / REG_72 value */
 void     BK4819_TailTone(bool dcs, uint8_t level);  /* squelch tail elimination at TX end */
 void     BK4819_TxTonesOn(bool dual);                /* dual: DTMF generator; else one tone */
+uint16_t BK4819_TxTonesQuiet(bool dual);             /* the same at gain 0; returns REG_70 with stock's gains */
+void     BK4819_TxToneFade(uint16_t word, bool up);  /* REG_70's gains in or out over 3 ms (blocks) */
 void     BK4819_TxTonePair(uint16_t w1, uint16_t w2);
 void     BK4819_TxTonesOff(void);
 void     BK4819_TxToneMode(bool on);                 /* mic out for a sent tone, no local monitor (REG_30) */
@@ -111,8 +113,16 @@ void     BK4819_TxMute(bool on);
 void     BK4819_SetMicGain(uint8_t gain);           /* 0..31, 0..63 on NRFB */
 void     BK4819_TxOn(void);
 void     BK4819_TxPrepare(bool pulse_cal);          /* start the synthesizer with the PA gate closed */
-void     BK4819_Beep(uint16_t hz);
-uint8_t  BK4819_GetNoise(void);
+void     BK4819_Beep(uint16_t hz);              /* at gain 0: BK4819_BeepLevel brings it in */
+void     BK4819_BeepLevel(bool up);             /* the beep's tone in or out over 2 ms (blocks) */
+uint8_t  BK4819_GetNoise(void);              /* REG_65, 0-127: the noise over the voice; what the squelch looks at (REG_4F) */
+uint8_t  BK4819_NoiseClose(void);            /* over this the chip's squelch closes, under NoiseOpen it opens: stock's for the band (REG_4F) */
+uint8_t  BK4819_NoiseOpen(void);
+uint8_t  BK4819_GlitchClose(void);           /* the same for the glitches (REG_4D); 255: not known */
+/* The chip's squelch limits as so much over stock's: noise (REG_4F), glitch (REG_4E, REG_4D). Written when they change.
+ * False: nothing done, this kind's stock limits are not known. */
+bool     BK4819_SquelchGate(uint8_t noise_open, uint8_t noise_close, uint8_t glitch_open, uint8_t glitch_close);
+uint8_t  BK4819_GetGlitch(void);             /* REG_63, 0-255: the squelch's third (REG_4D, REG_4E) */
 uint16_t BK4819_GetVoiceLevel(void);         /* REG_64 */
 uint16_t BK4819_GetAfLevel(void);            /* REG_6F: the received audio's level (moves with the voice, one NRFB radio) */
 #define BK4819_REG0C_SQUELCH 0x0002u

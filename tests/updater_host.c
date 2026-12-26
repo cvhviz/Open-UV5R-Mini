@@ -92,6 +92,7 @@ int EXTFLASH_Program(uint32_t a, const uint8_t *b, uint32_t n)
 }
 void APP_BackgroundEnd(void) { }
 void PROGRAM_SectorDrop(void) { }
+void PIC_ScratchLost(void) { }          /* the remote's rich picture (app/monpic.h): none here */
 void APP_Evicted(const AppDef_t *a) { (void)a; printf("EVICTED\n"); }
 const AppDef_t *APP_BackgroundDef(void) { return 0; }
 static bool on_bt;

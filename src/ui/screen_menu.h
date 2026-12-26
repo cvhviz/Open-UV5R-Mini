@@ -29,6 +29,8 @@
 #define UI_MENU_ROWS 7
 /* Personal build: in a row's name, the word after MENU_BADGE is drawn as a badge (HEARD: "\x01A \x01003 PMR3") */
 #define MENU_BADGE '\x01'
+/* A row's text at the right as color chips: up to four of MENU_COLOR and 4 hex digits of RGB565 ("\x02F800") */
+#define MENU_COLOR '\x02'
 
 typedef struct {
 	const char *title;                 /* "MENU", or the section's name */
@@ -48,6 +50,8 @@ typedef struct {
 	int8_t      cursor;                /* the value's character with a cursor under it; -1 = none */
 } UiMenu_t;
 
+/* The color of a MENU_COLOR chip at s; false: there is none */
+bool UI_MenuColor(const char *s, uint16_t *c);
 /* The first row of an app's menu to show so that sel is on screen. */
 uint8_t UI_MenuTop(uint8_t sel);
 /* Draw the menu. The panel is painted over rather than cleared, and only the parts that differ from the last call are
@@ -75,6 +79,12 @@ typedef struct {
 	const char *note;
 	bool        warn;
 	int8_t      cursor;
+	bool        raw[UI_MENU_LIST_ROWS];     /* ISLAND (ui/island.h): the row's value is a person's own text, drawn as it is */
+	bool        raw_name;                   /* and so are the names (apps) */
+	uint8_t     icon[UI_MENU_LIST_ROWS];    /* the first page: ISL_S_ (ui/island_gfx.h) + 1, 0 = none */
+	uint8_t     color[UI_MENU_LIST_ROWS];   /* its tile's color, as the tiles' */
+	bool        app;                        /* an app's (UI_MenuDraw): badges in names, the note under the rows */
+	bool        onoff[UI_MENU_LIST_ROWS];   /* the value is OFF or ON and nothing else: a switch */
 } UiMenuSys_t;
 
 /* The first row to show so that sel is on screen, on a list or a page of settings. */

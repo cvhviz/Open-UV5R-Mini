@@ -37,13 +37,14 @@ extern const uint8_t  gVariantInitExtraN;
  * NRF has V0.27's, NRFB stock V0.04's (docs/RE-NOTES.md, "NRFB radios set up as stock"). */
 typedef struct {
 	uint16_t reg40;     /* REG_40's low 12 bits at init (the top 4 stay as the chip has them: bit 12 is TX deviation) */
-	uint16_t agc13;     /* REG_13 at init, and what AM FIX puts back on leaving */
 	uint16_t af;        /* REG_47 = af | type << 8 */
 	uint16_t narrow;    /* REG_43 with the narrow filter (the wide one is 0x3028 on both) */
 	uint16_t dcs_n;     /* REG_51 = dcs_n | level for a normal DCS code, dcs_i for an inverted one */
 	uint16_t dcs_i;
 	uint16_t dtmf_rx;   /* REG_24 with the DTMF decoder on, receiving */
 	uint16_t dtmf_tx;   /* REG_24 for the tones sent while transmitting */
+	uint16_t glitch_close; /* REG_4D and REG_4E as the init has them, for the squelch's more forgiving levels (radio.c gate()); */
+	uint16_t glitch_open;  /* 0: this kind's are not known, and its squelch stays as stock has it */
 	uint8_t air_stock;  /* AM the way stock NRFB V0.05 does its airband (radio.c, air()); 0 = the UV-K5 way */
 } VariantRf_t;
 

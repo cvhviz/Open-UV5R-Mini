@@ -5,6 +5,7 @@
 #include "driver/system.h"
 #ifndef CORE_BUILD                       /* the core (the update mode) has none of the resting */
 #include "driver/irq.h"
+#include "radio/rds.h"
 #endif
 
 /* Measured on a radio (tests/radio/blink.c, 2026-11-21): about 0.75 loop turns per microsecond after the
@@ -32,47 +33,74 @@ static uint32_t s_frac, s_ms, s_raw, s_tps = T2_TICKS_PER_SEC;
 void (*gSystemIdle)(void);
 
 #ifndef CORE_BUILD
-/* Rest (gSystemRest): the same timer clock as Timer 2, 10 ms. Interrupt 7 is Timer 3's in JieLi's numbering (timers 0-3
- * are 4-7; ours FM 43, audio 12 and SARADC 23 fit it). Not tried on a radio yet. */
+/* Rest (gSystemRest, gSystemNap): the same timer clock as Timer 2. Interrupt 7 is Timer 3's in JieLi's numbering (timers
+ * 0-3 are 4-7; ours FM 43, audio 12 and SARADC 23 fit it). JieLi's own idle task stops the core the same way, with
+ * Bluetooth and the DAC running. */
 #define T3_CON REG32(0x001E0700u)
 #define T3_CNT REG32(0x001E0704u)
 #define T3_PRD REG32(0x001E0708u)
+#define T_RUN  (1u << 0 | 2u << 2 | 3u << 4)
 #define IRQ_TIMER3 7
 #define REST_MAGIC 0x52455354u
-bool gSystemRest;
+#define REST_LEAST 40u                   /* counts, 0.1 ms: not worth stopping for less */
+#ifdef __PI32V2__
+#define CPU_IDLE() do { __asm__ volatile("idle"); __asm__ volatile("csync"); } while (0)
+#elif !defined CPU_IDLE                  /* tests/rest_host.c has its own */
+#define CPU_IDLE() ((void)0)
+#endif
+bool gSystemRest, gSystemNap;
 static volatile uint32_t s_rest_mark __attribute__((section(".ram2.rest")));   /* REST_MAGIC while the CPU is stopped */
 static bool s_rest_bad, s_rest_irq;
+
+bool SYSTEM_RestBad(void) { return s_rest_bad; }
+RDS_AT_DEFINE;                           /* 'Z': stopped here (radio/rds.h) */
 
 static IRQ_HANDLER void timer3_irq(void)
 {
 	T3_CON |= 1u << 14;
 }
 
+/* Timer 2's counts until SYSTEM_Ms says `until` (s_frac goes up by 1000 a count and gives a millisecond for every s_tps) */
+static uint32_t counts_to(uint32_t until)
+{
+	int32_t ms = (int32_t)(until - SYSTEM_Ms());
+
+	if (ms <= 0)
+		return 0;
+	if (ms > 20)
+		ms = 20;                         /* the watchdog is cleared before every stop */
+	return ((uint32_t)ms * s_tps - s_frac + 999u) / 1000u;
+}
+
 static void rest(uint32_t until)
 {
 	bool was = IRQ_GlobalIsOn();
-	uint32_t con = T3_CON, prd = T3_PRD;
+	uint32_t con = T3_CON, prd = T3_PRD, n;
 
+	if (counts_to(until) < REST_LEAST || IRQ_IsMasked())   /* masked, Timer 3 could not wake it */
+		return;
 	if (!s_rest_irq && !was)             /* every interrupt off first: the bootloader's settings are unknown */
 		IRQ_InitKeep();
 	s_rest_irq = true;
+	SYSTEM_WatchdogClear();
 	T3_CON = 1u << 14;
-	T3_CNT = 0;
-	T3_PRD = T2_TICKS_PER_SEC / 100u;
-	T3_CON = 1u << 0 | 2u << 2 | 3u << 4;
 	IRQ_Request(IRQ_TIMER3, 3, timer3_irq);
-	while ((int32_t)(SYSTEM_Ms() - until) < 0) {
-		SYSTEM_WatchdogClear();
+	/* Another interrupt wakes the CPU too: the rest of the time is asked for again. The timer goes round, so one that is
+	 * up between here and `idle` costs that much once more and never the wake-up. */
+	while ((n = counts_to(until)) >= REST_LEAST) {
+		T3_CON = 1u << 14;
+		T3_CNT = 0;
+		T3_PRD = n > 0xFFFFu ? 0xFFFFu : n;
+		T3_CON = T_RUN;
 		s_rest_mark = REST_MAGIC;
+		gRdsAt = 'Z';
 		if (!was)
 			IRQ_GlobalOn();
-#ifdef __PI32V2__
-		__asm__ volatile("idle");
-		__asm__ volatile("csync");
-#endif
+		CPU_IDLE();
 		if (!was)
 			IRQ_GlobalOff();
 		s_rest_mark = 0;
+		gRdsAt = 'O';
 	}
 	IRQ_Free(IRQ_TIMER3);
 	T3_CON = 1u << 14;
@@ -193,7 +221,7 @@ void SYSTEM_DelayMs(uint32_t ms)
 void SYSTEM_WaitUntil(uint32_t ms)
 {
 #ifndef CORE_BUILD
-	if (gSystemRest && s_timer && !s_rest_bad && !gSystemIdle)
+	if ((gSystemRest || gSystemNap) && s_timer && !s_rest_bad && !gSystemIdle)
 		rest(ms);
 #endif
 	while ((int32_t)(SYSTEM_Ms() - ms) < 0) {

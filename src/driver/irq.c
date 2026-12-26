@@ -71,6 +71,14 @@ void IRQ_Free(uint8_t n)
 	IRQ_Restore(was);
 }
 
+void IRQ_Mask(bool on)
+{
+	IRQ_IPMASK = on ? 6u : 0u;
+#ifdef __PI32V2__
+	__asm__ volatile("csync");
+#endif
+}
+
 void IRQ_GlobalOn(void)
 {
 	IRQ_Restore(0x300u);
@@ -89,3 +97,5 @@ bool IRQ_GlobalIsOn(void)
 #endif
 	return (c & 0x300u) == 0x300u;
 }
+
+bool IRQ_IsMasked(void) { return IRQ_IPMASK != 0u; }

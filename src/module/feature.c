@@ -7,6 +7,7 @@
 #include "app/io.h"
 #include "app/launch.h"
 #include "app/light.h"
+#include "app/live.h"
 #include "app/memory.h"
 #include "app/rf.h"
 #include "app/serial.h"
@@ -14,7 +15,12 @@
 #include "app/menu.h"
 #include "app/monitor.h"
 #include "app/remset.h"
+#include "ui/island.h"
+#include "ui/font.h"
+#include "ui/keyline.h"
+#include "ui/screen_fm.h"
 #include "ui/theme.h"
+#include "radio/rds.h"
 #include "ui/userfont.h"
 
 /* The rev of a table: the two bytes after its size (module/feature.h). Read as bytes, so no table is reached through
@@ -67,6 +73,7 @@ static const PerfFeature_t PERF_FEATURE = {
 	.level = PERF_Level,
 };
 
+#if APP_RF_ENABLE
 /* Guarded RF for an APP_RF app (app/rf.c): every entry is refused unless the app's image declares it. */
 static const RfFeature_t RF_FEATURE = {
 	.size = sizeof(RfFeature_t),
@@ -81,8 +88,9 @@ static const RfFeature_t RF_FEATURE = {
 	.cancel = RF_Cancel,
 	.why = RF_Why,
 };
+#endif
 
-/* An app's own persistent record in the external flash (app/appdata.c): only an app of the shelf has them. */
+/* An app's own persistent record in the external flash (app/appdata.c): an app of the shelf has one, and SDR. */
 static const StorageFeature_t STORE_FEATURE = {
 	.size = sizeof(StorageFeature_t),
 	.rev = APPDATA_FEATURE_REV,
@@ -125,6 +133,7 @@ static const ZoneFeature_t ZONE_FEATURE = {
 	.get = APP_Zone,
 	.set = APP_ZoneSet,
 	.write = APP_ZoneWrite,
+	.use = APP_ZoneUse,
 };
 
 #if MON_ENABLE
@@ -159,7 +168,34 @@ static const ThemeFeature_t THEME_FEATURE = {
 	.font_info = UFONT_SlotInfo,
 	.sysfont_get = THEME_SysFontGet,
 	.sysfont_set = THEME_SysFontSet,
+	.tag = UI_Tag,
+	.tag_w = UI_TagWidth,
+	.keys = UI_Keys,
 };
+
+#if APP_FM_ENABLE
+/* What FM RADIO's screens, which are in that app, draw with (ui/screen_fm.c). */
+RDS_AT_DEFINE;
+static const FmFeature_t FM_FEATURE = {
+	.size = sizeof(FmFeature_t),
+	.rev = FM_FEATURE_REV,
+	.theme = gTheme,
+	.soft = &gThemeSoft,
+	.rds_at = &gRdsAt,
+	.font = gFont5x7,
+	.cols = APP_ScopeCols,
+	.keys = UI_KeyLineIn,
+	.unit = ISL_Unit,
+	.roll = ISL_Roll,
+	.tag = ISL_Tag,
+	.tag_w = ISL_TagWidth,
+	.name_ready = UFONT_Ready,
+	.name_w = UFONT_Width,
+	.name_h = UFONT_Height,
+	.name_print = UFONT_Print,
+	.sys_glyph = UFONT_SysGlyph,
+};
+#endif
 
 static const struct {
 	uint16_t    id;
@@ -171,14 +207,20 @@ static const struct {
 	{ SYS_FEATURE_SERIAL, &SERIAL_FEATURE },
 	{ SYS_FEATURE_IO, &IO_FEATURE },
 	{ SYS_FEATURE_PERF, &PERF_FEATURE },
+#if APP_RF_ENABLE
 	{ SYS_FEATURE_RF, &RF_FEATURE },
+#endif
 	{ SYS_FEATURE_STORE, &STORE_FEATURE },
 	{ SYS_FEATURE_LIGHT, &LIGHT_FEATURE },
 	{ SYS_FEATURE_LAUNCH, &LAUNCH_FEATURE },
 	{ SYS_FEATURE_MEMORY, &MEMORY_FEATURE },
 	{ SYS_FEATURE_ZONE, &ZONE_FEATURE },
 	{ SYS_FEATURE_THEME, &THEME_FEATURE },
+#if APP_FM_ENABLE
+	{ SYS_FEATURE_FM, &FM_FEATURE },
+#endif
 #if MON_ENABLE
+	{ SYS_FEATURE_LIVE, &LIVE_FEATURE },
 	{ SYS_FEATURE_MENU, &MENU_FEATURE },
 #endif
 #if !INPUT_ENABLE

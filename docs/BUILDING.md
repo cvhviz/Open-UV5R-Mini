@@ -114,7 +114,7 @@ everything that uses a changed switch is rebuilt.
 | `ENABLE_KEYTEST` | 0 (1 until 1.0.4; out for room) | the key test (menu item KEY TEST; VM, A/B or flashlight key held at power-on) |
 | `ENABLE_APP_SPECTRUM` | 1 | MENU → APPS → SPECTRUM (`src/app/spectrum.c`) |
 | `ENABLE_APP_METER` | 1 | MENU → APPS → SIGNAL METER, for fox hunting (`src/app/meter.c`) |
-| `ENABLE_APP_CHANNELS` | 1 | MENU → APPS → CHANNELS, the channel book (`src/app/chbook.c`) |
+| `ENABLE_APP_CHANNELS` | 0 | the channel book (`src/app/chbook.c`), an app of the apps repo since 1.0.18; `ENABLE_APP_CHANS` has its place here |
 | `ENABLE_APP_SYSINFO` | 1 | MENU → ABOUT → 1: SYSTEM INFO (`src/app/sysinfo.c`) |
 | `ENABLE_APP_WATERFALL` | 1 | MENU → APPS → WATERFALL: the band over time as colours (`src/app/waterfall.c`) |
 | `ENABLE_APP_FREQLIST` | 1 | FREQ LIST: well-known frequencies, MENU tunes there (`src/app/freqlist.c`) |
@@ -129,6 +129,12 @@ everything that uses a changed switch is rebuilt.
 | `ENABLE_APP_FCOPY` | 1 | MENU → APPS → FREQ COPY: a nearby radio's frequency and tone into the VFO or a channel, as on the UV-K5 (`src/app/fcopy.c`, ROADMAP 3.16) |
 | `ENABLE_APP_WEATHER` | 1 | MENU → APPS → WEATHER: the NOAA / Canadian weather channels, receive only (`src/app/weather.c`) |
 | `ENABLE_APP_HEARD` | 1 | MENU → APPS → HEARD: the last receptions, how long and how long ago (`src/app/heard.c`) |
+| `ENABLE_APP_ZONES` | 1 | UTILITIES → ZONES: the zones, added, renamed and deleted on the radio (`src/app/zones.c`) |
+| `ENABLE_APP_THEME` | 1 | UTILITIES → THEME: the colors and fonts of the screens (`src/app/theme.c`) |
+| `ENABLE_APP_RF` | 0 | An app's own transmit control (`src/app/rf.c`): only the MORSE app of the apps repo uses it |
+| `ENABLE_CRYPT` | 0 | The encryption calls (`src/driver/crypt.c`): only BITCHAT uses them |
+| `ENABLE_APP_CHANS` | 1 | UTILITIES → CHANNELS: the memory channels in a list, picked, renamed and deleted there (`src/app/channels.c`) |
+| `ENABLE_APP_SDR` | 1 | UTILITIES → SDR: a panadapter, receive only (`src/app/sdr.c`) |
 | `ENABLE_APP_MORSE` | 1 | MENU → APPS → MORSE: Morse heard on the selected side as text, the typed text sent on the air or played on the speaker, practice groups (`src/app/morseapp.c`, ROADMAP 3.18) |
 | `ENABLE_CW_DECODE` | 1 | Morse heard on receive read live on the main screen's bottom line, as DTMF is ("CW ..."; `src/radio/morse.c`, ROADMAP 3.18) |
 | `ENABLE_FAST_SCAN` | 1 | scanning looks only at the level (about 4 ms a frequency or channel) until something reaches the squelch's level (ROADMAP 3.8) |

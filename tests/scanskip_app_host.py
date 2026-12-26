@@ -34,7 +34,7 @@ assert 'NOTE_SKIPPED' in notes and 'NOTE_UNSKIP' in notes
 for text in re.findall(r'"([^"]*)"', notes):
     assert len(text) <= 19, text                 # the note line: no longer than the longest note there was
 # the SKIP tag also marks a channel skipped for now, in another color
-assert 'skip[i] ? 1u : skip_has((unsigned)ch) ? 2u : 0u' in app
+assert 'skip[i] || zskip[i] == 1u ? 1u : skip_has((unsigned)ch) || zskip[i] ? 2u : 0u' in app
 assert 's->scan_skip == 2u ? COLOR_INFO : COLOR_DIM' in (ROOT / 'src/ui/screen_main.c').read_text()
 # the note that names key 1 ends with the scan (APP_Tick), whatever ended it
 assert re.search(r'if \(!SCAN_Active\(\)\) \{\n\t\tsweep_end\(\);\n\t\tif \(s_note == NOTE_SKIPPED\)[^\n]*\n\t\t\ts_note_ms = 0;', app)

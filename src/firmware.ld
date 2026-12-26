@@ -14,7 +14,8 @@
  *   the main stack grows down from 0xD910). JieLi's Bluetooth controller (ENABLE_BT_LE) keeps its variables there
  *   (.btram_data, .btram_bss) with the rest as the Bluetooth heap; platform/jl_sdk/bt_le.c sets it up at every
  *   Bluetooth start (not start.S), so it costs nothing while Bluetooth is off.
- * LOWRAM: 0x12800..0x14000, below our .data (.lowram, not cleared at start): the remote's picture (app/monpic.c),
+ * LOWRAM: 0x12800..0x14000, below our .data (.lowram, not cleared at start): the sound on its way to the cable
+ *   (app/monitor.c s_pack) and, in a build that has it, the remote's picture (app/monpic.c),
  *   moved out of .bss on 2026-12-20. The stock app clears 0xD960..0x228E4 as its own .bss at every start (stock
  *   NRFB V0.05, 0x01E00136), so this is plain app RAM there. Nothing in our core or system image refers to
  *   0x10805..0x13FFF (checked in the linked images, 2026-12-20). The boot ROM's work area that the stock hand-over

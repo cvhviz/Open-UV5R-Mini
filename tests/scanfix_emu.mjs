@@ -55,7 +55,7 @@ class Emu extends LineLink {
     await this.state();
     await this.wait(3000);
     for (let i = 0; i < 4 && !(await this.state()).includes('screen MAIN'); i++) await this.key('EXIT');
-    await this.set('WATCH MODE', 1);                    // one side: the state is the side that scans
+    await this.set('VIEW', 1); await this.set('DUAL WATCH', 0); await this.set('= PRESS', 'SCAN'); await this.set('= DOUBLE', 'NONE');                    // one side: the state is the side that scans
   }
   // the frequencies or channels it is on at n moments, unevenly apart (a short lap comes round in a few ticks)
   async seen(what, n = 8) { const s = new Set(); for (let i = 0; i < n; i++) { s.add(await this[what]()); await this.idle(2 + i); } return [...s]; }
@@ -75,7 +75,7 @@ await r.tune('145523');
 check(await r.freq() === 145.523, 'tuned to 145.523, between two 12.5 kHz steps: ' + await r.freq());
 await r.signal(14552300);
 await r.wait(500);
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(500);
 check(await r.freq() === 145.523, 'the scan stops there on its signal: ' + await r.freq());
 await r.signal(14551250);                              // now the signal is one step under it
@@ -93,15 +93,15 @@ await r.set('SCAN MODE', 2);
 await r.tune('145000');
 await r.signal(1);
 await r.wait(600);
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(700);
 check(await r.freq() === 145.025, 'SEARCH started on an open squelch goes one step on and ends there: ' + await r.freq());
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(700);
 check(await r.freq() === 145.05, 'and again: ' + await r.freq());
 await r.signal(0);
 await r.wait(400);
-await r.key('#', 900);                                 // nothing heard: it runs
+await r.key('EQ');                                 // nothing heard: it runs
 await r.wait(400);
 let seen = await r.seen('freq');
 check(seen.length > 2, 'with nothing heard SEARCH scans: ' + seen.length + ' frequencies seen');
@@ -115,7 +115,7 @@ await r.key('EXIT');
 await r.set('SCAN MODE', 1);
 await r.set('SQUELCH', 0);
 await r.tune('145000');
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(600);
 seen = await r.seen('freq');
 check(seen.length > 2 && seen.every(f => f >= 144 && f <= 146), 'squelch 0: the scan moves: ' + seen.length + ' frequencies seen');
@@ -133,7 +133,7 @@ await r.set('SQUELCH', 3);
 await r.line('SQDELAY 200');
 await r.tune('145000');
 await r.signal(14550000, 180);
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(4000);
 check(await r.freq() === 145.5 && (await r.seen('freq', 3)).length === 1, 'a strong signal with a squelch 200 ms late is stopped on: ' + await r.freq());
 await r.key('EXIT');
@@ -158,7 +158,7 @@ for (const off of [0, 60]) {
   await r.key('EXIT');
   await r.wait(500);
 }
-await r.key('#', 900);                                 // and a scan starts as ever after it
+await r.key('EQ');                                 // and a scan starts as ever after it
 await r.wait(400);
 seen = await r.seen('freq');
 check(seen.length > 2, 'a scan after the transmission runs: ' + seen.length + ' frequencies seen');
@@ -186,7 +186,7 @@ check(await r.ch() >= 0, 'channel mode: ' + await r.state());
 
 // every channel skipped for now: the skips are dropped with a note and the scan goes on (it ended with a beep)
 await r.signal(1);
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(600);
 const skipped = [];
 r.texts.length = 0;
@@ -196,8 +196,8 @@ for (let i = 0; i < N; i++) {
   await r.wait(500);
 }
 check(new Set(skipped).size === N, 'key 0 on each stop: all six channels skipped in turn: ' + skipped.map(n => n + 1).join(' '));
-check(r.texts.includes('SKIPPED (1 UNDOES)'), 'each skip says so');
-check(r.texts.includes('ALL SKIPPED: UNDONE'), 'the last one says the skips are undone: ' + [...new Set(r.texts.filter(x => /SKIP/.test(x)))].join(' | '));
+check(r.texts.some(x => /^SKIPPED \(1 UNDOES\)$/i.test(x)), 'each skip says so');
+check(r.texts.some(x => /^ALL SKIPPED: UNDONE$/i.test(x)), 'the last one says the skips are undone: ' + [...new Set(r.texts.filter(x => /SKIP/.test(x)))].join(' | '));
 await r.signal(0);
 await r.wait(3000);
 seen = await r.tuned();
@@ -207,7 +207,7 @@ await r.key('EXIT');
 // LAMP PRESS mapped to SQUELCH +, pressed while the scan moves: the scan ends and no squelch is changed
 await r.set('LAMP PRESS', 'SQUELCH +');
 const sq = (await r.row('SQUELCH')).value;
-await r.key('#', 900);
+await r.key('EQ');
 await r.wait(500);
 seen = await r.tuned();
 check(seen.length === N, 'the scan moves: ' + seen.length + ' channels looked at');

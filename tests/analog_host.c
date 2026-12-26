@@ -7,6 +7,7 @@
  * separate hardware path and is not linked here.
  */
 #include <stdio.h>
+#include <math.h>
 #include <stdint.h>
 #include "driver/wire.h"
 
@@ -21,6 +22,17 @@ static void tap(const int16_t *x, uint32_t n)
 	tap_n = n;
 	for (uint32_t i = 0; i < n && seen_n < sizeof seen / sizeof seen[0]; i++)
 		seen[seen_n++] = x[i];
+}
+
+/* the 600 Hz tone at the place each sample should have */
+static uint32_t tone_n, tone_bad;
+static void tone_tap(const int16_t *x, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++, tone_n++) {
+		double want = 300.0 * 16 * sin(2 * 3.14159265358979 * 600.0 * (double)tone_n / 24000.0);
+		if (fabs(x[i] - want) > 300.0 * 16 / 4)                /* one place to the side is 0.16 */
+			tone_bad++;
+	}
 }
 
 /* the chip's pieces the wire driver uses, in the host build */
@@ -113,6 +125,40 @@ int main(void)
 	ok(WIRE_Start(tap), "the wire can start again after a stop");
 	WIRE_Stop();
 	ok(!WIRE_On(), "and stops again");
+
+	/* the interrupt held for 1 ms of each 15, as Bluetooth did (a recording of 2026-12-24: 7 % of the samples never taken): the
+	 * sound keeps its time, and a tone its shape but for the straight pieces. And with no holds nothing is ever filled in */
+	for (int held = 0; held < 2; held++) {
+		double conv = 0, worst = 0;
+		uint32_t n0;
+
+		s_t2_cnt = 60000;                                 /* it wraps on the way */
+		tone_n = 0;
+		tone_bad = 0;
+		ok(WIRE_StartOut(tone_tap), "Listen's sampling starts");
+		n0 = WIRE_Count();
+		for (uint32_t k = 1; k <= 48000; k++) {           /* 2 s of periods */
+			double t = k / 24000.0, at = t;               /* when the interrupt comes: a held one at the end of the hold */
+			double in = t - (double)(uint32_t)(t / 0.015) * 0.015;
+
+			if (held && in < 0.001 && t > 0.015) {
+				if ((uint32_t)((t + 1 / 24000.0) / 0.015) * 0.015 > t || in + 1 / 24000.0 < 0.001)
+					continue;                             /* one pending, however many periods went by */
+				at = t - in + 0.001;
+			}
+			s_t2_cnt = (uint16_t)(60000u + (uint32_t)(at * 375000.0));
+			ADC_RES = (uint32_t)(512.5 + 300.0 * sin(2 * 3.14159265358979 * 600.0 * conv));
+			t1_irq();
+			conv = at;                                    /* the next conversion starts now */
+		}
+		(void)worst;
+		printf("     %s: %u samples for 48000 periods, %u filled in, %u of %u off the tone by more than a quarter\n",
+		       held ? "1 ms held of each 15" : "nothing held", WIRE_Count() - n0, WIRE_Filled(), tone_bad, tone_n);
+		ok(WIRE_Count() - n0 > 47960u && WIRE_Count() - n0 <= 48040u, "  as many samples as there was time");
+		ok(held ? WIRE_Filled() > 2500u && WIRE_Filled() < 3400u : WIRE_Filled() == 0u, held ? "  the missed ones filled in" : "  and none filled in");
+		ok(tone_bad * 100u < tone_n * (held ? 8u : 1u), "  the tone in its place");
+		WIRE_Stop();
+	}
 
 	printf(fails ? "FAIL: %d\n" : "all ok\n", fails);
 	return fails != 0;

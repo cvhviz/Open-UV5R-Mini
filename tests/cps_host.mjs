@@ -543,6 +543,25 @@ test('the CRC is CRC-16/XMODEM over header bytes 0-61, the names and the bitmaps
   assert.deepEqual([...area], [...py]);
 });
 
+test('a zone left out of the scan keeps its mark, wherever it goes', () => {
+  const plain = Cps.encodeZones(zoneTable()), area = Cps.encodeZones(zoneTable().map((z, i) => ({ ...z, skip: i === 1 })));
+  assert.equal(area[0x200 + 16 + 14], 1, 'the byte after its member count');
+  assert.deepEqual([...plain.keys()].filter(i => plain[i] !== area[i] && i !== 62 && i !== 63), [0x200 + 16 + 14], 'and nothing else');
+  const list = Cps.decodeZones(area).zones;
+  assert.deepEqual(list.map(z => !!z.skip), [false, true, false]);
+  assert.ok(!('skip' in list[0]), 'a zone without it has no word of it');
+  assert.deepEqual([...Cps.encodeZones(list, area)], [...area], 'unchanged: byte for byte');
+  list[1].name = 'RENAMED'; list[1].members = [3];
+  const moved = Cps.decodeZones(Cps.encodeZones([list[2], list[1]], area));
+  assert.deepEqual(moved, { zones: [{ name: 'EMPTY', members: [] }, { name: 'RENAMED', members: [3], skip: true }], damaged: false });
+  assert.notDeepEqual([...Cps.encodeZones(list.map(z => ({ ...z, skip: false })), area)], [...area], 'taking it off is a change');
+  const a = Cps.blankCodeplug(), b = Cps.blankCodeplug();
+  Cps.setZones(a, zoneTable()); Cps.setZones(b, zoneTable().map(z => ({ ...z, skip: z.name === 'HOME' })));
+  assert.equal(Cps.changeSummary(a, b).zones, 1, 'one zone changed');
+  Cps.setZoneMember(b, 0, 9, true);
+  assert.equal(Cps.zonesOf(b)[0].skip, true, 'a channel put in it leaves the mark');
+});
+
 test('a table the radio would refuse is damaged, a blank one is not', () => {
   const area = Cps.encodeZones(zoneTable());
   assert.deepEqual(Cps.decodeZones(new Uint8Array(4096).fill(0xFF)), { zones: [], damaged: false }, 'blank');

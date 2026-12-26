@@ -11,6 +11,7 @@
 #include "app/keys.h"
 #include "bt/bt.h"
 #include "driver/st7735s.h"
+#include "module/feature.h"
 #include "module/loader.h"
 #include "module/shelf.h"
 #include "radio/radio.h"
@@ -41,7 +42,7 @@ static char *kb(char *o, uint32_t n)     /* "51K", "0.9K" */
 /* Personal build: FM RADIO's look. MEMORY and STORAGE are panels in the accent's faint tint, each a name, "used/of" and
  * a bar; RUNNING is the info page (UI_InfoDraw) and APPS the menu's list (UI_MenuDraw), so their look is the system's;
  * the keys are badges on the bottom line. A module cannot call the system's own helpers, so these few are TASKS'. */
-static __attribute__((noinline)) uint16_t tint(void) { return THEME_Mix(COLOR_BG, COLOR_ACCENT, 1u, 6u); }
+static __attribute__((noinline)) uint16_t tint(void) { return COLOR_BG; }   /* Island edition: no tint, as WEATHER */
 
 static void box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill, uint16_t around)
 {
@@ -50,14 +51,6 @@ static void box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill, uint1
 	ST7735S_FillRect((uint8_t)(x + w - 1u), y, 1, 1, around);
 	ST7735S_FillRect(x, (uint8_t)(y + h - 1u), 1, 1, around);
 	ST7735S_FillRect((uint8_t)(x + w - 1u), (uint8_t)(y + h - 1u), 1, 1, around);
-}
-
-/* a key in an accent badge and its word after it; the x after them */
-static uint8_t key_badge(uint8_t x, const char *k, unsigned n, const char *w)
-{
-	box(x, 116, (uint8_t)(6u * n + 3u), 9, COLOR_ACCENT, COLOR_BG);
-	UI_PrintString(k, (uint8_t)(x + 2u), 117, COLOR_BG, COLOR_ACCENT, 1);
-	return UI_PrintString(w, (uint8_t)(x + 6u * n + 4u), 117, COLOR_DIM, COLOR_BG, 1);
 }
 
 /* a name, "used/of", a bar: on a panel of its own */
@@ -75,7 +68,7 @@ static void bar(int row, const char *name, uint32_t used, uint32_t of)
 	for (n = 0; v[n]; n++)
 		;
 	UI_PrintString(name, 4, y, COLOR_TEXT, t, 1);
-	UI_PrintString(v, (uint8_t)(124u - 6u * n), y, COLOR_DIM, t, 1);
+	UI_PrintString(v, (uint8_t)(124u - 6u * n), y, COLOR_SOFT, t, 1);
 	if (w)
 		ST7735S_FillRect(4, (uint8_t)(y + 10), w, 4, used * 10u >= of * 9u ? COLOR_WARN : COLOR_ACCENT);
 	if (w < 120u)
@@ -116,13 +109,13 @@ static int mods_count(void)
 static void running(bool full)            /* the info page's rows (UI_InfoDraw): labels of 8 letters at most */
 {
 	static const UiInfo_t ZERO;
-	char     cpu[8], tick[10];
+	char     cpu[16], tick[10];
 	uint32_t v[TASKS_MEM_N];
 	UiInfo_t p = ZERO;
 	int      r = 0;
 
 	TASKS_Mem(v);
-	put(APPS_PutInt(cpu, (int)v[5]), "%");
+	put(APPS_PutInt(cpu, (int)v[5]), v[6] & 32u ? "%, RESTS" : v[6] & 16u ? "%, NO REST" : "%");   /* whether the CPU stops in between */
 	put(APPS_PutInt(tick, gAppTickMs), " MS");
 	p.title = "RUNNING";
 	p.hint = "UP/DN PAGE|EXIT BACK";
@@ -200,8 +193,9 @@ static void draw(bool full)
 	if (full) {
 		ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
 		UI_TitleBar(TITLE[s_page], "");
-		(void)key_badge(1, "UP/DN", 5, "PAGE");
-		(void)key_badge(LCD_WIDTH - 54u, "EXIT", 4, "BACK");
+		const ThemeFeature_t *f = (const ThemeFeature_t *)SYS_Feature(SYS_FEATURE_THEME, 5u);
+		if (f)
+			f->keys("UP/DN PAGE|EXIT BACK");
 	}
 	if (s_page == 0) {
 		uint32_t v[TASKS_MEM_N];
@@ -219,7 +213,7 @@ static void draw(bool full)
 		bar(3, "FREE", MAP_MODULES_END - MAP_MODULES - mods_flash() + MAP_SYSTEM_END - (sys->magic == SYS_MAGIC ? sys->end : MAP_SYSTEM),
 		    MAP_MODULES_END - MAP_SYSTEM);
 		if (gAppsFlashOk)
-			bar(4, "EXTERNAL", (SHELF_SECTORS - SHELF_Free()) * MAP_SECTOR, SHELF_SECTORS * MAP_SECTOR);
+			bar(4, "EXTERNAL", (SHELF_ROOM - SHELF_Free()) * MAP_SECTOR, SHELF_ROOM * MAP_SECTOR);
 		else
 			UI_PrintPadded("EXT FLASH MISSING", 2, 98, COLOR_WARN, COLOR_BG, 21);
 	}

@@ -1,6 +1,7 @@
 /* Open-UV5R-Mini: the key help as a table (ui/screen_help.h). */
 #include <stdbool.h>
 #include "ui/screen_help.h"
+#include "ui/island.h"
 #include "driver/st7735s.h"
 #include "ui/helper.h"
 #include "ui/status.h"
@@ -10,8 +11,8 @@
 #define KEY_COLS  9u                /* characters of the keys column */
 #define ACT_COLS  11u               /* ... and of what they do, with the widest keys */
 #define NOTE_COLS 20u
-#define ROW_Y     13u
-#define ROW_H     11u
+#define ROW_Y     16u
+#define ROW_H     13u
 
 static const char *const KEY_WORDS[] = { "MENU", "EXIT", "UP", "DN", "DOWN", "UP/DN", "UP/DOWN", "LAMP", "PTT", "HOLD",
                                          "TAP", "F", "A/B", "V/M", "X2" };
@@ -120,11 +121,41 @@ static bool left(const char *s, unsigned n, unsigned at)
 	return false;
 }
 
+static bool how_word(const char *w, unsigned n);
+
+/* ISLAND: a row's keys as they are on the radio, a button each ("4 6" is two); how to press them ("HOLD", "X2") is a flat
+ * badge before them, and F before another key a yellow button. The x after them; draw false: only that */
+static unsigned key_row(const char *b, unsigned y, bool draw)
+{
+	unsigned x = 1;
+
+	while (*b) {
+		char w[KEY_COLS + 1u];
+		unsigned n = 0;
+
+		while (*b && *b != ' ')
+			w[n++] = *b++;
+		w[n] = 0;
+		while (*b == ' ')
+			b++;
+		if (n) {
+			bool how = how_word(w, n), f = *b && n == 1u && w[0] == 'F';
+
+			if (draw && how)
+				(void)ISL_Tag((uint8_t)x, (uint8_t)y, 11, w, COLOR_WARN, 0, COLOR_BG);
+			else if (draw)
+				(void)ISL_Key((uint8_t)x, (uint8_t)y, w, f ? COLOR_WARN : COLOR_TEXT, COLOR_BG);
+			x += ISL_TagWidth(11, w) + 2u;
+		}
+	}
+	return x;
+}
+
 /* Personal build: what they do starts after the widest key of the section (up to the next heading or note), so short
  * keys ("1", "#") leave no gap and their words need fewer rows */
 static unsigned widest(const char *p)
 {
-	unsigned most = 1;
+	unsigned most = gUiStyle == UI_STYLE_ISLAND ? 0u : 1u;   /* ISLAND: in pixels */
 
 	while (p && *p) {
 		unsigned n = 0, k;
@@ -137,6 +168,15 @@ static unsigned widest(const char *p)
 		if (k) {
 			while (k && p[k - 1u] == ' ')
 				k--;
+			if (gUiStyle == UI_STYLE_ISLAND)
+				for (unsigned at = 0; left(p, k, at);) {
+					char b[KEY_COLS + 1u];
+					unsigned x;
+					(void)take(p, k, &at, KEY_COLS, b);
+					x = key_row(b, 0, false);
+					most = x > most ? x : most;
+				}
+			else
 			if (k > most)
 				most = k > KEY_COLS ? KEY_COLS : k;
 		}
@@ -221,7 +261,7 @@ static void table(const char *p, unsigned top, unsigned *row)
 		if (head)
 			note = true;
 		if (!indented && !note && fresh) {
-			act_x = 6u * widest(p) + 8u;
+			act_x = gUiStyle == UI_STYLE_ISLAND ? widest(p) + 2u : 6u * widest(p) + 8u;
 			if (cont && s_act_x > act_x)    /* the rows above go on: their column, when it is wider */
 				act_x = s_act_x;
 			s_act_x = (uint8_t)act_x;
@@ -243,17 +283,26 @@ static void table(const char *p, unsigned top, unsigned *row)
 				bool band = head || (colon && !how);
 
 				take(p, n, &aat, NOTE_COLS, b);
-				if (on && how) {
+				if (on && gUiStyle == UI_STYLE_ISLAND) {
+					unsigned m = len(b), x;
+
+					if (colon && m && b[m - 1u] == ':')   /* a heading has a line after it in place of the colon */
+						b[m - 1u] = 0;
+					x = 2u + ISL_TextWidth(b);
+					ISL_Text(1, (uint8_t)(y + 3u), (uint8_t)(x > 122u ? 122u : x), b, how ? COLOR_WARN : band ? COLOR_INFO : COLOR_SOFT, COLOR_BG, false);
+					if ((how || band) && x + 8u < 123u)
+						ST7735S_FillRect((uint8_t)(x + 3u), (uint8_t)(y + 6u), (uint8_t)(120u - x), 1, COLOR_FAINT);
+				} else if (on && how) {
 					ST7735S_FillRect(0, (uint8_t)(y + 4), 2, 4, COLOR_WARN);
 					UI_PrintString(b, 4, (uint8_t)(y + 2), COLOR_WARN, COLOR_BG, 1);
 				} else if (on && band) {
-					uint16_t tint = mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+					uint16_t tint = gUiStyle == UI_STYLE_ISLAND ? COLOR_BG : mix(COLOR_BG, COLOR_ACCENT, 1, 6);
 
 					box(0, (uint8_t)(y + 1), 124, 10, tint);
 					ST7735S_FillRect(0, (uint8_t)(y + 2), 2, 8, COLOR_ACCENT);
 					UI_PrintString(b, 4, (uint8_t)(y + 2), COLOR_INFO, tint, 1);
 				} else if (on)
-					UI_PrintString(b, 2, (uint8_t)(y + 2), COLOR_DIM, COLOR_BG, 1);
+					UI_PrintString(b, 2, (uint8_t)(y + 2), COLOR_SOFT, COLOR_BG, 1);
 			} else {
 				bool key = take(p, k, &kat, KEY_COLS, b) != 0;
 
@@ -263,6 +312,10 @@ static void table(const char *p, unsigned top, unsigned *row)
 
 					unsigned how = how_prefix(b);
 
+					if (gUiStyle == UI_STYLE_ISLAND) {
+						(void)key_row(b, y, true);
+						goto words;
+					}
 					box(0, (uint8_t)(y + 1), w, 9, tint);
 					if (how) {                   /* "HOLD", "X2", "F": how to press, in WARN as the notes */
 						b[how] = 0;
@@ -272,8 +325,18 @@ static void table(const char *p, unsigned top, unsigned *row)
 					} else
 						UI_PrintString(b, 2, (uint8_t)(y + 2), COLOR_INFO, tint, 1);
 				}
-				take(act, an, &aat, act_cols, b);
-				if (on)
+			words:
+				if (gUiStyle == UI_STYLE_ISLAND) {   /* as many words as fit by their own widths */
+					unsigned from = aat, cols = NOTE_COLS;
+					do {
+						aat = from;
+						(void)take(act, an, &aat, cols, b);
+					} while (ISL_TextWidth(b) > 124u - act_x && --cols);
+				} else
+					(void)take(act, an, &aat, act_cols, b);
+				if (on && gUiStyle == UI_STYLE_ISLAND)
+					ISL_Text((uint8_t)act_x, (uint8_t)(y + 2u), (uint8_t)(124u - act_x), b, COLOR_TEXT, COLOR_BG, false);
+				else if (on)
 					UI_PrintString(b, (uint8_t)act_x, (uint8_t)(y + 2), COLOR_TEXT, COLOR_BG, 1);
 			}
 			(*row)++;
@@ -304,6 +367,9 @@ unsigned UI_HelpEnd(void)
 		ST7735S_FillRect(126, ROW_Y, 2, (uint8_t)all, COLOR_FAINT);
 		ST7735S_FillRect(126, (uint8_t)(ROW_Y + all * s_top / s_rows), 2, (uint8_t)h, COLOR_ACCENT);
 	}
-	UI_KeyLine(s_rows > UI_HELP_ROWS ? "UP/DN MORE|EXIT BACK" : "|EXIT BACK", 116);   /* ui/keyline.h, FM RADIO's */
+	if (gUiStyle == UI_STYLE_ISLAND)
+		(void)ISL_KeyBar(s_rows > UI_HELP_ROWS ? "UP/DN MORE|EXIT BACK" : "|EXIT BACK");
+	else
+		UI_KeyLine(s_rows > UI_HELP_ROWS ? "UP/DN MORE|EXIT BACK" : "|EXIT BACK", 116);   /* ui/keyline.h, FM RADIO's */
 	return s_rows;
 }

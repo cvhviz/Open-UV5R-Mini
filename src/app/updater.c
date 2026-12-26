@@ -19,6 +19,7 @@
 #include "module/shelf.h"
 #include "patch/patch.h"
 #include "ui/helper.h"
+#include "ui/island.h"
 #include "ui/status.h"
 #include "ui/theme.h"
 
@@ -26,7 +27,9 @@
 #define SILENT_MS  20000u                /* nothing for this long: the transfer is over */
 
 enum { IDLE, ASK, GO, NO };
-enum { T_NONE, T_SYS, T_MOD, T_SHELF, T_XBIG };   /* T_XBIG: for the shelf, bigger than gScratch (SHELF_Begin) */
+/* T_XBIG: for the shelf, bigger than gScratch (SHELF_Begin); T_MBIG: a built-in one bigger than that (SDR), which waits in
+ * free sectors of the shelf until it is whole */
+enum { T_NONE, T_SYS, T_MOD, T_SHELF, T_XBIG, T_MBIG };
 
 static uint8_t  s_state, s_kind;         /* the question; what is coming in */
 static bool     s_open, s_changed, s_patch;   /* the screen is up; something to restart for; a patch is ready */
@@ -233,11 +236,12 @@ static void info(void)
 	o = phex(put(b, "@shelf run="), MAP_RUN, 8);
 	o = phex(put(o, " len="), MAP_RUN_LEN, 6);
 	o = phex(put(o, " free="), SHELF_Free(), 2);
-	o = phex(put(o, " of="), SHELF_SECTORS, 2);
+	o = phex(put(o, " of="), SHELF_ROOM, 2);
 	o = phex(put(o, " max="), SHELF_MAX, 2);
 	o = phex(put(o, " big="), MAP_BIG, 8);
 	o = phex(put(o, " blen="), MAP_BIG_LEN, 6);
-	put(o, " cache=1");                 /* 1.0.19: apps run from anywhere in a cache (module/loader.c) */
+	o = put(o, " cache=1");             /* 1.0.19: apps run from anywhere in a cache (module/loader.c) */
+	phex(put(o, " mod="), MAP_BIG_LEN, 6);   /* the biggest built-in app this takes; without it: 4000 */
 	MON_Line(b);
 	for (int i = 0; SHELF_App(i); i++) {
 		const ShelfApp_t *x = SHELF_App(i);
@@ -310,6 +314,8 @@ static bool unit_write(uint32_t fl, const uint8_t *p)
 {
 	uint8_t *sec = gScratch + MAP_SECTOR;
 	uint32_t base = fl & ~(MAP_SECTOR - 1u), mine = fl - base;
+
+	PIC_ScratchLost();                   /* its callers did so already: this is where gScratch is written */
 
 	uint32_t e = FLASH_Read(base, sec, MAP_SECTOR);
 	if (e != FLASH_OK)
@@ -479,13 +485,8 @@ static bool shelf_id(uint32_t id)
 	return id >= 3u && id != 18u;     /* 1 WEATHER, 2 HEARD and 18 SYSTEM INFO are its own; the rest moved out by 1.0.18 (9, 10, 22, 25, 26 before) */
 }
 
-static const char *mod_write(void)
+static const char *mod_fits(const ModHead_t *h)      /* why it can't go in; 0 */
 {
-	const ModHead_t *h = (const ModHead_t *)(void *)gScratch;
-	uint32_t fl = MAP_FL(s_at), n = (s_len + 255u) & ~255u;
-
-	if (PATCH_Crc32(0, gScratch, s_len) != s_crc)
-		return "crc";
 	if (h->magic != MOD_MAGIC || h->layout != MAP_LAYOUT || h->size != s_len || h->def <= s_at || h->def >= s_at + s_len
 	    || (!s_patch && (h->api_major != API_MAJOR || h->api_count > API_COUNT)))
 		return "not for this system";       /* with a patch waiting it may be for the new one; the loader looks again at power-on */
@@ -498,6 +499,19 @@ static const char *mod_write(void)
 			    && o->data_start < h->bss_end)
 				return "no room";
 	}
+	return 0;
+}
+
+static const char *mod_write(void)
+{
+	const ModHead_t *h = (const ModHead_t *)(void *)gScratch;
+	uint32_t fl = MAP_FL(s_at), n = (s_len + 255u) & ~255u;
+	const char *why;
+
+	if (PATCH_Crc32(0, gScratch, s_len) != s_crc)
+		return "crc";
+	if ((why = mod_fits(h)) != 0)
+		return why;
 	{
 		uint32_t units = h->units;
 		if (units == 1u)
@@ -508,6 +522,47 @@ static const char *mod_write(void)
 		s_changed = true;
 		own(s_at, units);
 		if (units == 1u ? unit_write(fl, gScratch) : big_write(fl, units * MAP_UNIT, n))
+			return 0;
+	}
+	settle();
+	return s_fl;
+}
+
+static bool mbig_page(uint32_t o)
+{
+	uint32_t n = s_len - o < 256u ? s_len - o : 256u;
+
+	SHELF_Back(o, s_page, n);
+	for (; n < 256u; n++)
+		s_page[n] = 0xFF;
+	PATCH_Crypt(MAP_FL(s_at) + o, s_page, 256u);
+	return page(MAP_FL(s_at) + o, s_page);
+}
+
+static const char *mbig_write(void)
+{
+	ModHead_t h;
+	uint32_t c = 0;
+	const char *why;
+
+	for (uint32_t o = 0; o < s_len; o += 256u) {   /* as it is there, not as it came */
+		uint32_t n = s_len - o < 256u ? s_len - o : 256u;
+		SHELF_Back(o, s_page, n);
+		c = PATCH_Crc32(c, s_page, n);
+		SYSTEM_WatchdogClear();
+	}
+	if (c != s_crc)
+		return "crc";
+	SHELF_Back(0, &h, sizeof h);
+	if ((why = mod_fits(&h)) != 0)
+		return why;
+	s_changed = true;
+	own(s_at, h.units);
+	for (unsigned t = 0; t < 3u; t++) {
+		bool ok = erase(MAP_FL(s_at), h.units * MAP_UNIT);
+		for (uint32_t o = 256u; ok && o < s_len; o += 256u)
+			ok = mbig_page(o);
+		if (ok && mbig_page(0))              /* its header last, as big_write */
 			return 0;
 	}
 	settle();
@@ -544,6 +599,7 @@ static bool take_out(uint32_t at)
 	uint32_t n = owned(at);
 
 	PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
+	PIC_ScratchLost();                   /* and not the remote's rich picture's (app/monpic.h) */
 	s_kind = T_NONE;                     /* gScratch is used here */
 	if (n > 1u ? erase(MAP_FL(at), MAP_SECTOR) : unit_write(MAP_FL(at), 0)) {
 		own(at, 0);
@@ -564,6 +620,8 @@ const char *UPD_Delete(const AppDef_t *app)
 
 	if (!MODULES_RowOf(app, &r))
 		return "PART OF THE SYSTEM";
+	if (MODULES_Firmware(&r))            /* FM RADIO, ZONES, THEME: a firmware update puts them in, nothing else would */
+		return "PART OF THE FIRMWARE";
 	if (UPD_Busy() || s_open)
 		return "UPDATE UNDER WAY";
 	if (BATTERY_Raw() && BATTERY_Percent() < 20u)
@@ -647,14 +705,14 @@ static bool take(uint8_t v)
 {
 	if (s_off >= s_len)
 		return false;
-	if (s_kind != T_SYS && s_kind != T_XBIG)
+	if (s_kind != T_SYS && s_kind != T_XBIG && s_kind != T_MBIG)
 		gScratch[s_off++] = v;
 	else {
 		s_page[s_off & 255u] = v;
 		s_off++;
 		if (!(s_off & 255u) || s_off == s_len) {
 			uint32_t at = (s_off - 1u) & ~255u;
-			if (s_kind == T_XBIG)
+			if (s_kind != T_SYS)
 				return SHELF_Page(at, s_page, s_off - at) == 0;
 			for (uint32_t i = s_off - at; i < 256u; i++)
 				s_page[i] = 0xFF;
@@ -863,6 +921,7 @@ bool UPD_Command(const char *s)
 		s_len = v[0];
 		s_off = 0;
 		PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
+		PIC_ScratchLost();                   /* and not the remote's rich picture's (app/monpic.h) */
 		s_kind = T_SYS;
 		s_msg = "SYSTEM";
 		return true;
@@ -871,14 +930,17 @@ bool UPD_Command(const char *s)
 		s += 3;
 		if (!hex(&s, &v[0]) || !hex(&s, &v[1]) || !hex(&s, &v[2]))
 			return false;
-		if (v[1] < sizeof(ModHead_t) || v[1] > SCRATCH_LEN || !mod_room(v[0], v[1] <= MAP_UNIT ? 1u : (v[1] + MAP_SECTOR - 1u) / MAP_SECTOR * 2u))
+		if (v[1] < sizeof(ModHead_t) || v[1] > MAP_BIG_LEN || !mod_room(v[0], v[1] <= MAP_UNIT ? 1u : (v[1] + MAP_SECTOR - 1u) / MAP_SECTOR * 2u))
 			return fail("no room");
+		if (v[1] > SCRATCH_LEN && (why = SHELF_Begin(v[1])) != 0)
+			return fail(why);
 		s_at = v[0];
 		s_len = v[1];
 		s_crc = v[2];
 		s_off = 0;
 		PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
-		s_kind = T_MOD;
+		PIC_ScratchLost();                   /* and not the remote's rich picture's (app/monpic.h) */
+		s_kind = v[1] > SCRATCH_LEN ? T_MBIG : T_MOD;
 		s_reason = 0;
 		s_msg = "APP";
 		return true;
@@ -895,6 +957,7 @@ bool UPD_Command(const char *s)
 		s_crc = v[1];
 		s_off = 0;
 		PROGRAM_SectorDrop();                /* personal build: gScratch is the update's now (app/program.c) */
+		PIC_ScratchLost();                   /* and not the remote's rich picture's (app/monpic.h) */
 		s_kind = v[0] > SCRATCH_LEN ? T_XBIG : T_SHELF;
 		s_reason = 0;
 		s_msg = "APP";
@@ -913,7 +976,7 @@ bool UPD_Command(const char *s)
 	if (is(s, "end")) {
 		if (s_kind == T_NONE || s_off != s_len)
 			return fail("not all there");
-		why = s_kind == T_SYS ? sys_ready() : s_kind == T_SHELF ? shelf_write() : s_kind == T_XBIG ? xbig_write() : mod_write();
+		why = s_kind == T_SYS ? sys_ready() : s_kind == T_SHELF ? shelf_write() : s_kind == T_XBIG ? xbig_write() : s_kind == T_MBIG ? mbig_write() : mod_write();
 		s_kind = T_NONE;
 		s_last_ms = gAppsUptimeMs;
 		s_msg = why ? "FAILED" : "OK";
@@ -967,20 +1030,6 @@ static bool deleting(void)
 	return true;
 }
 
-/* Personal build (2026-12-19): the system's look, panels in the accent's tint as the RDS page's, tags and key badges;
- * each view (asking, waiting, receiving) drawn whole when it comes, each row cleared when it has nothing to show. */
-static uint16_t mix(uint16_t b, uint16_t a, int num, int den)
-{
-	static const uint16_t MASK[3] = { 0xF800, 0x07E0, 0x001F };
-	uint16_t out = 0;
-
-	for (unsigned i = 0; i < 3; i++) {
-		int cb = b & MASK[i], ca = a & MASK[i];
-		out |= (uint16_t)((cb + (ca - cb) * num / den) & MASK[i]);
-	}
-	return out;
-}
-
 static void box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill, uint16_t around)
 {
 	ST7735S_FillRect(x, y, w, h, fill);
@@ -999,16 +1048,6 @@ static unsigned slen(const char *t)
 	return n;
 }
 
-/* a word in a tag: its color behind, the panel's corners; the x after it */
-static uint8_t tag(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg, uint16_t around)
-{
-	uint8_t w = (uint8_t)(6u * slen(t) + 3u);
-
-	box(x, y, w, 10, fill, around);
-	UI_PrintString(t, (uint8_t)(x + 2u), (uint8_t)(y + 1u), fg, fill, 1);
-	return (uint8_t)(x + w + 3u);
-}
-
 /* the result's color: OK and DELETED green, FAILED red, LINK LOST yellow, the rest (RESTARTING...) the info color */
 static uint16_t said(const char *m)
 {
@@ -1025,7 +1064,7 @@ static void draw(bool full)
 	static const char *shown_msg;
 	char b[24], *o;
 	bool del = deleting();
-	uint16_t tint = mix(COLOR_BG, COLOR_ACCENT, 1, 6), faint = mix(COLOR_BG, COLOR_ACCENT, 1, 10);
+	uint16_t tint = COLOR_BG, faint = COLOR_BG;   /* Island edition: no tint, which washes out what is on it */
 	uint8_t view = UPD_Busy() || s_msg ? V_BUSY : s_state == GO ? V_WAIT : V_ASK;
 
 	if (view != drawn)
@@ -1043,9 +1082,9 @@ static void draw(bool full)
 		if (full || shown_kind != s_kind || shown_msg != s_msg) {
 			shown_kind = (uint8_t)s_kind;
 			shown_msg = s_msg;
-			ST7735S_FillRect(2, 17, 124, 46, tint);
+			ST7735S_FillRect(2, 16, 124, 47, tint);
 			if (s_kind)
-				tag((uint8_t)(UI_PrintString("RECEIVING", 4, 18, COLOR_TEXT, tint, 1) + 4u), 17, s_msg ? s_msg : "",
+				UI_Tag((uint8_t)(UI_PrintString("RECEIVING", 4, 18, COLOR_TEXT, tint, 1) + 4u), 17, s_msg ? s_msg : "",
 				    COLOR_INFO, COLOR_BG, tint);
 			else if (s_msg) {            /* how it ended, large when it fits, and why under it */
 				unsigned n = slen(s_msg);
@@ -1060,8 +1099,8 @@ static void draw(bool full)
 			/* under the panel: keep the link while it comes; EXIT once it is over (not while it restarts) */
 			ST7735S_FillRect(0, 96, LCD_WIDTH, 32, COLOR_BG);
 			if (s_kind) {
-				UI_PrintString("KEEP THE LINK AND", 13, 100, COLOR_DIM, COLOR_BG, 1);
-				UI_PrintString("THE RADIO ON", 28, 110, COLOR_DIM, COLOR_BG, 1);
+				UI_PrintString("KEEP THE LINK AND", 13, 100, COLOR_SOFT, COLOR_BG, 1);
+				UI_PrintString("THE RADIO ON", 28, 110, COLOR_SOFT, COLOR_BG, 1);
 			} else if (!s_restart_ms)
 				UI_KeyLine("|EXIT BACK", 116);
 		}
@@ -1092,8 +1131,8 @@ static void draw(bool full)
 		if (full) {
 			box(0, 14, LCD_WIDTH, 40, tint, COLOR_BG);
 			UI_PrintString("WAITING FOR THE PC", 10, 20, COLOR_TEXT, tint, 1);
-			UI_PrintString("THE PC OR PHONE", 19, 34, COLOR_DIM, tint, 1);
-			UI_PrintString("SENDS THE UPDATE", 16, 43, COLOR_DIM, tint, 1);
+			UI_PrintString("THE PC OR PHONE", 19, 34, COLOR_SOFT, tint, 1);
+			UI_PrintString("SENDS THE UPDATE", 16, 43, COLOR_SOFT, tint, 1);
 			UI_KeyLine("|EXIT CANCEL", 116);
 		}
 		return;
@@ -1103,7 +1142,7 @@ static void draw(bool full)
 		uint8_t x;
 
 		box(0, 14, LCD_WIDTH, 34, tint, COLOR_BG);
-		x = tag(3, 17, del ? "DELETE" : "UPDATE", COLOR_WARN, COLOR_BG, tint);
+		x = (uint8_t)(UI_Tag(3, 17, del ? "DELETE" : "UPDATE", COLOR_WARN, COLOR_BG, tint) + 3u);
 		UI_PrintString(!del ? "AVAILABLE" : s_want_mods > 1u ? "THESE APPS?" : "THIS APP?", x, 18, COLOR_WARN, tint, 1);
 		UI_PrintPadded(del ? s_label + 7 : s_label, 4, 28, COLOR_TEXT, tint, 20);
 		o = b;
@@ -1116,7 +1155,7 @@ static void draw(bool full)
 		}
 		*o = 0;
 		if (b[0])
-			tag(3, 37, b, COLOR_INFO, COLOR_BG, tint);
+			UI_Tag(3, 37, b, COLOR_INFO, COLOR_BG, tint);
 		box(0, 50, LCD_WIDTH, 53, faint, COLOR_BG);
 	}
 	if (full || shown_top != s_note_top || shown_notes != s_notes) {   /* notes come while it asks; UP/DN moves them */

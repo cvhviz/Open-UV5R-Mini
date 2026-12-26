@@ -1,14 +1,13 @@
 // Zones written on the radio (personal build): the CHANNEL menu's CH ZONES puts the channel in a zone and takes it out,
-// and ZONES+ 2.2 (../apps/zones-plus, or ZONES_APP) adds a zone with a typed name, deletes one with its channels left as
+// and ZONES (src/app/zones.c) adds a zone with a typed name, deletes one with its channels left as
 // they are, and undoes. The table is read back from the emulated flash after each step and checked as the radio's
-// ZONES_Check does.   node tests/zones_emu.mjs   (needs build/site/toolchain)
+// ZONES_Check does.   node tests/zones_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting } from '../web/lib/settings.js';
-import { buildCode, extImage } from './userbuild.mjs';
-import { codeOf } from '../web/lib/ours.js';
+import { extImage } from './userbuild.mjs';
 import { PYTHON, ISA } from './python.mjs';
 
 let bad = 0;
@@ -84,15 +83,11 @@ const bcd = v => Buffer.from([0, 1, 2, 3].map(i => { const two = Math.floor(v / 
   t.writeUInt16LE(crc16(Buffer.concat([t.subarray(0, 62), t.subarray(0x200, 0x220), t.subarray(0x400, 0x500)])), 62);
   t.copy(ext, 0xC000);
 }
-const dir = process.env.ZONES_APP || '../apps/zones-plus';
-const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
-const app = await buildCode(codeOf({ manifest, code: readFileSync(`${dir}/${manifest.source}`, 'utf8') }));
-check(app && app.name === 'ZONES+', `ZONES+ ${manifest.version} builds: ${app.size} bytes`);
-const r = new Emu(extImage([app], 'build/tmp/zones_ext.bin', ext, true));
+const r = new Emu(extImage([], 'build/tmp/zones_ext.bin', ext, true));
 await r.cmd('ping');
 await r.wait(3000);
 await r.home();
-await r.put('WATCH MODE', 1);                       // one side
+await r.put('VIEW', 1); await r.put('DUAL WATCH', 0);                       // one side
 check(show(zones(await r.flash())) === 'HOME[0] CITY[1]', 'the table to start with: ' + show(zones(await r.flash())));
 if (!/ MR \d/.test(await r.state())) await r.key('VM');  // channel mode ("MR 0": channel 1, 0-based)
 await r.wait(500);
@@ -122,12 +117,12 @@ await r.key('EXIT');
 check(r.menu.includes('IN 1 OF 2'), 'EXIT: in 1 zone of 2: ' + r.menu);
 const chans = (await r.flash()).subarray(0, 999 * 32);
 
-// ---- ZONES+: add a zone named on the keypad, delete one, undo
+// ---- ZONES: add a zone named on the keypad, delete one, undo
 await r.home();
-check((await r.put('= PRESS', 'ZONES+'))?.value === 'ZONES+', '= PRESS opens ZONES+');
+check((await r.put('= PRESS', 'BANKS'))?.value === 'BANKS', '= PRESS opens BANKS');
 await r.key('EQ');
 await r.wait(2500);                                   // it reads the channels first
-check((await r.state()).includes('app ZONES+'), 'ZONES+ opens: ' + await r.state());
+check((await r.state()).includes('app BANKS'), 'BANKS opens: ' + await r.state());
 await r.key('*');                                     // the actions: ADD A ZONE first
 await r.key('MENU');
 await r.key('6');                                     // M
@@ -138,10 +133,10 @@ for (const k of '33') await r.key(k);                 // E
 await r.key('MENU');                                  // saved
 await r.wait(800);
 let z = zones(await r.flash());
-check(show(z) === 'HOME[] CITY[0,1] MRE[]', 'a zone added, named MRE, empty: ' + show(z));
+check(show(z) === 'HOME[] CITY[0,1] MRE[]', 'a bank added, named MRE, empty: ' + show(z));
 await r.key('UP');                                    // from MRE to CITY
 await r.key('*');
-await r.key('DOWN'); await r.key('DOWN');             // ADD, RENAME, DELETE
+for (let i = 0; i < 3; i++) await r.key('DOWN');      // ADD, RENAME, SKIP, DELETE
 await r.key('MENU');                                  // asks
 check(show(zones(await r.flash())) === show(z), 'DELETE asks first: nothing written yet');
 await r.key('MENU');                                  // yes
@@ -150,7 +145,7 @@ z = zones(await r.flash());
 check(show(z) === 'HOME[] MRE[]', 'CITY deleted, MRE moved up: ' + show(z));
 check((await r.flash()).subarray(0, 999 * 32).equals(chans), 'the channels are as they were');
 await r.key('*');
-for (let i = 0; i < 3; i++) await r.key('DOWN');      // ADD, RENAME, DELETE, UNDO
+for (let i = 0; i < 4; i++) await r.key('DOWN');      // ADD, RENAME, SKIP, DELETE, UNDO
 await r.key('MENU');
 await r.wait(800);
 check(show(zones(await r.flash())) === 'HOME[] CITY[0,1] MRE[]', 'UNDO puts CITY back: ' + show(zones(await r.flash())));

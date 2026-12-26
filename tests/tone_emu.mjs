@@ -1,10 +1,11 @@
 // Tones at the end and start of a transmission in the built image (issue 96): PTT-ID up and down codes, the roger
 // beep and the squelch tail, each sent by the BK4819 and heard locally on the MCU's DAC.
-//   node tests/tone_emu.mjs
+//   node tests/tone_emu.mjs [--dir BUILD]      (default build/fw)
 //
 // The emulator runs with --calib (a made-up transmit calibration, so PTT transmits) and --tones: every write to the
-// BK4819's REG_30 and its tone registers 0x70-0x72, and every FMRX_Tone2 call (the local sound, answered as played),
-// come back as event lines. The external flash has an ANI block with an up code 1 2 3 and a down code 4 5. All
+// BK4819's REG_30, its tone registers 0x70-0x72, REG_24 and the squelch tail's 0x51, 0x07 and 0x52, and every
+// FMRX_Tone2 call (the local sound, answered as played), come back as event lines. The tones go in and out on the
+// air over 3 ms (2026-12-22): 6 REG_70 steps each way, the words kept through a gap. The external flash has an ANI block with an up code 1 2 3 and a down code 4 5. All
 // channels of a CPS-written list have PTT-ID OFF, so the radio is in channel mode on such a channel here and only the
 // menu's PTT ID is set: that must be enough (it was not, before).
 import { spawn } from 'node:child_process';
@@ -25,11 +26,13 @@ ext.set([1, 2, 3], 0xA180);
 ext.set([4, 5], 0xA190);
 writeFileSync(FILE, ext);
 
+const DIR = process.argv.includes('--dir') ? process.argv[process.argv.indexOf('--dir') + 1] : null;
 const events = [];
 class Emu extends LineLink {
   constructor(file) {
     super();
-    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--calib', '--tones', '--ext', file],
+    this.p = spawn('python', ['emu/boot_chain.py', '--isa', '../pi32v2-isa', '--serve', '--calib', '--tones', '--ext', file,
+                              ...(DIR ? ['--dir', DIR] : [])],
                    { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (l.startsWith('#tone ') || l.startsWith('#dac ')) events.push(l.split(' '));
@@ -82,7 +85,7 @@ check(await until(() => txAt() >= 0), 'PTT transmits');
 check(await until(() => events.slice(txAt()).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1'), 1500),
       'then receives again');
 
-// ROGER CHIRP 1 (personal build): three bursts of 1760 Hz, silences between them, then the mic back
+// ROGER CHIRP 1 (personal build): three bursts of 1760 Hz, faded in and out, the word kept through the silences
 const tx1 = events.splice(0);
 await r.wait(500);
 await r.set('ROGER', 'CHIRP 1');
@@ -92,8 +95,12 @@ r.line('PTT a 400');
 check(await until(() => txAt() >= 0) && await until(() => events.slice(txAt()).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1'), 1500),
       'CHIRP 1: PTT transmits, then receives again');
 const c71 = events.filter(e => e[0] === '#tone' && e[2] === '71').map(e => e[3]);
-const bursts = c71.filter((w, i) => w === hex(word(1760)) && c71[i - 1] !== w).length;
-check(bursts === 3 && c71.includes('0000'), `CHIRP 1: 1760 Hz three times with silences (${c71.join(' ')})`);
+const c70 = events.filter(e => e[0] === '#tone' && e[2] === '70').map(e => e[3]);
+const UP = ['8400', '8F00', '9E00', 'AD00', 'B800', 'BC00'];
+const fades = (r70, steps) => r70.filter((w, i) => steps.every((s, k) => r70[i + k] === s)).length;
+check(fades(c70, UP) === 3 && fades(c70, [...UP].reverse().slice(1).concat('8000')) === 3
+      && c71.every(w => w === hex(word(1760)) || w === '0000'),
+      `CHIRP 1: 1760 Hz faded in and out three times (REG_70 ${c70.join(' ')}; REG_71 ${c71.join(' ')})`);
 
 // VOX ON with a quiet mic: the roger after PTT is still whole. Before, VOX ended any transmission it found with the
 // mic quiet, PTT's too, in the tick after PTT was let go: no roger, no tail, no down code.
@@ -103,9 +110,8 @@ events.length = 0;
 r.line('PTT a 400');
 check(await until(() => txAt() >= 0) && await until(() => events.slice(txAt()).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1'), 1500),
       'VOX ON: PTT transmits, then receives again');
-const v71 = events.filter(e => e[0] === '#tone' && e[2] === '71').map(e => e[3]);
-const vbursts = v71.filter((w, i) => w === hex(word(1760)) && v71[i - 1] !== w).length;
-check(vbursts === 3 && v71.includes('0000'), `VOX ON: the whole roger after PTT (${v71.join(' ')})`);
+const v70 = events.filter(e => e[0] === '#tone' && e[2] === '70').map(e => e[3]);
+check(fades(v70, UP) === 3, `VOX ON: the whole roger after PTT (REG_70 ${v70.join(' ')})`);
 await r.wait(1500);
 check(!events.slice(events.findLastIndex(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'BFF1')).some(e => e[0] === '#tone' && e[2] === '30' && e[3] === 'C1FE'),
       'VOX ON, quiet mic: nothing keyed after it');
@@ -144,8 +150,30 @@ const first = t.findIndex(e => e[2] === '71' && e[3] !== '0000'), last = t.findL
 const zero = t.slice(first, last + 1).filter(e => e[2] === '30' && e[3] === '0000');
 check(first >= 0 && last > first && zero.length === 0, `REG_30 never 0 while tones are sent (${zero.length})`);
 const after = t.slice(last + 1).find(e => e[2] === '30');
-check(after && (after[3] === 'C1FE' || after[3] === '0000'), `after the roger: REG_30 ${after ? after[3] : 'unchanged'}`);
+// the mic left out through the tail (2026-12-22): the next REG_30 is RADIO_EndTx's way back to receive, not 0xC1FE
+check(after && after[3] === '0000', `after the roger: REG_30 ${after ? after[3] : 'unchanged'}, the mic left out until the end`);
 check(t.slice(first, last + 1).every(e => e[2] !== '30' || ['C3FA', 'C1FE'].includes(e[3])), 'tone mode switched straight between 0xC1FE and 0xC3FA');
+
+// the edges: every REG_70 change from the first tone to the roger's end a raised-cosine step (6 each way, the last on
+// stock's 0xBC00 or 0xE0E0); the roger's end in order: faded out, the generator off (REG_71 0, REG_24, REG_70 0),
+// then the squelch tail (REG_51, REG_07, REG_52) with no REG_30 between, REG_30 only at gain 0
+const DUP = ['8787', '9898', 'B0B0', 'C8C8', 'D9D9', 'E0E0'];
+const r70 = t.slice(first).filter(e => e[2] === '70').map(e => e[3]);
+check(fades(r70, DUP) === 5 && fades(r70, [...DUP].reverse().slice(1).concat('8080')) === 5,
+      `the up and down codes: 5 DTMF codes faded in and out (${fades(r70, DUP)}, ${fades(r70, [...DUP].reverse().slice(1).concat('8080'))})`);
+check(fades(r70, UP) === 1 && fades(r70, [...UP].reverse().slice(1).concat('8000')) === 1, 'the roger: faded in once and out once');
+const gain = w => Math.max(parseInt(w, 16) & 0x8000 ? parseInt(w, 16) >> 8 & 0x7F : 0, parseInt(w, 16) & 0x80 ? parseInt(w, 16) & 0x7F : 0);
+let g = 0, bad70 = 0, bad30 = 0;
+for (const e of t.slice(first)) {
+  if (e[2] === '70') { bad70 += Math.abs(gain(e[3]) - g) > 32; g = gain(e[3]); }
+  if (e[2] === '30') bad30 += g !== 0;
+}
+check(!bad70 && !bad30, `no hard REG_70 step (${bad70}), REG_30 only at gain 0 (${bad30})`);
+const end = t.findIndex((e, i) => i > last && e[2] === '70' && e[3] === '0000');
+const ste = t.findIndex((e, i) => i > last && e[2] === '51');
+check(end > last && ste === end + 1 && t[end - 1][2] === '24' && t.slice(last + 1, end).some(e => e[2] === '71' && e[3] === '0000')
+      && t[ste + 1][2] === '07' && t[ste + 2][2] === '52',
+      `the roger's end: faded out, REG_71 0, REG_24, REG_70 0, then REG_51 07 52 (${t.slice(last + 1, ste + 3).map(e => e[2] + '=' + e[3]).join(' ')})`);
 
 console.log(bad ? `FAIL: ${bad}` : 'tone_emu: all passed');
 process.exit(bad ? 1 : 0);

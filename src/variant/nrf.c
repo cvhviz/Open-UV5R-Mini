@@ -14,7 +14,6 @@ const Variant_t gVariant = {
 
 const VariantRf_t gVariantRf = {
 	.reg40 = 0x04D2u,
-	.agc13 = 0x03BEu,
 	.af = 0x6040u,
 	.narrow = 0x4048u,
 	.dcs_n = 0x8000u,

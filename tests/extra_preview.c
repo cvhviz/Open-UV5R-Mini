@@ -28,9 +28,16 @@ void ST7735S_PushPixel(uint16_t c)
 		fb[y][x] = c;
 	wpos++;
 }
+void ST7735S_PushRow(const uint16_t *c, unsigned n)
+{
+	while (n--)
+		ST7735S_PushPixel(*c++);
+}
 void ST7735S_End(void) { bad += wpos != ww * wh; }
 void ST7735S_FillRect(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t c)
 {
+	if (w * h > 1)
+		gLcdBox = (LcdBox_t){ x, y, w, h };
 	ST7735S_SetWindow(x, y, w, h);
 	for (unsigned n = (unsigned)w * h; n; n--)
 		ST7735S_PushPixel(c);

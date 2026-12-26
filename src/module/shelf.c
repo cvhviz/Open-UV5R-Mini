@@ -105,7 +105,7 @@ static uint32_t room(uint32_t n)
 {
 	uint32_t from = 1;
 
-	for (uint32_t s = 1; s <= SHELF_SECTORS; s++) {
+	for (uint32_t s = 1; s <= SHELF_ROOM; s++) {
 		for (unsigned i = 0; i < s_n; i++)
 			if (s >= (*app(i)).sector && s < (uint32_t)(*app(i)).sector + (*app(i)).sectors) {
 				s = (*app(i)).sector + (*app(i)).sectors - 1u;
@@ -120,22 +120,74 @@ static uint32_t room(uint32_t n)
 
 uint32_t SHELF_Free(void)
 {
-	uint32_t n = SHELF_SECTORS;
+	uint32_t n = SHELF_ROOM;
 
-	for (unsigned i = 0; i < s_n; i++)
-		n -= (*app(i)).sectors;
+	for (unsigned i = 0; i < s_n; i++)   /* a full one from before the last two were kept: none, not less */
+		n -= (*app(i)).sectors < n ? (*app(i)).sectors : n;
 	return n;
 }
 
 uint32_t SHELF_Slot(uint32_t size) { return size > MAP_RUN_LEN ? MAP_BIG : MAP_RUN; }
+
+static const char *claim(void);
+static uint32_t word(uint32_t a)
+{
+	uint32_t w;
+
+	EXTFLASH_Read(a, (uint8_t *)&w, 4);
+	return w;
+}
+
+/* SDR's two sectors, the last of the area. The first time, what SDR kept while it was an app of the shelf comes along, if
+ * that copy is still there (its settings and the frequencies skipped). */
+static bool own_data(uint8_t id)
+{
+	uint32_t to = at(SHELF_ROOM + 1u);
+
+	if (id != MOD_SDR)
+		return false;
+	for (unsigned i = 0; i < s_n; i++)
+		if ((uint32_t)(*app(i)).sector + (*app(i)).sectors > SHELF_ROOM + 1u)
+			return false;            /* a full shelf from before they were kept */
+	if (claim())
+		return false;
+	if ((word(to) & word(to + MAP_SECTOR)) != ~0u)
+		return true;
+	for (unsigned i = 0; i < s_n; i++) {
+		const ShelfApp_t *a = app(i);
+		uint32_t img = (a->size + PAGE + MAP_SECTOR - 1u) / MAP_SECTOR;
+
+		if (a->sectors < img + SHELF_DATA || MODULES_Moved(a->id) != id)
+			continue;
+		for (uint32_t s = 0; s < SHELF_DATA; s++) {
+			uint32_t from = at(a->sector + img + s), o = 0;
+
+			if (word(from) == ~0u || EXTFLASH_Erase4K(to + s * MAP_SECTOR))
+				continue;
+			do
+				EXTFLASH_Read(from + o, s_page, PAGE);
+			while (!EXTFLASH_Program(to + s * MAP_SECTOR + o, s_page, PAGE) && (o += PAGE) < MAP_SECTOR);
+		}
+		break;
+	}
+	return true;
+}
 
 bool SHELF_DataOf(const void *def, uint32_t *lo, uint32_t *hi, uint8_t *id)
 {
 	ModRow_t r;
 	uint32_t img;
 
-	if (!def || !lo || !hi || !id || !MODULES_RowOf(def, &r) || !r.shelf)
+	if (!def || !lo || !hi || !id || !MODULES_RowOf(def, &r))
 		return false;
+	if (!r.shelf) {
+		if (!own_data(r.id))
+			return false;
+		*lo = at(SHELF_ROOM + 1u);
+		*hi = *lo + MAP_SECTOR;
+		*id = r.id;
+		return true;
+	}
 	for (unsigned i = 0; i < s_n; i++)
 		if ((*app(i)).id == r.id) {
 			const ShelfApp_t *a = app(i);
@@ -360,6 +412,8 @@ const char *SHELF_Page(uint32_t off, const uint8_t *p, uint32_t n)
 	SYSTEM_WatchdogClear();
 	return EXTFLASH_Program(at(s_from) + PAGE + off, p, n) ? "memory write" : 0;
 }
+
+void SHELF_Back(uint32_t off, void *to, uint32_t n) { EXTFLASH_Read(at(s_from) + PAGE + off, to, n); }
 
 static const char *end(uint32_t crc, bool (*ok)(const ModHead_t *h))
 {
@@ -593,6 +647,7 @@ uint32_t          SHELF_Slot(uint32_t size) { (void)size; return MAP_RUN; }
 uint32_t          SHELF_SlotOf(const ShelfApp_t *a) { (void)a; return MAP_RUN; }
 const char       *SHELF_Begin(uint32_t size) { (void)size; return "not in this build"; }
 const char       *SHELF_Page(uint32_t off, const uint8_t *p, uint32_t n) { (void)off; (void)p; (void)n; return "not in this build"; }
+void              SHELF_Back(uint32_t off, void *to, uint32_t n) { (void)off; (void)to; (void)n; }
 const char       *SHELF_End(uint32_t crc, bool (*ok)(const ModHead_t *h)) { (void)crc; (void)ok; return "not in this build"; }
 const char       *SHELF_Put(const uint8_t *image, uint32_t size, uint32_t crc) { (void)image; (void)size; (void)crc; return "not in this build"; }
 const char       *SHELF_Remove(uint8_t id) { (void)id; return "not in this build"; }

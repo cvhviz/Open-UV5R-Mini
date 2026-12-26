@@ -25,6 +25,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifndef APP_RF_ENABLE
+#define APP_RF_ENABLE 1                  /* features.mk ENABLE_APP_RF; this default is for builds without it (the hand tests) */
+#endif
+
 #define RF_POWER_CALIBRATED 0u        /* the channel's power setting */
 #define RF_POWER_LOW        1u        /* the radio's two calibrated levels, whatever the channel says; revision 3. */
 #define RF_POWER_HIGH       2u        /* The band's rules for the level are checked as for PTT. Others: refused. */
@@ -56,6 +60,7 @@ typedef struct {
 /* Revision 3 adds RF_POWER_LOW and RF_POWER_HIGH, values of the request's power. */
 #define RF_FEATURE_REV 3u
 
+#if APP_RF_ENABLE
 void RF_Init(void);                  /* once at start-up: .ram2 is not cleared */
 void RF_Open(const void *owner);
 void RF_Reset(const void *owner);
@@ -74,5 +79,15 @@ bool RF_Overlay(uint8_t mode);
 bool RF_Sidetone(uint16_t hz, uint16_t ms);
 void RF_Cancel(void);
 const char *RF_Why(void);
+#else                                    /* left out: no app keys the radio, and SYS_Feature has no table for it */
+static inline void RF_Init(void) {}
+static inline void RF_Open(const void *owner) { (void)owner; }
+static inline void RF_Reset(const void *owner) { (void)owner; }
+static inline void RF_Foreground(bool fg) { (void)fg; }
+static inline void RF_LinkTaken(void) {}
+static inline void RF_Tick(void) {}
+static inline bool RF_SessionActive(void) { return false; }
+static inline bool RF_ServiceDue(uint8_t service) { (void)service; return true; }
+#endif
 
 #endif

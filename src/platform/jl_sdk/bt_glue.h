@@ -25,6 +25,7 @@ void BTGLUE_TimersRun(uint32_t now_ms);
 /* the heap (fm_glue.c): while on, malloc takes from the Bluetooth heap in btram (base, size), free goes back to
  * whichever heap a block came from, so the key beeps' DAC driver keeps its blocks in the FM heap */
 void FMGLUE_BtHeap(bool on, void *base, uint32_t size);
+void FMGLUE_IrqMask(bool on);            /* the libraries' critical parts hold the interrupts by priority (fm_glue.c) */
 
 extern uint32_t gBtQFull, gBtQPosts, gBtTimerFull;
 

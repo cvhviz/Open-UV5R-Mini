@@ -82,8 +82,8 @@ typedef struct {
 } RdsInfo_t;
 
 /* Personal build: where the main loop is, a letter the system sets: 'K' an app's key, 'T' an app's tick, 'D' the FM
- * screens' drawing (in a tick or a key), 'S' saving settings, 'B' Bluetooth, 'P' programming and the remote, 'O' the
- * rest. The FM interrupt notes it when a read falls 50 ms behind, so RdsInfo_t.late_at says what held the main loop.
+ * screens' drawing (in a tick or a key), 'S' saving settings, 'B' Bluetooth, 'P' programming and the remote, 'Z' the
+ * CPU stopped between two passes (driver/system.c), 'O' the rest. The FM interrupt notes it when a read falls 50 ms behind, so RdsInfo_t.late_at says what held the main loop.
  * Defined weak in each file that sets or reads it (the host tests build them apart). */
 extern volatile uint8_t gRdsAt;
 #define RDS_AT_DEFINE __attribute__((weak)) volatile uint8_t gRdsAt = 'O'

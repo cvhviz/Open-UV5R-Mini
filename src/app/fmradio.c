@@ -23,6 +23,8 @@
  * receiving to transmitting on the same frequency (87.5-108 MHz) and back. While on air: = picks the sound (carrier,
  * 1 kHz tone, a Morse ID), * and # the power (0-3), tuning as when listening; it stops by itself after 15 minutes.
  * The output is the MCU's PB11 with no antenna: range of a few metres, the low-power unlicensed kind. */
+#include "app/live.h"
+#include "module/feature.h"
 #include "app/apps.h"
 #if APP_FM_ENABLE
 #include "app/app.h"
@@ -63,7 +65,18 @@ static uint32_t s_seek_from;
 static uint16_t s_ms, s_msg_ms;
 static bool     s_ok, s_started;
 static uint32_t s_mode;
-static uint8_t  s_rt_len, s_rt_off;      /* RDS radio text: its length, where the scrolling window starts */
+static uint8_t  s_rt_len, s_rt_off;      /* the text shown: its length, where the scrolling window starts */
+/* The text shown is a copy that stays put while the station's is on its way (2.14). RDS sends the radio text four
+ * characters at a time, clears it for each new one, and many stations clear it for the same one again; a wrong
+ * character comes and goes. Scrolled as it came, the line went back to its start at each of those and never got
+ * away from it. A new text is taken once it has been the same for TEXT_STILL_MS, or after TEXT_LATE_MS as it is. */
+#define TEXT_STILL_MS 1500u
+#define TEXT_LATE_MS  8000u
+static char     s_text[65];
+static bool     s_text_ps;               /* put together from a name that passes a song by, with no radio text */
+static uint16_t s_text_sum, s_text_same, s_text_late;   /* the one on its way: what it is, unchanged for, waited for */
+static char     s_song[65];              /* that name's pieces so far */
+static uint8_t  s_song_n;
 static uint16_t s_rt_ms;
 /* personal build: a station that puts passing text in its name ("NOW", "PLAYING", ...; or a line sliding along). Its
  * name changed 3 times with less than 20 s between: the radio text scrolls large in the name's place and the name goes
@@ -151,8 +164,11 @@ static void typed_text(void)
 /* the radio text window: 21 characters of it, scrolling when it is longer */
 static void rt_window(void)
 {
-	const char *rt = RDS_Info()->rt;
+	const char *rt = s_text;
 	unsigned i;
+
+	s_f.roll_mark = UI_FM_ROLL;          /* the system scrolls it by pixels; an older one shows the parts made here */
+	s_f.roll = s_rt_len > (s_ps_dyn ? 10u : 21u) ? rt : 0;
 
 	s_f.title[0] = 0;
 	if (s_ps_dyn && s_rt_len) {          /* the radio text large, 10 at a time; the name on the line under it */
@@ -194,12 +210,92 @@ static void put_local(char *p, const RdsInfo_t *r)
 	put_2(p, (unsigned)(m % 60));
 }
 
+static bool same(const char *a, const char *b, unsigned n)
+{
+	while (n && a[n - 1u] == b[n - 1u])
+		n--;
+	return !n;
+}
+
+static void text_take(const char *t, unsigned n, bool ps)
+{
+	for (unsigned i = 0; i < n; i++)
+		s_text[i] = t[i];
+	s_text[n] = 0;
+	s_rt_len = (uint8_t)n;
+	s_rt_off = 0;
+	s_text_ps = ps;
+	s_text_same = s_text_late = 0;
+	rt_window();
+}
+
+/* each tick: the station's radio text, once it stands still. True: another one is shown */
+static bool text_tick(void)
+{
+	const char *rt = RDS_Info()->rt;
+	unsigned n = 64;
+	uint16_t sum = 1;
+
+	while (n && rt[n - 1u] == ' ')
+		n--;
+	if ((n == s_rt_len && same(rt, s_text, n)) || (!n && s_text_ps)) {
+		s_text_same = s_text_late = 0;
+		return false;
+	}
+	for (unsigned i = 0; i < n; i++)
+		sum = (uint16_t)(sum * 31u + (uint8_t)rt[i]);
+	s_text_same = sum == s_text_sum ? (uint16_t)(s_text_same + APP_TICK_MS) : 0;
+	s_text_sum = sum;
+	s_text_late = (uint16_t)(s_text_late + APP_TICK_MS);
+	if (s_text_late < TEXT_LATE_MS && (!n || s_text_same < TEXT_STILL_MS))   /* cleared: the next one is on its way */
+		return false;
+	text_take(rt, n, false);
+	return true;
+}
+
+/* A station with no radio text that passes the song by in its name, a word or a letter at a time: the pieces are put
+ * together until they come round again (or a blank, or 64 characters), and that is what scrolls. */
+static void song_done(void)
+{
+	if (s_song_n > 10u && !(s_song_n == s_rt_len && same(s_song, s_text, s_song_n)) && (!s_rt_len || s_text_ps))
+		text_take(s_song, s_song_n, true);
+	s_song_n = 0;
+}
+
+static void song_add(const char *ps, bool blank)
+{
+	unsigned a = 0, n = 8, k;
+
+	if (blank) {
+		song_done();
+		return;
+	}
+	for (k = 7; k >= 4u; k--)            /* sliding along: what is new at its end */
+		if (s_song_n >= k && same(s_song + s_song_n - k, ps, k))
+			break;
+	if (k >= 4u)
+		a = k;
+	else {
+		while (n && ps[n - 1u] == ' ')
+			n--;
+		while (a < n && ps[a] == ' ')
+			a++;
+		if (s_song_n > 10u && n - a >= 3u && same(s_song, ps + a, n - a))
+			song_done();                 /* round again */
+	}
+	if (s_song_n + (n - a) + 1u > 64u)
+		song_done();
+	if (s_song_n && k < 4u)
+		s_song[s_song_n++] = ' ';
+	while (a < n)
+		s_song[s_song_n++] = ps[a++];
+}
+
 /* RDS changed: the station name (once its PI is known), the radio text, and (personal build) the call sign, the
  * programme type and the time for the tags and the title bar */
 static void rds_text(void)
 {
 	const RdsInfo_t *r = RDS_Info();
-	unsigned n = 64;
 
 	s_f.call[0] = s_f.pty[0] = 0;
 	if (r->pi) {
@@ -218,6 +314,8 @@ static void rds_text(void)
 		/* personal build: no name yet, or a blank one (a station that scrolls the song through its name sends
 		 * blanks between titles): the call sign, or the PI, in its place, as RDS is coming in */
 		copy(s_f.ps, blank ? s_f.call : r->ps, sizeof s_f.ps);
+		if (blank ? s_song_n != 0 : differ(r->ps, s_ps_last))
+			song_add(r->ps, blank);
 		if (!blank && differ(r->ps, s_ps_last)) {
 			copy(s_ps_last, r->ps, sizeof s_ps_last);
 			s_ps_quiet = 0;
@@ -226,11 +324,6 @@ static void rds_text(void)
 		}
 	} else
 		s_f.ps[0] = 0;
-	while (n && r->rt[n - 1u] == ' ')
-		n--;
-	if (n != s_rt_len)
-		s_rt_off = 0;
-	s_rt_len = (uint8_t)n;
 	rt_window();
 }
 
@@ -458,8 +551,12 @@ static void draw(bool full)
 static void tune(uint32_t khz)
 {
 	s_f.ps[0] = s_f.rt[0] = s_f.call[0] = s_f.pty[0] = s_f.clock[0] = 0;
-	s_rt_len = s_rt_off = 0;
+	s_rt_len = s_rt_off = s_song_n = 0;
+	s_text[0] = 0;
+	s_text_same = s_text_late = 0;
+	s_text_ps = false;
 	s_f.title[0] = s_ps_last[0] = 0;
+	s_f.roll = 0;
 	s_ps_flips = s_ps_quiet = 0;
 	s_ps_dyn = false;
 	if (khz < FMRX_MIN_KHZ)
@@ -651,8 +748,51 @@ static void level(void)
 	s_f.stereo = FMRX_Stereo();
 }
 
+/* ~LA (app/live.h): the frequency, the level and its peak (0-100), stereo, volume, seeking, the station's name, the song, the
+ * program type, the call sign or PI, the station's time */
+static const LiveFeature_t *s_live;
+static void live(void)
+{
+	const LiveFeature_t *l = s_live;
+
+	l->num((int32_t)(s_khz * 100u));
+	l->num(s_f.level);
+	l->num(s_f.level_pk);
+	l->num(s_f.stereo);
+	l->num(s_vol);
+	l->num(s_seek);
+	l->text(s_f.ps);
+	l->text(s_text);
+	l->text(s_f.pty);
+	l->text(s_f.call);
+	l->text(s_f.clock);
+}
+
+static bool act(char what, int32_t v)
+{
+	if (!s_ok || !(s_mode & FMRX_RX) || v < 0)
+		return false;
+	if (what == 'f' && (uint32_t)v >= FMRX_MIN_KHZ * 100u && (uint32_t)v <= FMRX_MAX_KHZ * 100u) {
+		s_seek = false;
+		tune((uint32_t)v / 100u);
+	} else if (what == 'k') {
+		s_seek = v != 0;
+		s_seek_from = s_khz;
+	} else if (what == 'v' && v <= 15)
+		FMRX_SetVolume(s_vol = (uint8_t)v);
+	else
+		return false;
+	hint();
+	draw(false);
+	return true;
+}
+
 static void enter(void)
 {
+	if ((s_live = (const LiveFeature_t *)SYS_Feature(SYS_FEATURE_LIVE, 2u)) != 0) {
+		s_live->app(live);
+		s_live->go(act);
+	}
 	if (APP_FmKhz() >= FMRX_MIN_KHZ && APP_FmKhz() <= FMRX_MAX_KHZ)
 		s_khz = APP_FmKhz();             /* where it was last (saved with the settings) */
 	s_vol = gVfo.volume > 15u ? 15u : gVfo.volume;   /* the system's volume, as the main screen plays at */
@@ -675,6 +815,8 @@ static void enter(void)
 
 static void leave(void)
 {
+	if (s_live)
+		s_live->app(0);
 	APP_SetFm(s_khz, s_vol);
 	gSystemIdle = 0;
 	SYSTEM_SetTicksPerSec(0);
@@ -847,6 +989,7 @@ static AppsResult_t tick(bool full)
 			rds_text();
 			redraw = true;
 		}
+		redraw = text_tick() || redraw;
 		if (s_rt_len > (s_ps_dyn ? 10u : 21u) && (s_rt_ms = (uint16_t)(s_rt_ms + APP_TICK_MS)) >= 400u) {
 			s_rt_ms = 0;
 			s_rt_off = (uint8_t)((s_rt_off + 1u) % (s_rt_len + 3u));

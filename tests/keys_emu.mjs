@@ -49,8 +49,8 @@ const values = rows => rows.map(x => x.value).join(', ');
 let r = new Emu();
 await r.cmd('ping');
 let rows = await r.rows();
-check(rows.map(x => x.name).join(', ') === '= PRESS, = DOUBLE, = HOLD, LAMP PRESS, A/B HOLD, V/M HOLD, MENU HOLD', 'the page: ' + rows.map(x => x.name).join(', '));
-check(values(rows) === 'SCAN, FREQ COPY, MONITOR, LAMP, WATCH MODE, NONE, HEARD', 'the defaults until changed (personal build): ' + values(rows));
+check(rows.map(x => x.name).join(', ') === '= PRESS, = DOUBLE, = HOLD, LAMP PRESS, LAMP HOLD, A/B HOLD, V/M HOLD, MENU HOLD', 'the page: ' + rows.map(x => x.name).join(', '));
+check(values(rows) === 'FREQ COPY, SCAN, MONITOR, LAMP, LAMP, VIEW, BANKS, HEARD', 'the defaults until changed (personal build): ' + values(rows));
 // the rest as with upstream's defaults: nothing on the keys but = HOLD and LAMP
 for (const k of ['= PRESS', '= DOUBLE', 'A/B HOLD', 'V/M HOLD', 'MENU HOLD'])
   await r.set(k, 'NONE');
@@ -92,7 +92,7 @@ r.end();
 r = new Emu(FILE);
 await r.cmd('ping');
 rows = await r.rows();
-check(values(rows) === 'NONE, NONE, HEARD, WEATHER, HEARD, KEY LOCK, WEATHER', 'kept over power-off: ' + values(rows));
+check(values(rows) === 'NONE, NONE, HEARD, WEATHER, LAMP, HEARD, KEY LOCK, WEATHER', 'kept over power-off: ' + values(rows));
 await r.key('VM', 900);                  // KEY LOCK
 await r.key('LAMP');
 await at(r, 'screen MAIN', 'V/M held locked the keys: the flashlight key opens nothing');
@@ -107,11 +107,25 @@ await r.key('*', 1500);
 await r.home();
 const freq = async () => /freq (\S+)/.exec(await r.state())[1];
 const f0 = await freq();
+// # held: F stays on, for F UP (the squelch) twice and F 8 (the view), until # or EXIT
+const val = async n => { for (const s of (await readConf(r)).sections) for (const x of await readSection(r, s.id)) if (x.name === n) return x.value; };
+const sq = Number(await val('SQUELCH')), view = await val('VIEW');
 await r.key('#', 900);
-await r.wait(1500);
+await r.key('UP'); await r.key('UP');
+check(Number(await val('SQUELCH')) === sq + 2 && await freq() === f0, `# held locks F: UP twice is the squelch twice: ${sq} -> ${await val('SQUELCH')}`);
+await r.key('8');
+check(await val('VIEW') !== view, 'and 8 the view: ' + await val('VIEW'));
+await r.key('#');
+await r.key('DOWN');
 const f1 = await freq();
-check(f1 !== f0, `# held scans: ${f0} -> ${f1}`);
+check(f1 !== f0 && Number(await val('SQUELCH')) === sq + 2, `# ends it: DOWN tunes, ${f0} -> ${f1}`);
+await r.key('#', 900);
 await r.key('EXIT');
+await r.key('UP');
+check(await freq() !== f1 && Number(await val('SQUELCH')) === sq + 2, 'EXIT ends it too: UP tunes');
+await r.key('#');
+await r.key('DOWN'); await r.key('DOWN');
+check(Number(await val('SQUELCH')) === sq + 1, '# tapped is still for one key');
 r.end();
 
 // what an older build saved: = keys with numbers of their own (10 SPECTRUM, 17 WEATHER, 1 MONITOR), a debug byte, B on AM (SPECTRUM is not installed here since 1.0.18: NO SUCH APP)
@@ -130,20 +144,21 @@ writeFileSync(FILE, ext);
 r = new Emu(FILE);
 await r.cmd('ping');
 rows = await r.rows();
-check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, WATCH MODE, NONE, HEARD', 'an older build\'s settings (the keys it had not: the defaults): ' + values(rows));
+check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, LAMP, VIEW, BANKS, HEARD', 'an older build\'s settings (the keys it had not: the defaults): ' + values(rows));
 
 // the page: MENU, SYSTEM, BUTTON MAP; EXIT goes back to its row
 await r.key('MENU');
-for (let i = 0; i < 8; i++) await r.key('DOWN');   // SYSTEM is the ninth section (personal build's sections, 2026-12-18)
+await r.key('5');                        // SETTINGS, by its number
+for (let i = 0; i < 4; i++) await r.key('DOWN');   // SYSTEM is its fifth
 await r.key('MENU');                     // SYSTEM, on RADIO NAME
-for (let i = 0; i < 5; i++) await r.key('DOWN');   // BUTTON MAP is the sixth row of SYSTEM
+for (let i = 0; i < 4; i++) await r.key('DOWN');   // BUTTON MAP is the fifth row of SYSTEM
 await r.key('MENU');                     // BUTTON MAP
 for (let i = 0; i < 3; i++) await r.key('DOWN');
 await r.key('MENU');                     // LAMP PRESS: LAMP, one on
 await r.key('UP');
 await r.key('MENU');
 rows = await r.rows();
-check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, WATCH MODE, WATCH MODE, NONE, HEARD' || rows[3].value === 'POWER', 'changed on the radio: ' + values(rows));
+check(!['LAMP', 'NONE'].includes(rows[3].value) && values(rows).endsWith('LAMP, VIEW, BANKS, HEARD'), 'changed on the radio, LAMP PRESS alone: ' + values(rows));
 await r.key('EXIT');
 await at(r, 'screen MENU', 'EXIT: SYSTEM');
 await r.key('MENU');                     // on BUTTON MAP's row: in again, at its first row
@@ -152,8 +167,8 @@ await r.key('UP');
 await r.key('MENU');
 rows = await r.rows();
 check(rows[0].value !== 'SPECTRUM' && rows[0].value !== 'NO SUCH APP' && rows[3].value !== 'LAMP', 'EXIT had gone back to its row: ' + values(rows));
-for (let i = 0; i < 3; i++) { await at(r, 'screen MENU', 'EXIT ' + i); await r.key('EXIT'); }
-await at(r, 'screen MAIN', 'three EXITs: the main screen');
+for (let i = 0; i < 4; i++) { await at(r, 'screen MENU', 'EXIT ' + i); await r.key('EXIT'); }   // BUTTON MAP, SYSTEM, SETTINGS, the first page
+await at(r, 'screen MAIN', 'four EXITs: the main screen');
 r.end();
 
 // an app numbered over 39 on a key (1.0.18): the settings have 6 bits for it, the whole byte is in MODE_REC

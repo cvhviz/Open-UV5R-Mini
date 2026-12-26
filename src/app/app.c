@@ -27,13 +27,14 @@
 #include "store/zones.h"
 #include "app/keys.h"
 #include "app/launch.h"
-#include "app/home.h"
 #include "app/menu.h"
 #include "app/memory.h"
 #include "app/zone.h"
 #if KEYTEST_ENABLE
 #include "app/keytest.h"
 #endif
+#include "app/live.h"
+#include "app/mictrace.h"
 #include "app/monitor.h"
 #include "app/audiolink.h"
 #include "app/remset.h"
@@ -89,6 +90,9 @@
 #include "ui/screen_main.h"
 #include "ui/screen_help.h"
 #include "ui/screen_menu.h"
+#include "ui/island.h"
+#include "ui/island_gfx.h"
+#include "ui/level.h"
 #include "ui/theme.h"
 #include "ui/status.h"
 #if APP_FM_ENABLE
@@ -130,12 +134,49 @@ static uint16_t s_lamp_ms;
  * top bar. On the main screen F then a key does what holding that key does, and F goes off; in an app F then UP / DOWN
  * stand for # and * (the apps' second pair). F is for one key, then off, on every screen (Sean, 2026-11-27). */
 static bool     s_fkey;
+static bool     s_flock;                 /* # held on the main screen: F stays on for every key, until # or EXIT (2026-12-23) */
 static char     s_entry[8];              /* digits typed, MHz then the decimals (up to 5: 10 Hz, "462.5625") */
 static uint32_t s_entry_t;               /* gAppsUptimeMs of the last digit: 3 decimals or more finish after a pause */
 static uint8_t  s_entry_len;
 static uint8_t  s_entry_dot;             /* * typed: how many of them are the MHz; 0: three */
 static uint8_t  s_menu_sel, s_menu_edit;
 uint16_t gAppTickMs = 10;               /* app/app.h APP_TICK_MS */
+
+#if SETTINGS_ENABLE_SAVE
+/* A channel changed by a knob or a key that is still being turned (2026-12-25): written once, KEEP_MS after the last step. Each write
+ * erases and writes 4 KB, 128 channels, and the main loop waits for it: from squelch 1 to 9 on the computer it was eight of them in a
+ * row. Who reads that channel here has it as changed; writing it, a computer's session, an app and the power switch have it written
+ * first. */
+#define KEEP_MS 1000u
+static Channel_t s_keep;
+static int16_t   s_keep_n = -1;
+static uint16_t  s_keep_ms;
+
+static void keep_write(void)
+{
+	int16_t n = s_keep_n;
+
+	s_keep_n = -1;
+	if (n >= 0)
+		(void)CHANNEL_Save((uint16_t)n, &s_keep);
+}
+
+static void keep_tick(bool busy)
+{
+	if (s_keep_n < 0)
+		return;
+	s_keep_ms = s_keep_ms > APP_TICK_MS ? (uint16_t)(s_keep_ms - APP_TICK_MS) : 0;
+	if (!s_keep_ms && !busy)
+		keep_write();
+}
+
+static bool keep_load(uint16_t n, Channel_t *c) { if (s_keep_n == (int)n) { *c = s_keep; return true; } return CHANNEL_Load(n, c); }
+static int  keep_save(uint16_t n, const Channel_t *c) { if (s_keep_n == (int)n) keep_write(); return CHANNEL_Save(n, c); }
+static int  keep_delete(uint16_t n) { if (s_keep_n == (int)n) s_keep_n = -1; return CHANNEL_Delete(n); }
+#define CHANNEL_Load   keep_load
+#define CHANNEL_Save   keep_save
+#define CHANNEL_Delete keep_delete
+#endif
 static uint16_t s_off_ticks, s_batt_ticks;   /* in ms */
 static uint32_t s_light_ms, s_tx_ms;     /* backlight on for, transmitting for */
 static uint32_t s_idle_ms;                /* main screen with no key, for auto lock */
@@ -151,16 +192,16 @@ static bool     s_ptt_armed;             /* both PTTs released since power-on be
 static uint32_t s_ptt_filtered;         /* voice debounce state, also used to keep handoffs muted during CW waits */
 #endif
 static KEY_Code_t s_key_held;           /* the key down now (key_event; defined there) */
-static bool s_home_skip, s_home_ask, s_app_scan;
+static bool s_app_scan;
 static int8_t  s_go_sec = -1;           /* the menu section an app asked to be taken to, and the row in it */
-static uint8_t s_go_row;    /* EXIT held at power-on, or it did not load; "SET AS HOME?" shown */
+static uint8_t s_go_row;
 static uint8_t  s_awake_led;            /* AWAKE LED: 1 blinks the green LED for 50 ms every 5 s while awake (asleep it is the red one, always); saved in bit 6 of EXT_SLEEP */
 static bool     s_awake_blink;          /* the blink is lit now: the tick that finds the radio busy puts it out */
 static uint8_t  s_mic_on = 1;            /* MIC METER: 1 shows the bar and reads the chip for it, 0 neither; saved in bit 7 of EXT_SLEEP (inverted) */
 static uint8_t  s_mic;                   /* the microphone level while transmitting after the gain, in quarter segments (0..48), falling slowly */
 static uint32_t s_trx_ms;                /* how long the radio has been transmitting, or receiving with squelch open */
 static uint8_t  s_tot_left_s;            /* seconds before the TX time-out ends this transmission, in the last 10 */
-static uint8_t  s_am_fix = 1;            /* MENU -> AM FIX (radio.c) */
+static uint8_t  s_no_setting;            /* a row of SET_ITEMS whose setting is gone: always its first choice, and in no menu */
 static uint8_t  s_lock_ptt;              /* the key lock also locks PTT (MENU -> LOCK PTT) */
 #define PTT_LOCKED (s_lock_ptt && gStock.raw[SET_KEY_LOCK] && !s_ptt_down)
 static bool     s_boot_eq;               /* switched on with = held */
@@ -222,8 +263,9 @@ static bool ptt_id_start(uint8_t bit)
 	                     DTMFSEQ_TimeMs(gStock.ani[8]));
 }
 
-/* transmit end, the stock order: roger, tail tone, then 400 ms more (sub_01E4DCC2). The roger plays on radio.c's
- * tick and starts the tail tone itself when it ends; the transmission lasts the roger's time longer. */
+/* transmit end, the stock order: roger, tail tone, then a moment more (sub_01E4DCC2: 400 ms; RADIO_TX_TAIL_MS). The roger
+ * plays on radio.c's RADIO_TonePoll and starts the tail tone itself when it ends; that moment is counted from there (APP_Tick holds
+ * s_tail_ms while RADIO_RogerBusy). */
 static void tx_release(void)
 {
 	/* ROGER: 0 off, 1 stock's, 2 and 3 the chirps (personal build: 2 and 3 are ours, stock has on and off only) */
@@ -232,7 +274,7 @@ static void tx_release(void)
 
 	if (!roger && gStock.raw[SET_STE])
 		RADIO_TxTail();
-	s_tail_ms = (uint16_t)(RADIO_TX_TAIL_MS + (roger ? RADIO_RogerMs(style) : 0u));
+	s_tail_ms = RADIO_TX_TAIL_MS(gStock.raw[SET_STE]);
 }
 
 static void ptt_id_tick(void)
@@ -266,6 +308,8 @@ static uint8_t  s_active;                /* 0 = A, 1 = B */
 /* Zones (store/zones.h): how many the table has, and each side's, 0 = all channels. UP, DOWN and the channel scan stay
  * in the side's zone; a channel entered by number need not be in it. Kept in bytes 14-16 of MODE_REC. */
 static uint8_t  s_zones, s_zone[2];
+static uint32_t s_zone_skip;             /* the zones marked "Skip in scan" in the table, a bit each */
+static uint32_t s_skip_zones;            /* and those skipped for now (key 0 held on a stop): goes with s_skip */
 static uint8_t  s_zpick __attribute__((section(".ram2.zpick")));   /* CH ZONES: the zone being chosen (.bss is full) */
 
 static unsigned zone_of(unsigned side) { return s_zone[side] <= s_zones ? s_zone[side] : 0u; }
@@ -298,6 +342,8 @@ static void zones_reload(void)          /* after the table was written here (APP
 {
 	s_zname.zone[0] = s_zname.zone[1] = 0;
 	s_zones = s_xf_ok ? (uint8_t)ZONES_Check() : 0u;
+	s_zone_skip = ZONES_Skips(s_zones);
+	s_skip_zones = 0;                    /* by number: the zones may have moved */
 	for (unsigned s = 0; s < 2u; s++)
 		if (s_zone[s] > s_zones)
 			s_zone[s] = 0;
@@ -317,14 +363,23 @@ static int ch_next(int n, int dir)       /* CHANNEL_Next, within the active side
  * Bytes 6-12 of it: BUTTON MAP's seven keys as a whole byte each (the action + 1, 0 = the default), and 'K' at 13 once they
  * are there (1.0.18): the settings' own bytes have 6 bits for each, which ended app ids at 39. */
 #define MODE_REC (STORE_LO + 8u * 32u)
+/* 'L', LAMP HOLD of BUTTON MAP: the action + 1, the app's shortcut, ~their sum; 'V', VIEW, ~VIEW; 'B', V/M HOLD has its default of
+ * 2026-12-24 (vm_moves) */
+#define OWN_REC (STORE_LO + 11u * 32u)
 static uint8_t  s_skip_time;             /* 0 session, 1/2/3 = 5/10/15 minutes; MODE_REC 27-28 */
 /* PRIORITY CH, REPLY SIDE, END BEEP (2026-12-16; MENU -> SCAN), kept with TONE SEEN (radio.h) in MODE_REC 29-31 */
 static int16_t  s_prio = -1;             /* PRIORITY CH: the channel (0-based) listened to now and then; -1 OFF */
 static uint8_t  s_reply;                 /* REPLY SIDE: 0 OFF, 1 5S, 2 10S, 3 UNTIL KEY */
 static uint8_t  s_end_beep;              /* END BEEP: OFF, BEEP, TWO-TONE or CHIRP here when a signal heard ends */
 static uint8_t  s_eb_sound;              /* END BEEP's sound (0-2) as kept in MODE_REC byte 25, also while it is OFF */
-static bool     s_one;                   /* WATCH MODE SINGLE VFO: the main screen shows the active side only (MODE_REC 25 bit 0) */
-/* WATCH MODE SCOPE VIEW (2026-12-17, in place of SINGLE WATCH): the active side as on SINGLE VFO, and under its tags a
+/* VIEW: what the main screen shows. SCOPE VIEW and SINGLE VFO have the active side large and the other one in the footer,
+ * SPLIT VIEW both sides. DUAL WATCH (the stock setting) is a switch of its own since 2026-12-23 and works in all three;
+ * until then WATCH MODE was one row for both, and it was on in the view with both sides only. Kept in OWN_REC; a radio
+ * that has none yet gets the view WATCH MODE had (view_start). MODE_REC 25 bit 0 still says SINGLE VFO, for older systems. */
+enum { VIEW_SCOPE, VIEW_SINGLE, VIEW_SPLIT, VIEW_COUNT };
+static uint8_t  s_view_now = VIEW_SPLIT;
+static bool     s_view_kept;             /* OWN_REC had it */
+/* SCOPE VIEW (2026-12-17, in place of SINGLE WATCH): the active side as on SINGLE VFO, and under its tags a
  * panel (ui/screen_main.h): the band around the frequency (the spectrum) while nothing is heard, and while a signal is
  * heard or sent and SCOPE_WAVE_MS after, what SCOPE SHOWS picks: 0 WAVE, the voice's level going by; 1 BARS, the same
  * as bars jumping in place. Kept in MODE_REC 25 bits 1-2 as 0 (WAVE) or 3 (BARS), the values of the list it had
@@ -338,11 +393,11 @@ enum { SCOPE_WAVE, SCOPE_BARS };
  * byte 25 bits 3-4; 0 in older records. */
 enum { APP_CALLS_ALL, APP_CALLS_NOT_FM, APP_CALLS_OFF };
 static uint8_t  s_app_calls;
-/* RX LIGHT (personal build, 2026-12-20): 0 ON, a reception lights the screen and keys and wakes a sleeping radio, as
- * the factory firmware; 1 STAY DARK: a screen that is dark when the reception starts (the backlight timed out, or the
- * radio sleeps) stays dark, with the sound and the green LED as always, until a key or PTT (rx_light, sleep_tick). A
- * lit screen stays lit through a reception either way. MODE_REC byte 25 bit 7; 0 in older records. */
-static uint8_t  s_rx_dark;
+/* LIGHT ON RX (personal build, 2026-12-20; RX LIGHT with ON and STAY DARK until 1.11, which its own user did not find): ON, a
+ * reception lights the screen and keys and wakes a sleeping radio, as the factory firmware; OFF: a screen that is dark when the
+ * reception starts (the backlight timed out, or the radio sleeps) stays dark, with the sound and the green LED as always, until a
+ * key or PTT (rx_light, sleep_tick). A lit screen stays lit through a reception either way. MODE_REC byte 25 bit 7, set for OFF. */
+static uint8_t  s_rx_lit = 1;            /* LIGHT ON RX: 0 leaves a dark screen dark */
 static bool     s_warn_lit;              /* the sleep warning's blinking began with the backlight on (sleep_tick) */
 static bool     s_warn_pulse;            /* and its backlight pulse is on now */
 static uint8_t  s_wave[UI_SCOPE_N];      /* the wave's columns, oldest first (UI_WAVE_MAX high) */
@@ -391,11 +446,11 @@ static uint16_t floor_follow(uint16_t cur, uint16_t now, uint16_t hyst)
 static uint8_t  s_spec_mark = UI_SCOPE_N;
 static uint16_t s_wave_left;             /* how long the wave (or BARS) is still shown after a signal */
 /* SCOPE VIEW shows the spectrum now: battery save waits (its sleeping receiver would stop the sweep, 2026-12-17).
- * Not with the backlight off: no sweep then, and battery save as on the other views (2026-12-18) */
+ * Not with the backlight off: no sweep then, and battery save as on the other views (2026-12-18). In every view, and in the dark,
+ * while a program on the PC shows it ("!scope", app/live.h) */
 static bool scope_spec_on(void)
 {
-	return !gStock.raw[SET_DUAL_WATCH] && !s_one
-	       && !s_wave_left && s_light_on;
+	return (s_view_now == VIEW_SCOPE || MON_ScopeOn()) && !s_wave_left && (s_light_on || MON_ScopeOn());
 }
 static uint16_t s_mode[2];               /* each side's mode now: the VFO's, or its channel's */
 static uint16_t s_vfo_mode[2];           /* each side's VFO mode, kept in MODE_REC */
@@ -500,11 +555,11 @@ static void mode_load(void)
 	{
 		uint8_t v[2];
 		EXTFLASH_Read(MODE_REC + 25u, v, sizeof v);
-		s_one = v[1] == 'V' && (v[0] & 1u);
+		s_view_now = v[1] == 'V' && (v[0] & 1u) ? VIEW_SINGLE : VIEW_SCOPE;   /* keys_load and view_start have the last word */
 		s_scope_kind = v[1] == 'V' && (v[0] >> 1 & 3u) == SCOPE_REC_BARS ? SCOPE_BARS : SCOPE_WAVE;
 		s_app_calls = v[1] == 'V' && (v[0] >> 3 & 3u) <= APP_CALLS_OFF ? (uint8_t)(v[0] >> 3 & 3u) : APP_CALLS_ALL;
 		s_eb_sound = v[1] == 'V' && (v[0] >> 5 & 3u) <= 2u ? (uint8_t)(v[0] >> 5 & 3u) : 0u;   /* END BEEP's sound */
-		s_rx_dark = v[1] == 'V' && (v[0] & 0x80u) ? 1u : 0u;   /* RX LIGHT STAY DARK */
+		s_rx_lit = !(v[1] == 'V' && (v[0] & 0x80u));   /* LIGHT ON RX */
 		EXTFLASH_Read(MODE_REC + 27u, v, sizeof v);
 		s_skip_time = v[1] == 'T' && v[0] <= 3u ? v[0] : 0u;
 	}
@@ -534,6 +589,9 @@ static void mode_load(void)
 static bool     s_prio_on, s_prio_held;  /* tuned to the priority channel for a look; and it opened */
 static bool     s_peek;                  /* dual watch: tuned to the other side for a moment */
 static bool     s_peek_held;             /* ... and it opened */
+/* SCOPE VIEW with DUAL WATCH: the spectrum's burst in this turn on the active side: not yet, now, had (dw_tick, spec_tick) */
+enum { SPEC_TURN_HAD, SPEC_TURN_OWED, SPEC_TURN_NOW };
+static uint8_t  s_spec_turn;
 static bool     s_dw_runs;               /* dual watch is on and really watching both sides now */
 static Vfo_t    s_vfo_keep[2];           /* each side's VFO while it shows channels: VFO/MR back puts it back (Sean) */
 static bool     s_vfo_kept[2];
@@ -604,9 +662,9 @@ static char *fmt_step(char *b, uint16_t s)        /* 10 Hz units -> "12.5K", "6.
 }
 
 /* The signal at the right of the bottom line, after what is there ("RX 0:42", "MONITOR"), in the color of its
- * strength as the bars (green, yellow from S9, red from S9+20), with "DBM" where it fits: "RX 0:42  S9+20 -64DBM".
+ * strength as the bars (ui/level.h), with "dBm" where it fits: "RX 0:42  S9+20 -64dBm".
  * Apart and in its own color, so the time and the level are not read as one (2026-12-15). */
-/* t..e (with room for 3 more) at the right end of the bottom line, two spaces after what is there; "DBM" after it
+/* t..e (with room for 3 more) at the right end of the bottom line, two spaces after what is there; "dBm" after it
  * when unit and it fits. Left out when it does not fit, unless the line is empty and always. split: in color2. */
 static void bottom_right(UiMain_t *v, char *t, char *e, bool unit, bool always, bool split, uint16_t color2)
 {
@@ -616,7 +674,7 @@ static void bottom_right(UiMain_t *v, char *t, char *e, bool unit, bool always, 
 	while (v->bottom[len])
 		len++;
 	if (unit && len + 2u + w + 3u <= 21u) {
-		*e++ = 'D'; *e++ = 'B'; *e++ = 'M';
+		*e++ = 'd'; *e++ = 'B'; *e++ = 'm';
 		w += 3u;
 	}
 	*e = 0;
@@ -640,7 +698,7 @@ static void bottom_signal(UiMain_t *v, int dbm)
 	char t[16];
 
 	bottom_right(v, t, UI_FormatSignal(t, dbm), true, false, true,
-	             dbm >= -73 ? COLOR_TX : dbm >= -93 ? COLOR_WARN : COLOR_RX);
+	             LEVEL_Color(dbm, COLOR_TX, COLOR_WARN, COLOR_RX));
 }
 
 /* DTMF heard: shown on the bottom line for the stock hang time (setting 0x39: min(n, 7) + 3 s), up to 16 characters
@@ -1108,6 +1166,47 @@ static void status_fill(void)
 
 static void scan_map(void);
 static bool skip_has(unsigned ch);
+static uint8_t zone_left(unsigned ch);
+
+static int16_t s_noise_kept;             /* the active side's noise floor as last shown, over dual watch's looks */
+
+/* what SCOPE VIEW's panel shows now; in another view what it would show, for the PC ("!scope", app/live.h) */
+static void scope_now(LiveScope_t *p)
+{
+	bool bars = s_scope_kind == SCOPE_BARS;
+	bool wave = s_wave_left != 0;    /* heard or sent: WAVE or BARS; else the spectrum */
+	/* scanning: the scan map, but the wave of a station it stopped on */
+	bool map = SCAN_Active() && !(wave && RADIO_State() != RADIO_RX);
+	p->scope = map ? UI_SCOPE_MAP : wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
+	p->pk_freq = 0;
+	p->pk_dbm = 0;
+	if (!wave && !map && s_spec_mark < UI_SCOPE_N && s_spec[s_spec_mark]) {
+		uint32_t f = s_spec_f + (uint32_t)((int32_t)s_spec_mark - (int32_t)(UI_SCOPE_N / 2u)) * s_spec_step;
+		p->pk_freq = RADIO_Air833(&gVfo) ? RADIO_Air833Name(f) : f;
+		p->pk_dbm = (int16_t)((int)s_spec[s_spec_mark] / 2 - 160);
+	}
+	for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+		p->col[i] = !wave ? s_spec_h[i] : bars ? s_bars[i] : s_wave[i];
+		p->pk[i] = wave || map ? 0u : (uint8_t)(s_spec_pk[i] / 16u);
+	}
+	p->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
+	p->col_tx = RADIO_State() == RADIO_TX;
+	if (map) {
+		unsigned lo = s_smap_lo;
+		/* turned so that where the scan is stays at the right edge, what it read before trailing off to the
+		 * left (the middle and the left edge: 2026-12-17, the right half was empty for a whole first pass).
+		 * Scanning down, what it read before is above it: the map the other way round (2026-12-18: it showed the
+		 * last looks at the far left and moved the wrong way) */
+		bool down = SCAN_Dir() < 0;
+		unsigned at = s_smap_col >= UI_SCOPE_N ? UI_SCOPE_N - 1u : down ? s_smap_col : s_smap_end;
+		for (unsigned i = 0; i < UI_SCOPE_N; i++) {
+			uint8_t lv = s_smap[(down ? at + UI_SCOPE_N - 1u - i : at + 1u + i) % UI_SCOPE_N];
+			int h = lv ? ((int)lv - (int)lo) * UI_SPEC_MAX * 2 / 60 : 0;   /* 30 dB high, the floor row up to 2.7 dB */
+			p->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
+		}
+		p->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N - 1u : UI_SCOPE_N;
+	}
+}
 
 static void main_view(UiMain_t *v)
 {
@@ -1123,6 +1222,8 @@ static void main_view(UiMain_t *v)
 		side_view(&v->side[s_active], s_active, s_peek || s_prio_on ? &s_side[s_active].vfo : &gVfo, s_mr,
 		          s_ch, s_prio_on ? s_side[s_active].name : s_ch_name);
 	side_view(&v->side[other], other, &o->vfo, o->mr, o->ch, o->name);
+	copy_text(v->chan[s_active], s_prio_held ? s_ch_name : !s_mr || s_ch < 0 ? "" : s_prio_on ? s_side[s_active].name : s_ch_name, sizeof v->chan[0]);
+	copy_text(v->chan[other], o->mr && o->ch >= 0 ? o->name : "", sizeof v->chan[0]);
 	v->active = s_active;
 	if ((!s_peek || s_peek_held) && (!s_prio_on || s_prio_held)) {   /* a look that heard nothing is not shown */
 		UiSide_t *u = &v->side[tuned];
@@ -1192,18 +1293,23 @@ static void main_view(UiMain_t *v)
 		/* the noise floor while nothing is heard (the number on the one-side view's bottom line; the bar there is
 		 * empty then, personal build 2026-12-20), steadied as the signal is */
 		static Level_t noise;
-		if (st == RADIO_RX && !u->wfm && RADIO_Rssi()) {
+		if (st == RADIO_RX && !u->wfm && RADIO_Rssi() && !s_peek) {
 			int n = (int)RADIO_Rssi() / 2 - 160;
 			u->noise = level_shown(&noise, n < -159 ? -159 : n > -1 ? -1 : n);
 		} else if (st != RADIO_RX)
 			noise.q = 0;
-	} else
-		v->side[s_active].meter = s_meter_kept;   /* a 100 ms look at the other side: keep the meter still */
+		if (!s_peek)
+			s_noise_kept = u->noise;
+	} else {
+		v->side[s_active].meter = s_meter_kept;   /* a 200 ms look at the other side: keep the meter still */
+		v->side[s_active].noise = s_noise_kept;   /* and the noise floor (the one-side views show it) */
+	}
 	/* the SKIP and ID tags of both sides. A channel's scan flag is in the external flash: read again only when the
 	 * side's channel changes or a second has passed (SCAN ADD, a CPS write) */
 	for (unsigned i = 0; i < 2u; i++) {
 		static int16_t  skip_ch[2] = { -1, -1 };
 		static bool     skip[2];
+		static uint8_t  zskip[2];            /* on all channels: its zones are, all of them: 1 marked, 2 for now */
 		static uint32_t skip_at[2];
 		UiSide_t *u = &v->side[i];
 		const Side_t *sd = &s_side[i];
@@ -1215,11 +1321,12 @@ static void main_view(UiMain_t *v)
 		if (mr && ch >= 0) {
 			if (skip_ch[i] != ch || gAppsUptimeMs - skip_at[i] >= 1000u) {
 				skip[i] = CHANNEL_Load((uint16_t)ch, &c) && !c.scan;
+				zskip[i] = zone_of(i) ? 0u : zone_left((unsigned)ch);
 				skip_ch[i] = (int16_t)ch;
 				skip_at[i] = gAppsUptimeMs;
 			}
 			/* 2: in the scan list but skipped for now (key 0 on a stop, SKIP TIME): the tag in another color */
-			u->scan_skip = skip[i] ? 1u : skip_has((unsigned)ch) ? 2u : 0u;
+			u->scan_skip = skip[i] || zskip[i] == 1u ? 1u : skip_has((unsigned)ch) || zskip[i] ? 2u : 0u;
 		}
 		u->ptt_id = !u->rx_only && !u->wfm
 		            && ptt_id_bits(live ? (s_prio_on && !s_prio_held ? &s_side[s_active].vfo : &gVfo) : &sd->vfo, mr) != 0;
@@ -1245,46 +1352,29 @@ static void main_view(UiMain_t *v)
 
 	v->dual_watch = s_dw_runs;           /* gone while it is paused (Sean, 2026-11-28) */
 	copy_text(v->name, gRadioName, sizeof v->name);   /* in the top bar */
-	v->single = !gStock.raw[SET_DUAL_WATCH];   /* SINGLE VFO and SCOPE VIEW */
-	v->simple = v->single && s_one;     /* personal build: SINGLE VFO with the name and frequency larger (ui/screen_main.h) */
-	v->scope = UI_SCOPE_NONE;
-	if (v->single && !s_one) {
-		bool bars = s_scope_kind == SCOPE_BARS;
-		bool wave = s_wave_left != 0;    /* heard or sent: WAVE or BARS; else the spectrum */
-		/* scanning: the scan map, but the wave of a station it stopped on */
-		bool map = SCAN_Active() && !(wave && RADIO_State() != RADIO_RX);
-		v->scope = map ? UI_SCOPE_MAP : wave ? UI_SCOPE_WAVE : UI_SCOPE_SPEC;
-		v->pk_freq = 0;
-		v->pk_dbm = 0;
-		if (!wave && !map && s_spec_mark < UI_SCOPE_N && s_spec[s_spec_mark]) {
-			uint32_t f = s_spec_f + (uint32_t)((int32_t)s_spec_mark - (int32_t)(UI_SCOPE_N / 2u)) * s_spec_step;
-			v->pk_freq = RADIO_Air833(&gVfo) ? RADIO_Air833Name(f) : f;
-			v->pk_dbm = (int16_t)((int)s_spec[s_spec_mark] / 2 - 160);
-		}
-		for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-			v->col[i] = !wave ? s_spec_h[i] : bars ? s_bars[i] : s_wave[i];
-			v->pk[i] = wave || map ? 0u : (uint8_t)(s_spec_pk[i] / 16u);
-		}
-		v->col_mark = wave ? UI_SCOPE_N : s_spec_mark;
-		v->col_tx = RADIO_State() == RADIO_TX;
-		if (map) {
-			unsigned lo = s_smap_lo;
-			/* turned so that where the scan is stays at the right edge, what it read before trailing off to the
-			 * left (the middle and the left edge: 2026-12-17, the right half was empty for a whole first pass).
-			 * Scanning down, what it read before is above it: the map the other way round (2026-12-18: it showed the
-			 * last looks at the far left and moved the wrong way) */
-			bool down = SCAN_Dir() < 0;
-			unsigned at = s_smap_col >= UI_SCOPE_N ? UI_SCOPE_N - 1u : down ? s_smap_col : s_smap_end;
+	v->single = s_view_now != VIEW_SPLIT;   /* SINGLE VFO and SCOPE VIEW */
+	v->simple = s_view_now == VIEW_SINGLE;   /* personal build: with the name and frequency larger (ui/screen_main.h) */
+	{
+		LiveScope_t p = { .scope = UI_SCOPE_NONE };
+
+		if (s_view_now == VIEW_SCOPE)
+			scope_now(&p);
+		v->scope = p.scope;
+		if (p.scope != UI_SCOPE_NONE) {
 			for (unsigned i = 0; i < UI_SCOPE_N; i++) {
-				uint8_t lv = s_smap[(down ? at + UI_SCOPE_N - 1u - i : at + 1u + i) % UI_SCOPE_N];
-				int h = lv ? ((int)lv - (int)lo) * UI_SPEC_MAX * 2 / 60 : 0;   /* 30 dB high, the floor row up to 2.7 dB */
-				v->col[i] = h < 0 ? 0u : h > UI_SPEC_MAX ? UI_SPEC_MAX : (uint8_t)h;
+				v->col[i] = p.col[i];
+				v->pk[i] = p.pk[i];
 			}
-			v->col_mark = s_smap_col < UI_SCOPE_N ? UI_SCOPE_N - 1u : UI_SCOPE_N;
+			v->col_mark = p.col_mark;
+			v->col_tx = p.col_tx;
+			v->pk_freq = p.pk_freq;
+			v->pk_dbm = p.pk_dbm;
 		}
 	}
 	v->scan = SCAN_Active() || SCAN_Holding();
 	v->scan_hold = SCAN_Holding();
+	v->ms = gAppsUptimeMs;
+	v->still = (SCAN_Active() && !SCAN_Holding()) || !s_light_on;   /* a scan's time is not spent on drawing */
 	v->lamp = s_lamp_mode != 0;
 	v->strobe = s_lamp_mode == 2;
 	v->warning = !CALIB_Present();
@@ -1297,7 +1387,7 @@ static void main_view(UiMain_t *v)
 	copy_text(v->battery_text, gUiStatus.battery_text, sizeof v->battery_text);
 
 	/* bottom line, most important first */
-	v->bottom_color = COLOR_DIM;
+	v->bottom_color = COLOR_SOFT;
 	v->bottom_split = 0;
 	v->bottom_side = 0;
 	v->bottom_num = UI_NUM_NONE;
@@ -1342,7 +1432,7 @@ static void main_view(UiMain_t *v)
 			*p++ = 'P';
 		else if (sig && s_prio_held) {
 			*p++ = 'P'; *p++ = 'R'; *p++ = 'I';
-		} else if (sig && !v->single) {
+		} else if (sig && (!v->single || s_peek_held)) {   /* one side shown: the other one heard, by dual watch */
 			*p++ = ' ';                  /* the side's badge goes over it */
 			v->bottom_side = (uint8_t)(1u + tuned);
 		} else {
@@ -1406,7 +1496,7 @@ static void main_view(UiMain_t *v)
 		v->bottom_num = o->mr && o->ch >= 0 ? (uint16_t)(o->ch + 1) : 0u;
 		copy_text(p, o->mr && o->ch >= 0 && o->name[0] ? o->name : vfo_freq_text(b, &o->vfo),
 		          (unsigned)(sizeof v->bottom - (unsigned)(p - v->bottom)));
-		v->bottom_color = COLOR_DIM;
+		v->bottom_color = COLOR_SOFT;
 		/* and the noise floor of the side shown at the right, where it fits ("(B) PMR3 -121DBM"): the bar
 		 * above is empty while nothing is received */
 		int nf = v->side[v->active].noise;
@@ -1439,7 +1529,18 @@ static bool main_draw_due(void)
 	uint16_t now = (uint16_t)SYSTEM_Ms();
 	bool scanning = SCAN_Active() && !SCAN_Holding() && RADIO_State() != RADIO_RX_OPEN && RADIO_State() != RADIO_TX;
 	bool was = s_view.scan && !s_view.scan_hold && s_view.side[s_view.active].state == UI_STATE_IDLE;
+	/* Nothing it answers to has changed: 25 a second are enough, for a meter, a clock or a level. To find out that nothing is to
+	 * be drawn costs as much as all the rest of a quiet pass, which came again at once: the CPU never stopped on a lit screen
+	 * (audit, 2026-12-25). A name that scrolls has its own steps of 40 ms and is not held back. */
+	static RadioState_t state;
+	static bool open;
+	bool same = state == RADIO_State() && open == RADIO_MonitorOn() && s_key_held == KEY_INVALID && !s_entry_len;
+
+	state = RADIO_State();
+	open = RADIO_MonitorOn();
 	if (scanning && was && !s_redraw && (uint16_t)(now - drawn_at) < 100u)
+		return false;
+	if (same && !s_redraw && !ISL_Rolling() && (uint16_t)(now - drawn_at) < 40u)
 		return false;
 	drawn_at = now;
 	return true;
@@ -1448,16 +1549,19 @@ static bool main_draw_due(void)
 static void draw_main(void)
 {
 	main_view(&s_view);
-	UI_MainDraw(&s_view, s_redraw);
+	if (gUiStyle == UI_STYLE_ISLAND)
+		ISL_MainDraw(&s_view, s_redraw);
+	else
+		UI_MainDraw(&s_view, s_redraw);
 }
 
 /* ------------------------------------------------------------------------------------------- menu */
 enum { M_AB, M_DW, M_MEM, M_SCAN, M_SCANMODE, M_SQL, M_VOL, M_STEP, M_BW, M_MOD, M_RXTONE, M_TXTONE, M_SHIFT,
-       M_OFFSET, M_POWER, M_TSCAN, M_TSCANSAVE, M_CHSAVE, M_CHDEL, M_SCANADD, M_CHNAME, M_FREQ, M_HOME, M_SCANLO /* M_HOME was SCAN FROM and M_SCANLO's id is SCAN FROM again; SCAN TO is new, after ZONE */, M_NAME, M_ZONE, M_SCANHI, M_SET0 };
+       M_OFFSET, M_POWER, M_TSCAN, M_TSCANSAVE, M_CHSAVE, M_CHDEL, M_SCANADD, M_CHNAME, M_FREQ, M_GONE /* was HOME APP, not in this build: its id stays taken, so the ones after it keep theirs */, M_SCANLO, M_NAME, M_ZONE, M_SCANHI, M_SET0 };
 static const char *const MENU_NAMES[M_SET0] = {
-	"A/B", "WATCH MODE", "MEMORY", "SCAN", "SCAN MODE", "SQUELCH", "VOLUME", "STEP", "BANDWIDTH", "MODULATION",
-	"RX TONE", "TX TONE", "SHIFT", "OFFSET", "TX POWER", "TONE SCAN", "TSCAN SAVE", "SAVE CH", "DEL CH", "SCAN ADD",
-	"CH NAME", "FREQUENCY", "HOME APP", "SCAN FROM", "RADIO NAME", "ZONE", "SCAN TO",
+	"A/B", "VIEW", "MEMORY", "SCAN", "SCAN MODE", "SQUELCH", "VOLUME", "STEP", "BANDWIDTH", "MODULATION",
+	"RX TONE", "TX TONE", "SHIFT", "OFFSET", "TX POWER", "TONE SCAN", "TONE SAVE", "SAVE CH", "DEL CH", "SCAN ADD",
+	"CH NAME", "FREQUENCY", "", "SCAN FROM", "RADIO NAME", "BANK", "SCAN TO",
 };
 
 /* Settings with a menu row each, kept in one byte: a list of names, or a number shown as add + mul x value with a unit
@@ -1476,20 +1580,14 @@ typedef struct {
 	uint8_t  count, style;
 } SetItem_t;
 static void mode_save(void);
-static unsigned watch_mode(void);
 static const char *const L_ONOFF[] = { "OFF", "ON" };
 static const char *const L_END_BEEP[] = { "OFF", "BEEP", "TWO-TONE", "CHIRP" };   /* personal build */
 static const char *const L_ROGER[] = { "OFF", "STOCK", "CHIRP 1", "CHIRP 2" };
-/* WATCH MODE: the stock setting says whether both sides are watched; without it one side is shown, s_one SINGLE VFO,
- * else SCOPE VIEW (which took SINGLE WATCH's place, both sides shown without dual watch, 2026-12-17). A system or a
- * programmer that turns dual watch on shows both again: nothing is ever heard from a side that is not on the screen. */
-static const char *const L_WATCH[] = { "SCOPE VIEW", "SINGLE VFO", "DUAL WATCH" };   /* personal build: SCOPE VIEW first (2026-12-19) */
+/* VIEW. With DUAL WATCH on the one-side views have the other side in the footer, green with its level while it is heard */
+static const char *const L_VIEW[VIEW_COUNT] = { "SCOPE VIEW", "SINGLE VFO", "SPLIT VIEW" };   /* personal build: SCOPE VIEW first (2026-12-19) */
 /* CALL BREAK-IN (s_app_calls). At most 10 letters each, the most the value under the list shows large; NOT FM RADIO
  * (12) would be the only choice of any setting in small letters */
 static const char *const L_APP_CALLS[] = { "ALL APPS", "NOT FM APP", "NEVER" };
-/* RX LIGHT (s_rx_dark). OFF WHEN ASLEEP (15 letters) would be the only choice shown in small letters: 10 is the most
- * the value under the list shows large */
-static const char *const L_RX_LIGHT[] = { "ON", "STAY DARK" };
 static const char *const L_SCOPE[] = { "WAVE", "BARS" };   /* SCOPE SHOWS (s_scope_kind): what a signal shows */
 static const char *const L_SKIP_TIME[] = { "SESSION", "5 MIN", "10 MIN", "15 MIN" };
 static const char *const L_REPLY[] = { "OFF", "5S", "10S", "UNTIL KEY" };   /* REPLY SIDE (s_reply) */
@@ -1511,18 +1609,23 @@ static const char *const L_MENU_EXIT[] = { "5S", "10S", "15S", "20S", "25S", "30
 enum { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA_BW, KA_POWER, KA_LAMP, KA_DW, KA_LOCK, KA_SQL_UP = 12, KA_SQL_DOWN,
        KA_REVERSE = 15, KA_TOVFO, KA_TEMP_SKIP = 18, KA_FCOPY,
        KA_ZONE_GONE /* ZONE + (personal build, 2026-12-18): the ZONES+ app does it; a key saved with it is NONE */,
+       KA_DUAL /* DUAL WATCH on and off; KA_DW is VIEW */,
        KA_APP0 = 23, KA_MAX = 63 };
 static const char *const L_KEYACT[] = { "NONE", "MONITOR", "SCAN", "A/B", "VFO/MR", "W/N", "POWER",
-                                        "LAMP", "WATCH MODE", "KEY LOCK",
-                                        "SQUELCH +", "SQUELCH -", "REVERSE", "CH TO VFO", "TEMP SKIP", "FREQ COPY" };
+                                        "LAMP", "VIEW", "KEY LOCK",
+                                        "SQUELCH +", "SQUELCH -", "REVERSE", "CH TO VFO", "TEMP SKIP", "FREQ COPY",
+                                        "DUAL WATCH" };
 static const uint8_t KA_IDS[] = { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA_BW, KA_POWER, KA_LAMP, KA_DW, KA_LOCK,
-                                  KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO, KA_TEMP_SKIP, KA_FCOPY };   /* as L_KEYACT */
+                                  KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO, KA_TEMP_SKIP, KA_FCOPY, KA_DUAL };   /* as L_KEYACT */
 #define KA_N ((int)sizeof KA_IDS)
-enum { K_EQ, K_EQ2, K_EQHOLD, K_LAMP, K_AB, K_VM, K_MENU, K_COUNT };
-/* a radio whose keys were never saved (personal build, 2026-12-18; before: = HOLD MONITOR and LAMP only). V/M HOLD is
- * NONE: the person puts an app such as ZONES+ there. */
-static uint8_t s_key_act[K_COUNT] = { [K_EQ] = KA_SCAN, [K_EQ2] = KA_FCOPY, [K_EQHOLD] = KA_MONITOR, [K_LAMP] = KA_LAMP,
-                                      [K_AB] = KA_DW, [K_MENU] = KA_APP0 + MOD_HEARD };
+enum { K_EQ, K_EQ2, K_EQHOLD, K_LAMP, K_AB, K_VM, K_MENU, K_LAMPHOLD, K_COUNT };
+#define K_REC K_LAMPHOLD                 /* the first seven are in the settings and MODE_REC; LAMP HOLD has OWN_REC */
+/* a radio whose keys were never saved (personal build, 2026-12-18; before: = HOLD MONITOR and LAMP only). Since
+ * 2026-12-23 = is FREQ COPY and = twice SCAN (the other way round before). V/M HOLD is BANKS since 2026-12-24 (CH TO VFO
+ * for a day, which F then V/M does; NONE before): vm_moves. */
+#define VM_HOLD (KA_APP0 + MOD_ZONES)
+static uint8_t s_key_act[K_COUNT] = { [K_EQ] = KA_FCOPY, [K_EQ2] = KA_SCAN, [K_EQHOLD] = KA_MONITOR, [K_LAMP] = KA_LAMP,
+                                      [K_AB] = KA_DW, [K_VM] = VM_HOLD, [K_MENU] = KA_APP0 + MOD_HEARD, [K_LAMPHOLD] = KA_LAMP };
 static uint8_t s_key_sub[K_COUNT];       /* a key set to an app: 0 opens it, 1-4 its shortcut (APP_SHORTCUTS) */
 static KEY_Code_t s_mon_held = KEY_INVALID;   /* the key MONITOR is open for while held (not =) */
 static const char *const L_BATT[] = { "ICON", "PERCENT", "VOLTS" };
@@ -1535,8 +1638,9 @@ static const uint16_t SLEEP_S[] = { 0, 60, 300, 600, 900, 1800, 3600, 7200 };
 /* Battery save (stock's Save Mode, setting 0x01, which CHIRP's UV-5R Mini driver shows as Off/On; the ratios as
  * the UV-K5's BatSav): after 10 s idle on the main screen the receiver listens 100 ms, then is off for n x 100 ms.
  * The ratio is our own byte; the stock byte is kept as on/off. */
-static const char *const L_BSAVE[] = { "OFF", "1:1", "1:2", "1:4" };
-static const uint8_t BSAVE_OFF[] = { 0, 1, 2, 4 };       /* off time in 100 ms */
+static const char *const L_BSAVE[] = { "OFF", "1:1", "1:2", "1:4", "1:8" };
+static const uint8_t BSAVE_OFF[] = { 0, 1, 2, 4, 8 };    /* off time in 100 ms */
+#define BSAVE_N 5
 static uint8_t s_bsave = 3;              /* 1:4; from the stock byte when ours is not set */
 static bool    s_sleep_now;              /* SLEEP NOW chosen: sleep once the keys are let go */
 static uint8_t s_sleep_set = SLEEP_DEFAULT;
@@ -1566,11 +1670,11 @@ static const SetItem_t SET_ITEMS[] = {
 	NUMBER("DTMF HOLD",   RAW(0x39),          8,   1,   3, "S",   SET_NUMBER),
 	CHOICES("AUTO LOCK",  RAW(SET_AUTO_LOCK), 2, L_ONOFF),
 	CHOICES("MENU EXIT",  RAW(0x21),          11, L_MENU_EXIT),
-	CHOICES("SHOW A AS",  RAW(SET_DISP_A),    3, L_DISP),             /* a channel's name, frequency, number */
-	CHOICES("SHOW B AS",  RAW(SET_DISP_B),    3, L_DISP),
+	CHOICES("SHOW A",  RAW(SET_DISP_A),    3, L_DISP),             /* a channel's name, frequency, number */
+	CHOICES("SHOW B",  RAW(SET_DISP_B),    3, L_DISP),
 	CHOICES("BATTERY",    &s_batt_show,       3, L_BATT),
 	CHOICES("SLEEP",      &s_sleep_set,       SLEEP_N, L_SLEEP),
-	CHOICES("BAT SAVE",   &s_bsave,           4, L_BSAVE),
+	CHOICES("BAT SAVE",   &s_bsave,     BSAVE_N, L_BSAVE),
 	BUTTON("= PRESS", K_EQ),
 	BUTTON("= DOUBLE", K_EQ2),
 	BUTTON("= HOLD", K_EQHOLD),
@@ -1579,7 +1683,7 @@ static const SetItem_t SET_ITEMS[] = {
 	BUTTON("A/B HOLD", K_AB),
 	BUTTON("V/M HOLD", K_VM),
 	BUTTON("MENU HOLD", K_MENU),
-	CHOICES("AM FIX",     &s_am_fix,          2, L_ONOFF),           /* row 28 */
+	CHOICES("",           &s_no_setting,      1, L_ONOFF),           /* row 28: AM FIX until 1.13. The rows after it keep their numbers */
 	CHOICES("BLUETOOTH",  &s_bt_on,           2, L_ONOFF),           /* row 29 */
 	CHOICES("CHG SLEEP",  &s_chg_sleep,       2, L_ONOFF),           /* row 30 */
 	NUMBER("MIC GAIN",    &gRadioMicTrim,    31,   1,  15, "",   SET_SIGNED),   /* row 31: what is sent: -15..+15 chip steps (0.5 dB each) off the calibrated gain */
@@ -1590,9 +1694,11 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("END BEEP",   &s_end_beep,        4, L_END_BEEP),           /* row 36: a beep here when a signal heard ends */
 	CHOICES("TONE SEEN",  &gRadioToneLook,    2, L_ONOFF),           /* row 37: the CTCSS/DCS heard, with no receive tone set */
 	CHOICES("BRIGHTNESS", &gBacklightLevel,   BACKLIGHT_LEVELS, L_BRIGHT),  /* row 38 */
-	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: WATCH MODE SCOPE VIEW's panel (DISPLAY & SOUND) */
+	CHOICES("SCOPE SHOWS", &s_scope_kind,     2, L_SCOPE),           /* row 39: SCOPE VIEW's panel (DISPLAY & SOUND) */
 	CHOICES("CALL BREAK-IN", &s_app_calls,    3, L_APP_CALLS),       /* row 40: a call pauses an open app: all, not FM RADIO, none (RADIO) */
-	CHOICES("RX LIGHT",   &s_rx_dark,         2, L_RX_LIGHT),        /* row 41: a reception lights a dark screen, or leaves it dark (DISPLAY/SOUND) */
+	CHOICES("LIGHT ON RX", &s_rx_lit,         2, L_ONOFF),           /* row 41: a reception lights a dark screen, or leaves it dark (DISPLAY/SOUND) */
+	BUTTON("LAMP HOLD", K_LAMPHOLD),                                 /* row 42 */
+	CHOICES("DUAL WATCH", RAW(SET_DUAL_WATCH), 2, L_ONOFF),          /* row 43: both sides listened to, in any VIEW (RADIO) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1643,23 +1749,21 @@ static const uint8_t SEC_CH[] = { M_FREQ, M_CHNAME, M_MOD, M_BW, M_STEP, M_SQL, 
                                   M_TXTONE, M_SHIFT, M_OFFSET, M_POWER,
                                   M_SCANADD, M_CHZONES, M_CHSAVE, M_CHDEL };
 /* RADIO: the two sides, what is watched, and where a reply goes */
-static const uint8_t SEC_RADIO[] = { M_AB, M_MEM, M_DW, M_ZONE, M_PRIO, SI(35), SI(37), SI(40) };
+static const uint8_t SEC_RADIO[] = { M_AB, M_MEM, M_DW, SI(43), M_ZONE, M_PRIO, SI(35), SI(37), SI(40) };
 static const uint8_t SEC_SCAN[] = { M_SCAN, M_SCANMODE, M_SCANLO, M_SCANHI, SI(34), M_FCOPY, M_TSCANSAVE };
 /* TRANSMIT: the limits, the microphone, VOX, what is sent at the start and end, the repeater's tail */
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(31), SI(32), SI(9), SI(10), SI(11), SI(4), SI(7), SI(8), SI(12),
                                   SI(5), SI(6) };
-/* AM FIX (SI(28)) is out of the menu (personal build, 2026-12-18): airband is received as stock does now, and stock has
- * no gain control of its own for it; AM FIX stays off (gRadioAmFix) */
 /* DISPLAY/SOUND: the screen's settings, the LED, then the beeps */
 static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(41), SI(15), SI(16), M_BATT, SI(39), SI(33), SI(1), SI(36) };
 static const uint8_t SEC_POWER[] = { M_BSAVE, M_SLEEP, SI(30), M_SLEEPNOW };
-static const uint8_t SEC_SYS[] = { M_NAME, M_HOME, SI(13), M_LOCKPTT, SI(14), M_BTNMAP, M_TASKS,
+static const uint8_t SEC_SYS[] = { M_NAME, SI(13), M_LOCKPTT, SI(14), M_BTNMAP,
 #if KEYTEST_ENABLE
                                    M_KEYTEST,
 #endif
                                    M_REGION, M_TXLOCK, M_PCINST, M_BATRST };
 #define HIDDEN_N 4                       /* the hidden items at the end of SEC_SYS */
-static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(25), SI(26), SI(27) };
+static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(42), SI(25), SI(26), SI(27) };
 
 /* APPS and BLUETOOTH: one row per app found in flash (module/loader.h); menu ids M_APP0 + n, the radio apps first,
  * then the Bluetooth ones, which have their own top-level section (Sean, 2026-11-27) */
@@ -1693,11 +1797,11 @@ static const Section_t SECTIONS[] = {
 };
 static const char *const SEC_ABOUT[] = {   /* what each one holds: the first page's value */
 	[SEC_CHANNEL]  = "FREQ, TONES, POWER",
-	[SEC_RADIO_PG] = "A/B, WATCH, ZONES",
+	[SEC_RADIO_PG] = "A/B, VIEW, BANKS",
 	[SEC_SCAN_PG]  = "SCAN, RANGE, COPY",
 	[SEC_TX_PG]    = "TIMEOUT, MIC, VOX",
-	[SEC_APPS]     = "THE RADIO'S APPS",
-	[SEC_BT]       = "LINK AND ITS APPS",
+	[SEC_APPS]     = "APPS, VERSIONS",
+	[SEC_BT]       = "WIRELESS LINK",
 	[SEC_DISP_PG]  = "SCREEN, LED, BEEPS",
 	[SEC_POWER_PG] = "BATTERY, SLEEP",
 	[SEC_SYSTEM]   = "NAME, LOCKS, KEYS",
@@ -1705,11 +1809,18 @@ static const char *const SEC_ABOUT[] = {   /* what each one holds: the first pag
 #define SEC_COUNT ((int)(sizeof SECTIONS / sizeof SECTIONS[0]))
 #define SEC_TOP    SEC_MAP               /* how many are on the first page, before ABOUT */
 static int8_t  s_menu_sec = -1;          /* the section open; -1 = the first page */
+static bool    s_grid;                   /* ISLAND: its list is shown, before the first page (s_menu_sec is -1) */
+static bool    s_grid_from;              /* the section open was in that list: EXIT goes back to it */
+static uint8_t s_grid_sel;               /* the chosen row */
 static uint8_t s_menu_page_sel;          /* the first page's selected row (SEC_TOP = ABOUT) */
 static bool    s_menu_del;               /* an app is about to be deleted: MENU does it (EXIT held on it) */
 static const char *s_menu_say;           /* what came of it, until the next key */
 static bool    s_menu_rst;               /* BATT RESET asks: MENU does it */
 static uint8_t s_menu_num, s_menu_num_len;   /* an item number being typed */
+
+/* ISLAND's UTILITIES (SEC_APPS): the apps in the order of UTIL, without HEARD, which is in the menu itself */
+static int  util_app(int r);
+static bool util_heard(void) { return gUiStyle == UI_STYLE_ISLAND && MODULES_Find(MOD_HEARD) != 0; }
 
 /* row r of section sec: its menu id */
 static uint8_t sec_item(int sec, int r)
@@ -1717,13 +1828,15 @@ static uint8_t sec_item(int sec, int r)
 	const Section_t *t = &SECTIONS[sec];
 	if (t->bt && BT_ROW && r-- == 0)
 		return SI(29);
+	if (sec == SEC_APPS && gUiStyle == UI_STYLE_ISLAND)
+		return (uint8_t)(M_APP0 + util_app(r));
 	return t->items ? t->items[r] : (uint8_t)(M_APP0 + (t->bt ? MODULES_Count(false) : 0) + r);
 }
 
 static int sec_len(int sec)
 {
 	if (!SECTIONS[sec].items)
-		return MODULES_Count(SECTIONS[sec].bt) + (SECTIONS[sec].bt ? BT_ROW : 0);
+		return MODULES_Count(SECTIONS[sec].bt) + (SECTIONS[sec].bt ? BT_ROW : 0) - (sec == SEC_APPS && util_heard());
 	return SECTIONS[sec].n - (sec == SEC_SYSTEM && !s_menu_hidden ? HIDDEN_N : 0);
 }
 
@@ -1771,14 +1884,13 @@ static const char *menu_name(int i)
 #endif
 	case M_SLEEPNOW: return "SLEEP NOW";
 	case M_ABOUT:   return "ABOUT";
-	case M_TASKS:   return "TASK MANAGER";
 	case M_BTNMAP:  return "BUTTON MAP";
 	case M_REGION:  return "REGION";
 	case M_TXLOCK:  return "TX LOCK";
 	case M_PCINST:  return "PC INSTALL";
 	case M_BATRST:  return "BATT RESET";
 	case M_PRIO:    return "PRIORITY";
-	case M_CHZONES: return "CH ZONES";
+	case M_CHZONES: return "CH BANKS";
 	case M_FCOPY:   return "FREQ COPY";
 	default:        return "";
 	}
@@ -1794,18 +1906,18 @@ static void mode_save(void)
 	uint8_t r[CHANNEL_SIZE] = { 'M', a, b, (uint8_t)('M' + a + b), (uint8_t)(s_vfo_mode[0] >> 8), (uint8_t)(s_vfo_mode[1] >> 8) }, was[32];
 	bool same = true;
 
-	for (unsigned i = 0; i < K_COUNT; i++)
+	for (unsigned i = 0; i < K_REC; i++)
 		r[6u + i] = (uint8_t)(s_key_act[i] + 1u);
-	r[6u + K_COUNT] = 'K';
+	r[6u + K_REC] = 'K';
 	r[14] = s_zone[0];
 	r[15] = s_zone[1];
 	r[16] = 'Z';
-	for (unsigned i = 0; i < K_COUNT; i++)
+	for (unsigned i = 0; i < K_REC; i++)
 		r[17u + i] = s_key_sub[i];       /* which of the app's shortcuts */
-	r[17u + K_COUNT] = 'S';
-	r[25] = (uint8_t)(s_one | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1 | s_app_calls << 3
+	r[17u + K_REC] = 'S';
+	r[25] = (uint8_t)((s_view_now == VIEW_SINGLE) | (s_scope_kind == SCOPE_BARS ? SCOPE_REC_BARS : 0u) << 1 | s_app_calls << 3
 	                  | (s_end_beep ? s_end_beep - 1u : s_eb_sound) << 5   /* bits 5-6: END BEEP's sound */
-	                  | (s_rx_dark ? 0x80u : 0u));                         /* bit 7: RX LIGHT STAY DARK */
+	                  | (s_rx_lit ? 0u : 0x80u));                          /* bit 7: LIGHT ON RX off */
 	r[26] = 'V';
 	r[27] = s_skip_time;
 	r[28] = 'T';
@@ -1817,6 +1929,18 @@ static void mode_save(void)
 		same = same && was[i] == r[i];
 	if (gAppsFlashOk && !same)
 		(void)STORE_Put(MODE_REC, r);
+	{
+		uint8_t h[CHANNEL_SIZE] = { 'L', (uint8_t)(s_key_act[K_LAMPHOLD] + 1u), s_key_sub[K_LAMPHOLD], 0,
+		                            'V', s_view_now, (uint8_t)~s_view_now, 'B' };
+
+		h[3] = (uint8_t)~(h[1] + h[2]);
+		EXTFLASH_Read(OWN_REC, was, sizeof was);
+		same = true;
+		for (unsigned i = 0; i < sizeof was; i++)
+			same = same && was[i] == h[i];
+		if (gAppsFlashOk && !same && !STORE_Put(OWN_REC, h))
+			s_view_kept = true;
+	}
 #endif
 }
 
@@ -1827,26 +1951,51 @@ static unsigned key6(uint8_t a) { return a + 1u <= 63u ? a + 1u : 0u; }
  * have; a key whose code isn't what the record would have written was changed since by an older system: that one wins. */
 static void keys_load(const uint8_t c[])
 {
-	uint8_t k[K_COUNT + 1u];
+	uint8_t k[K_REC + 1u];
 
 	if (!gAppsFlashOk)
 		return;
+	EXTFLASH_Read(OWN_REC, k, 7);
+	s_view_kept = k[4] == 'V' && k[5] < VIEW_COUNT && k[6] == (uint8_t)~k[5];
+	if (s_view_kept)
+		s_view_now = k[5];
+	if (k[0] == 'L' && k[1] && k[1] - 1u <= KA_APP0 + KA_APP_MAX && k[2] <= 4u && k[3] == (uint8_t)~(k[1] + k[2])) {
+		s_key_act[K_LAMPHOLD] = (uint8_t)(k[1] - 1u);
+		s_key_sub[K_LAMPHOLD] = k[2];
+	}
 	EXTFLASH_Read(MODE_REC + 6u, k, sizeof k);
-	if (k[K_COUNT] != 'K')
+	if (k[K_REC] != 'K')
 		return;
-	for (unsigned i = 0; i < K_COUNT; i++)
+	for (unsigned i = 0; i < K_REC; i++)
 		if (k[i] && k[i] != 0xFFu && k[i] - 1u <= KA_APP0 + KA_APP_MAX && key6((uint8_t)(k[i] - 1u)) == c[i])
 			s_key_act[i] = (uint8_t)(k[i] - 1u);
 	{
-		uint8_t sub[K_COUNT + 1u];
+		uint8_t sub[K_REC + 1u];
 
 		EXTFLASH_Read(MODE_REC + 17u, sub, sizeof sub);
-		if (sub[K_COUNT] == 'S')
-			for (unsigned i = 0; i < K_COUNT; i++)
+		if (sub[K_REC] == 'S')
+			for (unsigned i = 0; i < K_REC; i++)
 				if (sub[i] <= 4u && k[i] && s_key_act[i] == (uint8_t)(k[i] - 1u))
 					s_key_sub[i] = sub[i];
 	}
 }
+/* V/M HOLD on a radio that was saved with the default before: every save writes all the keys, so it stands there though nobody chose
+ * it. Once: the save after it leaves a mark, and CH TO VFO chosen from then on stays. A record that has BANKS already while the
+ * settings still say CH TO VFO is a save cut short between the two. */
+static void vm_moves(void)
+{
+	uint8_t mark, kept;
+
+	if (s_key_act[K_VM] != KA_TOVFO || !gAppsFlashOk)
+		return;
+	EXTFLASH_Read(OWN_REC + 7u, &mark, 1);
+	EXTFLASH_Read(MODE_REC + 6u + K_VM, &kept, 1);
+	if (mark != 'B' || kept == VM_HOLD + 1u) {
+		s_key_act[K_VM] = VM_HOLD;
+		s_key_sub[K_VM] = 0;
+	}
+}
+
 /* The apps' part of the choices: each app, then its shortcuts. Walks to position want (-1: none), or to the choice
  * (action, sub) when action is not 0. Returns the position found, or -1 - how many there are. */
 static int ka_walk(int want, uint8_t action, uint8_t sub, uint8_t *act_out, uint8_t *sub_out, char *label)
@@ -2052,7 +2201,6 @@ static uint8_t bw_count(void) { return APP_FM_ENABLE && gVfo.freq >= BCAST_MIN &
 
 static bool naming(void) { return s_menu_edit && (s_menu_sel == M_CHNAME || s_menu_sel == M_NAME); }
 
-static bool home_open(void);
 static const char *menu_value(int i, char *b)
 {
 	if (i >= M_SET0 && i < M_SETEND)
@@ -2061,7 +2209,7 @@ static const char *menu_value(int i, char *b)
 		return menu_app(i) ? "OPEN" : "";
 	switch (i) {
 	case M_AB:      return L_AB[s_active ? 1 : 0];
-	case M_DW:      return L_WATCH[watch_mode()];
+	case M_DW:      return L_VIEW[s_view_now];
 	case M_MEM:     return L_MEM[s_mr ? 1 : 0];
 	case M_SCAN:    return "START";
 	case M_SCANLO: case M_SCANHI: {
@@ -2132,9 +2280,9 @@ static const char *menu_value(int i, char *b)
 	case M_CHZONES: {                    /* "IN 2 OF 5"; while choosing, the zone and whether the channel is in it */
 		unsigned in = 0;
 		if (!s_zones)
-			return "NO ZONES";
+			return "NO BANKS";
 		if (!s_mr || s_ch < 0)
-			return "VFO: NONE";
+			return "VFO: None";
 		if (s_menu_edit) {
 			char *q;
 			ZONES_Name(s_zpick < s_zones ? s_zpick : 0u, b);
@@ -2174,13 +2322,11 @@ static const char *menu_value(int i, char *b)
 		}
 		return b;
 	}
-	case M_HOME:
-		return HOME_NameAt(HOME_Index());
 	case M_ZONE:
 		if (!s_zones)
-			return "NO ZONES";
+			return "NO BANKS";
 		if (!s_mr)
-			return "VFO: NONE";
+			return "VFO: None";
 		if (!zone_of(s_active))
 			return "ALL";
 		ZONES_Name(zone_of(s_active) - 1u, b);
@@ -2189,7 +2335,7 @@ static const char *menu_value(int i, char *b)
 		if (s_menu_edit)
 			return s_name_buf;
 		if (!s_mr || s_ch < 0)
-			return "VFO: NONE";
+			return "VFO: None";
 		return s_ch_name[0] ? s_ch_name : "NO NAME";
 	case M_FREQ:
 		if (s_menu_edit && s_freq_n) {       /* "145.5__" while typing */
@@ -2259,7 +2405,11 @@ static void channel_keep_as(bool power, bool width)
 #if SETTINGS_ENABLE_SAVE
 	Channel_t c;
 
-	if (!s_mr || s_ch < 0 || !CHANNEL_Load((uint16_t)s_ch, &c))
+	if (!s_mr || s_ch < 0)
+		return;
+	if (s_keep_n != s_ch)
+		keep_write();                    /* another one still waits */
+	if (!CHANNEL_Load((uint16_t)s_ch, &c))
 		return;
 	if (power) {                         /* POWER: HIGH, LOW or OFF (receive only: tx 0; back on, it transmits on rx) */
 		c.low_power = gVfo.power == POWER_LOW;
@@ -2278,7 +2428,11 @@ static void channel_keep_as(bool power, bool width)
 	c.mod = (uint8_t)gVfo.mod;
 	c.step = gVfo.step;
 	c.squelch = gVfo.squelch;
-	(void)CHANNEL_Save((uint16_t)s_ch, &c);
+	s_keep = c;
+	s_keep_n = s_ch;
+	s_keep_ms = KEEP_MS;
+	if (power || width)
+		keep_write();
 #else
 	(void)power;
 	(void)width;
@@ -2317,8 +2471,6 @@ static int first_free_channel(void)
 }
 #endif
 
-static unsigned watch_mode(void) { return gStock.raw[SET_DUAL_WATCH] ? 2u : s_one ? 1u : 0u; }
-
 /* MENU, SCAN, ZONE after it has chosen z (0 is all channels): the selected side, and its channel when that
  * channel is not in the zone. */
 static void zone_apply(unsigned z)
@@ -2330,7 +2482,7 @@ static void zone_apply(unsigned z)
 }
 
 /* One step of a menu row. Only a row the receiver is set up with ends in RADIO_Apply, which starts the receiver
- * again and so cuts a station being heard (WATCH MODE did, at each view; the tuning step, the transmit tone, shift,
+ * again and so cuts a station being heard (VIEW did, at each one; the tuning step, the transmit tone, shift,
  * offset and power, the scan settings, HOME and PRIORITY CH too). The rest return. */
 static void menu_change(int i, int dir)
 {
@@ -2356,12 +2508,6 @@ static void menu_change(int i, int dir)
 		    : (s_prio < 0 ? CHANNEL_Next(-1, +1) : CHANNEL_Next(s_prio, +1) <= s_prio ? -1 : CHANNEL_Next(s_prio, +1));
 		dw_end();                        /* a look at the old one ends */
 		s_prio = (int16_t)n;
-		return;
-	}
-	case M_HOME: {
-		int n = HOME_Choices();
-		HOME_Set(HOME_IdAt((HOME_Index() + n + (dir < 0 ? -1 : 1)) % n));
-		s_home_skip = false;             /* chosen now: it counts from now */
 		return;
 	}
 	case M_ZONE: {                       /* the next zone that has a channel, and all of them */
@@ -2434,16 +2580,14 @@ static void menu_change(int i, int dir)
 	case M_AB:
 		/* one side shown: A is always the side shown; A/B brings the other side's channel onto it (sides_exchange).
 		 * B shown (a radio saved that way, or a PTT-B transmission): A again, which holds the other channel */
-		if (!gStock.raw[SET_DUAL_WATCH] && s_active == 0u)   /* SINGLE VFO and SCOPE VIEW */
+		if (s_view_now != VIEW_SPLIT && s_active == 0u)   /* SINGLE VFO and SCOPE VIEW */
 			sides_exchange();
 		else
 			side_switch();
 		return;
 	case M_DW: {
-		unsigned m = (watch_mode() + 3u + (unsigned)(dir ? dir : 1)) % 3u;
-		gStock.raw[SET_DUAL_WATCH] = m == 2u;
-		s_one = m == 1u;
-		if (m != 2u && s_active)             /* one side shown: it becomes A, as PTT-A sends on it */
+		s_view_now = (uint8_t)((s_view_now + VIEW_COUNT + (unsigned)(dir ? dir : 1)) % VIEW_COUNT);
+		if (s_view_now != VIEW_SPLIT && s_active)   /* one side shown: it becomes A, as PTT-A sends on it */
 			sides_exchange();
 		mode_save();
 		s_redraw = true;
@@ -2540,6 +2684,8 @@ static void menu_change(int i, int dir)
 	RADIO_Apply();
 }
 
+#define ROW_TEXT 14                      /* the text at the right of a menu row, with its end */
+
 /* A setting's value at the right of its row (2026-12-18), as it is when not being changed: the value under the rule
  * has the one being changed. Nothing for an item that is an action, and a frequency without its last zeros. */
 static const char *row_value(int id, char *b)
@@ -2569,14 +2715,200 @@ static const char *row_value(int id, char *b)
 	}
 	if (id == s_menu_sel && edit)
 		return 0;                        /* being changed: under the rule only */
-	if (id == M_DW) {                    /* "DUAL WATCH" does not fit beside WATCH MODE */
-		static const char *const SHORT[] = { "SCOPE", "SINGLE", "DUAL" };
-		return SHORT[watch_mode()];
+	if (id == M_DW) {
+		static const char *const SHORT[VIEW_COUNT] = { "SCOPE", "SINGLE", "SPLIT" };
+		return SHORT[s_view_now];
 	}
 	s_menu_edit = 0;                     /* its value as it is, not one being chosen */
 	v = menu_value(id, b);
 	s_menu_edit = edit;
+	/* A text that is not in this row's own buffer goes into it. Some are in one place for every row: an app's name
+	 * and shortcut in BUTTON MAP (set_label), a mode's name (mode_name). The rows are drawn after all of them are
+	 * filled, so every key with an app on it showed the app of the row filled last, and which one that was changed
+	 * as the selection moved (2026-12-21). One too long for the buffer is left out, as before: that many letters
+	 * fit beside no name, and a part of one could be read as the whole (ui/screen_menu.c). */
+	if ((uintptr_t)v - (uintptr_t)b >= ROW_TEXT) {
+		unsigned n = 0;
+
+		while (n < ROW_TEXT && v[n])
+			n++;
+		if (n == ROW_TEXT)
+			return 0;
+		copy_text(b, v, ROW_TEXT);
+		v = b;
+	}
 	return *v ? v : 0;
+}
+
+/* ---- the ISLAND style's menu (ui/island.h): a list of the sections used most, HEARD, the settings (the
+ * menu's first page, which leaves out the sections that are in this list) and UTILITIES, the apps. */
+enum { G_APP, G_SEC, G_SETTINGS, G_NONE };   /* what a row opens; at: the app, the section */
+typedef struct { uint8_t kind, at, icon, color; const char *name; } GridItem_t;
+
+/* one of words ("SDR|SPECTRUM") is in s */
+static bool name_has(const char *s, const char *words)
+{
+	for (; *s; s++)
+		for (const char *w = words; ; w++) {
+			unsigned i = 0;
+			while (w[i] && w[i] != '|' && s[i] == w[i])
+				i++;
+			w += i;
+			if (!*w || *w == '|')
+				return true;
+			while (*w && *w != '|')
+				w++;
+			if (!*w)
+				break;
+		}
+	return false;
+}
+
+static const GridItem_t TOP[] = {        /* the colors are ui/island.c's, by number */
+	{ G_SEC, SEC_CHANNEL, ISL_S_CHANNEL, 1, "Channel" },
+	{ G_APP, 0, ISL_S_HEARD, 2, "Heard" },
+	{ G_SEC, SEC_RADIO_PG, ISL_S_RADIO, 0, "Radio" },
+	{ G_SEC, SEC_APPS, ISL_S_APPS, 3, "Utilities" },
+	{ G_SETTINGS, 0, ISL_S_SYSTEM, 6, "Settings" },
+	{ G_SEC, SEC_SCAN_PG, ISL_S_SCAN, 6, "Scan" },
+	{ G_SEC, SEC_BT, ISL_S_BT, 0, "BT link" },
+};
+#define TOP_N (sizeof TOP / sizeof TOP[0])
+
+static unsigned grid_count(void) { return TOP_N - !util_heard(); }
+
+static GridItem_t grid_item(unsigned i)
+{
+	GridItem_t g = { G_NONE, 0, 0, 0, 0 };
+
+	i += i && !util_heard();             /* no HEARD in this radio: its row is left out */
+	if (i < TOP_N)
+		g = TOP[i];
+	if (g.kind == G_APP)
+		while (MODULES_At(false, g.at) != MODULES_Find(MOD_HEARD))
+			g.at++;
+	return g;
+}
+
+/* UTILITIES' rows in their order: the apps with one of these words in their name, by the first row that has one. The
+ * other apps come after them, with four squares. */
+static const struct { const char *words; uint8_t icon, color; } UTIL[] = {
+	{ "FM RADIO", ISL_S_FM, 7 },
+	{ "WEATHER", ISL_S_WEATHER, 4 },
+	{ "BANK|ZONE", ISL_S_ZONES, 1 },         /* BANKS was ZONES until 1.8, and the store's is ZONES+ */
+	{ "SDR|SPECTRU|WATERFALL", ISL_S_SCOPE, 8 },
+	{ "THEME", ISL_S_THEME, 3 },
+	{ "COPY", ISL_S_COPY, 4 },
+	{ "AES|LOCKEE", ISL_S_LOCK, 9 },
+	{ "TEXT|CHAT|PAGER", ISL_S_TEXT, 1 },
+	{ "BT |BLE", ISL_S_BT, 0 },
+	{ "MORSE|CW ", ISL_S_MORSE, 8 },
+	{ "DMR|P25|NXDN|MPT|MDC|TONE|AUDIO|BEEP|RICK", ISL_S_VOICE, 5 },
+	{ "APRS|ANTENNA|SUB-GHZ|SAT|TNC|NEAR", ISL_S_TX, 0 },
+	{ "MARINE", ISL_S_ANCHOR, 4 },
+	{ "CHANNELS|FREQ|HAM REF", ISL_S_CHANNEL, 2 },
+	{ "TIMER", ISL_S_TIMER, 2 },
+	{ "METER|LEVEL|METRO", ISL_S_GAUGE, 7 },
+	{ "CALC", ISL_S_CALC, 6 },
+	{ "RADIO ID|FLASHMAP", ISL_S_ABOUT, 6 },
+	{ "BREAKOUT|DODGE|FOUR|MINE|SIEGE|REFLEX|BATTLE|SNAKE", ISL_S_GAME, 3 },
+};
+#define UTIL_N (sizeof UTIL / sizeof UTIL[0])
+
+static unsigned util_place(int k)        /* the k-th app's row in UTIL; UTIL_N: none */
+{
+	unsigned j = 0;
+
+	while (j < UTIL_N && !name_has(MODULES_At(false, k)->name, UTIL[j].words))
+		j++;
+	return j;
+}
+
+static uint8_t s_util[64], s_util_n;     /* the apps in that order, and how many there were (0: to be made) */
+static int util_app(int r)               /* row r: which of MODULES_At(false, ) */
+{
+	int n = MODULES_Count(false);
+
+	if (n > (int)sizeof s_util)
+		return r;
+	if (s_util_n != n) {
+		int at = 0;
+		for (unsigned j = 0; j <= UTIL_N; j++)
+			for (int k = 0; k < n; k++)
+				if (MODULES_At(false, k) != MODULES_Find(MOD_HEARD) && util_place(k) == j)
+					s_util[at++] = (uint8_t)k;
+		while (at < n)                   /* HEARD, past the last row */
+			s_util[at++] = 0;
+		s_util_n = (uint8_t)n;
+	}
+	return s_util[r];
+}
+
+/* The first page's rows: every section, then ABOUT (SEC_TOP). ISLAND leaves out what its menu's list opens, and
+ * has the battery's page (PAGE_BATT) */
+#define PAGE_BATT (SEC_TOP + 1)
+static const struct { uint8_t sec, icon, color; } ISL_PAGE[] = {
+	{ SEC_TX_PG,    ISL_S_TX,      2 },
+	{ SEC_DISP_PG,  ISL_S_DISPLAY, 0 },
+	{ SEC_POWER_PG, ISL_S_POWER,   5 },
+	{ PAGE_BATT,    ISL_S_BATTERY, 1 },
+	{ SEC_SYSTEM,   ISL_S_SYSTEM,  6 },
+	{ SEC_TOP,      ISL_S_ABOUT,   4 },
+};
+
+static int page_count(void) { return gUiStyle == UI_STYLE_ISLAND ? (int)(sizeof ISL_PAGE / sizeof ISL_PAGE[0]) : SEC_TOP + 1; }
+static int page_sec(int row) { return gUiStyle == UI_STYLE_ISLAND ? ISL_PAGE[row].sec : row; }
+
+static int page_row(int sec)             /* the row of a section, the first one's if it has none */
+{
+	for (int i = 0; i < page_count(); i++)
+		if (page_sec(i) == sec)
+			return i;
+	return 0;
+}
+
+/* The battery's page (ISLAND): the values of the top bar and SYSTEM INFO on one screen */
+static bool s_batt_page;
+static void menu_tiles(void)             /* the menu opens: ISLAND's list, or the first page */
+{
+	s_grid = gUiStyle == UI_STYLE_ISLAND;
+	s_grid_sel = 0;                      /* on CHANNEL */
+	s_util_n = 0;
+	s_batt_page = false;
+}
+
+static void draw_battery(bool full)
+{
+	int  pc = BATTERY_Raw() ? BATTERY_Percent() : -1;
+	bool low = BATTERY_Low();
+
+	if (pc < 0)
+		ISL_BatteryDraw(-1, 0, "No data", COLOR_SOFT, full);
+	else if (BATTERY_Charging())
+		ISL_BatteryDraw(pc, BATTERY_Millivolts(), "Charging", COLOR_RX, full);
+	else
+		ISL_BatteryDraw(pc, BATTERY_Millivolts(), low ? "Low" : pc < 40 ? "Fair" : "Good", low ? COLOR_TX : pc < 40 ? COLOR_WARN : COLOR_RX, full);
+}
+
+/* OFF or ON and nothing else: ISLAND shows a switch, and MENU turns it over */
+static bool menu_onoff(int id)
+{
+	return id == M_SCANADD ? s_mr && s_ch >= 0 : id >= M_SET0 && id < M_SETEND && SET_ITEMS[id - M_SET0].style == SET_CHOICES && SET_ITEMS[id - M_SET0].list == L_ONOFF;
+}
+
+static uint8_t menu_top(uint8_t sel, bool list)
+{
+	if (gUiStyle == UI_STYLE_ISLAND)
+		return sel < ISL_LIST_ROWS ? 0u : (uint8_t)(sel - ISL_LIST_ROWS + 1u);
+	return UI_MenuTopSys(sel, list);
+}
+
+static void menu_paint(const UiMenuSys_t *m)
+{
+	if (gUiStyle == UI_STYLE_ISLAND)
+		ISL_MenuDraw(m, s_redraw);
+	else
+		UI_MenuDrawSys(m, s_redraw);
 }
 
 static void draw_menu(void)
@@ -2585,11 +2917,15 @@ static void draw_menu(void)
 	char b[18];                          /* CH ZONES while choosing: a 12-letter name and " OUT" */
 	/* the small text at the right of each row on screen: a section's number range, an app's version, a setting's
 	 * value. On the stack, once per draw: .data and .bss fill the RAM region to its end (__bss_end = 0x22000) */
-	char rt[UI_MENU_LIST_ROWS][14];
+	char rt[UI_MENU_LIST_ROWS][ROW_TEXT];
 	char *p;
 
+	if (s_batt_page) {
+		draw_battery(s_redraw);
+		return;
+	}
 	m.edit = s_menu_edit != 0;
-	m.list = false;
+	m.list = m.raw_name = m.app = false;
 	m.note = 0;
 	m.warn = false;
 	m.cursor = -1;
@@ -2597,17 +2933,53 @@ static void draw_menu(void)
 	for (int r = 0; r < UI_MENU_LIST_ROWS; r++) {
 		m.name[r] = m.right[r] = 0;
 		m.num[r] = 0;
-		m.hidden[r] = false;
+		m.hidden[r] = m.raw[r] = m.onoff[r] = false;
+		m.icon[r] = m.color[r] = 0;
 	}
-	if (s_menu_sec < 0) {                /* the first page: the sections with their number ranges, then ABOUT */
+	if (s_grid && s_menu_sec < 0) {      /* ISLAND's menu: each row with its key */
 		m.title = "MENU";
-		m.count = (uint8_t)(SEC_TOP + 1);
-		m.sel = s_menu_page_sel;
-		m.top = UI_MenuTopSys(m.sel, false);
+		m.count = (uint8_t)grid_count();
+		if (s_grid_sel >= m.count)
+			s_grid_sel = 0;              /* an app went away */
+		m.sel = s_grid_sel;
+		m.top = menu_top(m.sel, false);
+		m.value = "";
+		for (int r = 0; r < ISL_LIST_ROWS && m.top + r < m.count; r++) {
+			GridItem_t g = grid_item((unsigned)(m.top + r));
+			m.name[r] = g.name;
+			m.icon[r] = (uint8_t)(g.icon + 1u);
+			m.color[r] = g.color;
+			if (m.top + r < 9) {
+				*put_num(rt[r], (unsigned)(m.top + r + 1)) = 0;
+				m.right[r] = rt[r];
+			}
+			if (m.top + r == m.sel && g.kind == G_SEC)
+				m.value = SEC_ABOUT[g.at];
+		}
+		if (s_menu_say) {                /* why an app did not open */
+			m.value = s_menu_say;
+			m.app = m.warn = true;
+		}
+	} else if (s_menu_sec < 0) {         /* the first page: the sections with their number ranges, then ABOUT */
+		m.title = gUiStyle == UI_STYLE_ISLAND ? "SETTINGS" : "MENU";
+		m.count = (uint8_t)page_count();
+		m.sel = (uint8_t)page_row(s_menu_page_sel);
+		s_menu_page_sel = (uint8_t)page_sec(m.sel);
+		m.top = menu_top(m.sel, false);
 		for (int r = 0; r < UI_MENU_SET_ROWS && m.top + r < m.count; r++) {
-			int i = m.top + r, a = i < SEC_TOP ? sec_first_num(i) : 0;
-			m.name[r] = i < SEC_TOP ? SECTIONS[i].name : "ABOUT";
-			if (i < SEC_TOP && sec_len(i)) {       /* "16-22", or "44" for one item */
+			int i = page_sec(m.top + r), a = i < SEC_TOP ? sec_first_num(i) : 0;
+			m.name[r] = i < SEC_TOP ? SECTIONS[i].name : i == PAGE_BATT ? "BATTERY" : "ABOUT";
+			if (gUiStyle == UI_STYLE_ISLAND) {     /* an icon, and a value where there is one */
+				m.icon[r] = (uint8_t)(ISL_PAGE[m.top + r].icon + 1u);
+				m.color[r] = ISL_PAGE[m.top + r].color;
+				if (i == PAGE_BATT && BATTERY_Raw()) {
+					p = put_num(rt[r], BATTERY_Percent());
+					*p++ = '%';
+					*p = 0;
+					m.right[r] = rt[r];
+				} else if (i == SEC_TOP)
+					m.right[r] = VERSION_Show();
+			} else if (i < SEC_TOP && sec_len(i)) {       /* "16-22", or "44" for one item */
 				p = put_num(rt[r], (unsigned)a);
 				if (sec_len(i) > 1) {
 					*p++ = '-';
@@ -2619,25 +2991,33 @@ static void draw_menu(void)
 				m.right[r] = VERSION_Show();
 		}
 		/* what the selected one holds; the apps' count */
-		if (m.sel < SEC_TOP && !SECTIONS[m.sel].items) {
-			copy_text(put_num(b, (unsigned)MODULES_Count(SECTIONS[m.sel].bt)), " APPS", 6);
+		if (s_menu_page_sel < SEC_TOP && !SECTIONS[s_menu_page_sel].items) {
+			copy_text(put_num(b, (unsigned)MODULES_Count(SECTIONS[s_menu_page_sel].bt)), " APPS", 6);
 			m.value = b;
 		} else
-			m.value = m.sel < SEC_TOP ? SEC_ABOUT[m.sel] : "VERSION, CREDITS";
+			m.value = s_menu_page_sel < SEC_TOP ? SEC_ABOUT[s_menu_page_sel] : s_menu_page_sel == PAGE_BATT ? "CHARGE, VOLTAGE" : "VERSION, CREDITS";
 	} else {
 		const Section_t *sec = &SECTIONS[s_menu_sec];
 		int first = sec_first_num(s_menu_sec);
-		m.title = s_menu_sec == SEC_DISP_PG ? "DISP/SOUND" : sec->name;   /* room for the item number after it */
+		bool util = s_menu_sec == SEC_APPS && gUiStyle == UI_STYLE_ISLAND;   /* icons in place of the numbers */
+		m.title = s_menu_sec == SEC_DISP_PG ? "DISP/SOUND" : util ? "UTILITIES" : sec->name;   /* room for the item number after it */
 		m.count = (uint8_t)sec_len(s_menu_sec);
 		m.sel = (uint8_t)sec_row(s_menu_sec, s_menu_sel);
 		/* APPS is a list: every value there is OPEN, so each app's version goes at the right of its row and the rows
 		 * go down to the bottom. Asking whether to delete one, or a message, brings the value back. */
 		m.list = !sec->items && !sec->bt && !s_menu_del && !s_menu_say && !s_menu_rst;
-		m.top = UI_MenuTopSys(m.sel, m.list);
+		m.top = menu_top(m.sel, m.list);
+		m.raw_name = !sec->items && !sec->bt && !util;
 		for (int r = 0; r < UI_MENU_LIST_ROWS && m.top + r < m.count; r++) {
 			int id = sec_item(s_menu_sec, m.top + r);
 			m.name[r] = menu_name(id);
-			m.num[r] = (uint8_t)(first + m.top + r);
+			m.num[r] = util ? 0 : (uint8_t)(first + m.top + r);
+			if (util) {
+				unsigned j = util_place(id - M_APP0);
+				m.icon[r] = (uint8_t)((j < UTIL_N ? UTIL[j].icon : (uint8_t)ISL_S_APPS) + 1u);
+				m.color[r] = j < UTIL_N ? UTIL[j].color : 8u;
+			}
+			m.raw[r] = id == M_NAME || id == M_CHNAME || id == M_ZONE || id == M_CHZONES || id >= M_APP0;
 			m.hidden[r] = id == M_REGION || id == M_TXLOCK || id == M_PCINST || id == M_BATRST;
 			if (id >= M_APP0 && menu_app(id)) {   /* the version: "V1.2", or the system's for an app built in */
 				ModRow_t mr;
@@ -2650,8 +3030,10 @@ static void draw_menu(void)
 					m.right[r] = rt[r];
 				} else if (!mod)
 					m.right[r] = VERSION_Show();
-			} else if (id < M_APP0)
+			} else if (id < M_APP0) {
 				m.right[r] = row_value(id, rt[r]);
+				m.onoff[r] = menu_onoff(id);
+			}
 		}
 		m.value = menu_value(s_menu_sel, b);
 		if (s_menu_rst) {
@@ -2675,7 +3057,7 @@ static void draw_menu(void)
 				*p++ = *q++;
 			*p = 0;
 			m.corner_warn = true;
-			UI_MenuDrawSys(&m, s_redraw);
+			menu_paint(&m);
 			return;
 		}
 		m.corner_warn |= s_menu_sel == M_REGION || s_menu_sel == M_TXLOCK || s_menu_sel == M_PCINST || s_menu_sel == M_BATRST;
@@ -2693,7 +3075,7 @@ static void draw_menu(void)
 		*p++ = q[0]; *p++ = q[1]; *p = 0;
 	} else
 		*p = 0;
-	UI_MenuDrawSys(&m, s_redraw);
+	menu_paint(&m);
 }
 
 /* A key wants the menu drawn now. If a whole screen is due anyway (s_redraw), it is left to the main loop, which draws it
@@ -2825,6 +3207,7 @@ static bool memory_put(uint16_t n, const Channel_t *ch)
 	if (s_mr && s_ch == (int)n) {
 		int next = ch ? (int)n : CHANNEL_Next(s_ch, +1);
 
+		dw_end();
 		if (next >= 0) {
 			channel_show(next);
 		} else {                           /* no channel left: back to VFO */
@@ -2851,6 +3234,9 @@ bool APP_MemoryRemove(uint16_t n) { return memory_put(n, 0); }
 #if SETTINGS_ENABLE_SAVE
 static void save_soon(void);
 #endif
+static void scan_end(void);
+
+static Screen_t s_app_from;              /* the menu or ABOUT (SYSTEM INFO): EXIT goes back there, else to the main screen */
 
 unsigned APP_Zone(unsigned side)
 {
@@ -2861,11 +3247,46 @@ bool APP_ZoneSet(unsigned zone)
 {
 	if (!s_zones || !s_mr || zone > s_zones || (zone && ZONES_Next(zone - 1u, -1, +1) < 0))
 		return false;
+	dw_end();                            /* the active side's VFO in gVfo: called from an app's tick too, not only by a key */
 	zone_apply(zone);
 #if SETTINGS_ENABLE_SAVE
 	save_soon();
 #endif
 	return true;
+}
+
+/* A zone chosen to be used at once: BANKS' keys and "!go b". See app/zone.h */
+const char *APP_ZoneUse(unsigned zone)
+{
+	static char name[ZONES_NAME_LEN + 1u];
+	int c;
+
+	if (!s_xf_ok || RADIO_State() == RADIO_TX || PROGRAM_Busy())
+		return "not possible now";
+	if (zone > s_zones)
+		return s_zones ? "no such bank" : "the radio has no banks";
+	if (zone && ZONES_Next(zone - 1u, -1, +1) < 0)
+		return "the bank is empty";
+	if (CHANNEL_Next(-1, +1) < 0)
+		return "the radio has no channels";
+	dw_end();                            /* or the end of a look put the old VFO back under the new channel's name */
+	scan_end();
+	if (!s_mr) {                         /* from a frequency: to the zone's channel at once, not to another one first */
+		c = s_ch >= 0 ? s_ch : s_ch_last[s_active];
+		if (zone && (c < 0 || !ZONES_Has(zone - 1u, (unsigned)c)))
+			c = ZONES_Next(zone - 1u, c, +1);
+		s_ch = c;
+		menu_change(M_MEM, 0);
+	}
+	zone_apply(zone);
+	s_app_from = SCREEN_MAIN;            /* an app that is left now: to the main screen, not to the menu it came from */
+	if (zone)
+		ZONES_Name(zone - 1u, name);
+	note(zone ? name : "ALL CHANNELS", COLOR_INFO);
+#if SETTINGS_ENABLE_SAVE
+	save_soon();
+#endif
+	return 0;
 }
 
 /* The table written (store/zones.h ZONES_Write) and read again; a side past the new count is in all channels. */
@@ -3194,7 +3615,7 @@ static void draw_tscan(bool full)
 	for (unsigned i = 0; i < 3; i++)
 		v.step[i] = STEPS[i];
 	v.sweep = -1;
-	v.value_color = COLOR_FAINT;
+	v.value_color = COLOR_DIM;
 	if (!s_copy_full) {
 		RadioTscan_t st = RADIO_TscanState();
 		uint16_t t = RADIO_TscanTone();
@@ -3209,7 +3630,7 @@ static void draw_tscan(bool full)
 		if (t)
 			tone_view(&v, t, tb);
 		else if (st == RADIO_TSCAN_LISTEN)
-			v.value = cp_seek(tb), v.value_color = COLOR_DIM;
+			v.value = cp_seek(tb), v.value_color = COLOR_SOFT;
 		else
 			v.value = "--";
 		if (st == RADIO_TSCAN_FOUND) {   /* what MENU replaces */
@@ -3223,11 +3644,11 @@ static void draw_tscan(bool full)
 				*p++ = *q++;
 			TONE_Format(p, s_tscan_tx0);
 			v.status = sb;
-			v.status_color = COLOR_DIM;
+			v.status_color = COLOR_SOFT;
 			v.k1 = "MENU", v.l1 = "SAVE", v.k2 = "*", v.l2 = "AGAIN";
 		} else {
 			v.status = st == RADIO_TSCAN_LISTEN ? "LISTENING" : "WAITING FOR A SIGNAL";
-			v.status_color = st == RADIO_TSCAN_LISTEN ? COLOR_WARN : COLOR_DIM;
+			v.status_color = st == RADIO_TSCAN_LISTEN ? COLOR_WARN : COLOR_SOFT;
 			v.k1 = "0", v.l1 = "UP CLOSE", v.k2 = "EXIT", v.l2 = "BACK";
 		}
 		UI_CopyDraw(&v, full);
@@ -3275,13 +3696,13 @@ static void draw_tscan(bool full)
 			if (t)
 				tone_view(&v, t, tb);
 			else if (st == FCOPY_LISTEN)
-				v.value = "NONE", v.value_color = COLOR_DIM;
+				v.value = "NONE", v.value_color = COLOR_SOFT;
 			else if (st == FCOPY_TONE)
-				v.value = cp_seek(tb), v.value_color = COLOR_DIM;
+				v.value = cp_seek(tb), v.value_color = COLOR_SOFT;
 			else
 				v.value = "--";
 		}
-		v.status_color = COLOR_DIM;
+		v.status_color = COLOR_SOFT;
 		if (s_cp_ed == 2) {
 			v.status = "REPLACE IT?", v.status_color = COLOR_WARN;
 			v.k1 = "MENU", v.l1 = "YES", v.k2 = "EXIT", v.l2 = "NO";
@@ -3407,6 +3828,11 @@ static ScanSkip_t s_skip __attribute__((section(".ram2.scanskip")));
 static void skip_clear(void)
 {
 	SCANSKIP_Clear(&s_skip, SYSTEM_Ms());
+	if (s_skip_zones) {
+		s_skip_zones = 0;
+		if (s_mr && SCAN_Active())
+			scan_map();
+	}
 }
 
 static bool skip_has(unsigned ch)        /* a channel skipped for now */
@@ -3422,6 +3848,23 @@ static bool map_any(const uint8_t *map)
 		if (map[n >> 3] & (CHANNEL_COUNT - n >= 8u ? 0xFFu : (1u << (CHANNEL_COUNT - n)) - 1u))
 			return true;
 	return false;
+}
+
+/* a channel that a scan of all channels leaves out for its zones: 1 all are marked, 2 all are marked or skipped for now, 0 not */
+static uint8_t zone_left(unsigned ch)
+{
+	uint8_t r = 0;
+
+	if (!(s_zone_skip | s_skip_zones))
+		return 0;
+	for (unsigned z = 0; z < s_zones; z++)
+		if (ZONES_Has(z, ch)) {
+			uint8_t k = s_zone_skip >> z & 1u ? 1u : s_skip_zones >> z & 1u ? 2u : 0u;
+			if (!k)
+				return 0;
+			r |= k;
+		}
+	return r > 1u ? 2u : r;
 }
 
 static bool skipped(uint32_t f)
@@ -3449,9 +3892,12 @@ static void sweep_end(void)
 		RADIO_ProbeEnd();                /* on gVfo */
 }
 
+static const char NOTE_ZONES[] = "ALL BANKS SCANNED";   /* every one is marked, or holds nothing else to scan */
+
 static void scan_map(void)
 {
 	unsigned z = zone_of(s_active);
+	uint8_t out[ZONES_BITS_LEN];
 	s_scan_fallback = false;
 	for (unsigned n = 0; n < CHANNEL_COUNT; n++) {
 		Channel_t ch;
@@ -3465,6 +3911,20 @@ static void scan_map(void)
 				s_scan_map[n >> 3] |= bit;
 		}
 	}
+	/* All channels: without those of the zones marked "Skip in scan", and of the ones skipped for now (ZONES_LeftOut). A side
+	 * in a zone scans that zone, marked or not. Were there none left, the marks are not looked at and it is said; when zones
+	 * are skipped for now it stays empty, and scan_next drops those first, as it does the channels' */
+	if (z || !ZONES_LeftOut(s_zones, s_zone_skip | s_skip_zones, out))
+		return;
+	for (unsigned i = 0; i < sizeof s_scan_map; i++)
+		out[i] = s_scan_map[i] & (uint8_t)~out[i];
+	if (!s_skip_zones && !map_any(out)) {
+		if (map_any(s_scan_map))
+			note(NOTE_ZONES, COLOR_INFO);
+		return;
+	}
+	for (unsigned i = 0; i < sizeof s_scan_map; i++)
+		s_scan_map[i] = out[i];
 }
 
 static const char NOTE_SKIPPED[] = "SKIPPED (1 UNDOES)";   /* shown only while key 1 does that (APP_Tick) */
@@ -3490,7 +3950,7 @@ static bool scan_next(void)
 			}
 			/* nothing left, and channels are skipped for now: the skips are dropped and the scan goes on with them all.
 			 * It ended here with a beep, and key 1 (which clears them) is a digit once no scan runs */
-			if (!map_any(s_skip.map))
+			if (!map_any(s_skip.map) && !s_skip_zones)
 				break;
 			skip_clear();
 			note(NOTE_UNSKIP, COLOR_INFO);
@@ -3693,6 +4153,50 @@ static void temp_skip(void)
 		note(NOTE_SKIPPED, COLOR_INFO);
 }
 
+/* Key 0 held on a stop, in a scan of all channels: not the channel but its zone, and with it what is in no other zone. A channel
+ * in several has them all skipped, or it would be scanned on. Until key 1, as a channel (skip_clear). */
+static bool zone_skips(void) { return s_mr && s_zones && !zone_of(s_active) && SCAN_Holding(); }
+
+static void zone_skip(void)
+{
+	static char t[22];
+	uint32_t zones = 0;
+	unsigned n = 0, last = 0;
+
+	if (!SCAN_Holding() || s_ch < 0) {
+		note("SCAN NOT HOLDING", COLOR_INFO);
+		return;
+	}
+	for (unsigned z = 0; z < s_zones; z++)
+		if (ZONES_Has(z, (unsigned)s_ch)) {
+			zones |= 1u << z;
+			last = z;
+			n++;
+		}
+	if (!n) {
+		note("IN NO BANK", COLOR_WARN);
+		return;
+	}
+	s_skip_zones |= zones;
+	if (n == 1u) {
+		char name[ZONES_NAME_LEN + 1u];
+		ZONES_Name(last, name);
+		copy_text(t, name, sizeof name);
+	} else
+		*put_num(t, n) = 0;
+	{
+		unsigned i = 0;
+		while (t[i])
+			i++;
+		copy_text(t + i, n > 1u ? " BANKS SKIPPED" : i > 9u ? " SKIP" : " SKIPPED", sizeof t - i);   /* a long name leaves no room */
+	}
+	scan_map();
+	SCAN_Skip();
+	scan_hop();
+	if (SCAN_Active() && s_skip_zones)       /* else nothing was left: scan_next's own note stays */
+		note(t, COLOR_INFO);
+}
+
 static void scan_start(int dir)
 {
 	uint8_t m = gStock.raw[SET_SCAN_MODE];
@@ -3756,7 +4260,7 @@ void APP_Scan(int dir)
 }
 
 int  APP_Scanning(void) { return !SCAN_Active() ? 0 : SCAN_Holding() ? 2 : 1; }
-bool APP_IsHome(void) { return home_open(); }
+bool APP_IsHome(void) { return false; }   /* for apps (MenuFeature_t): this build has no home app */
 
 /* The squelch held open while the key just pressed stays down (eq_tick ends it at the let-go): an app's MONITOR key */
 void APP_Monitor(void)
@@ -3784,7 +4288,7 @@ bool APP_MenuOpen(const char *section, int id)
 			int i = 0;
 			while (i < sec_len(sec) && sec_item(sec, i) != id)
 				i++;
-			if (i == sec_len(sec) || id == M_REGION || id == M_TXLOCK || id == M_HOME)
+			if (i == sec_len(sec) || id == M_REGION || id == M_TXLOCK)
 				return false;
 			s_go_row = (uint8_t)id;
 		}
@@ -3816,12 +4320,35 @@ static void save_soon(void);
 #endif
 static void app_open(const AppDef_t *a);
 
-/* The flashlight key, on every screen: off, on, strobe (stock 0x01E537C8: RAM 0x198C0+2831, mod 3) */
+/* LAMP of BUTTON MAP: off, on, strobe (stock 0x01E537C8: RAM 0x198C0+2831, mod 3). The flashlight key, pressed or held,
+ * does it on every screen when it is set to it; set to something else it leaves the light alone everywhere. */
 static void lamp_step(void)
 {
 	s_lamp_mode = (uint8_t)((s_lamp_mode + 1u) % 3u);
 	s_lamp_ms = 0;
 	IO_Lamp(s_lamp_mode != 0);
+}
+
+/* 5 held: SDR, by its name (a build without it may have it as an app, with any number); else SPECTRUM, or 0 */
+static const AppDef_t *sdr_app(void)
+{
+	for (int i = 0; i < MODULES_Count(false); i++) {
+		const AppDef_t *a = MODULES_At(false, i);
+
+		if (a->name[0] == 'S' && a->name[1] == 'D' && a->name[2] == 'R' && !a->name[3])
+			return a;
+	}
+	return MODULES_Find(MOD_SPECTRUM);
+}
+
+/* A key of BUTTON MAP held on the main screen. MONITOR: open while it is held (eq_tick) */
+static void key_hold(KEY_Code_t k, int b)
+{
+	if (s_key_act[b] == KA_MONITOR) {
+		s_mon_held = k;
+		RADIO_Monitor(true);
+	} else
+		key_do(b);
 }
 
 /* Held, or F then the key, on the main screen: the UV-K5's (egzumer's) layout where this radio has the same thing,
@@ -3845,7 +4372,7 @@ static bool key_fn(KEY_Code_t k, bool held)
 	case KEY_2: key_action(KA_AB); return true;
 	case KEY_3: key_action(KA_VM); return true;
 	case KEY_4: copy_start(true); return true;   /* FREQ COPY, as the UV-K5 */
-	case KEY_5: app_open(MODULES_Find(MOD_SPECTRUM)); return true;
+	case KEY_5: app_open(sdr_app()); return true;
 	case KEY_6:
 		key_action(KA_POWER);
 		if (!gVfo.rx_only)               /* receive only: KA_POWER said TX OFF */
@@ -3877,21 +4404,17 @@ static bool key_fn(KEY_Code_t k, bool held)
 		RADIO_Beep(400, 120);
 #endif
 		return true;
-	case KEY_HASH:                       /* held: scan (# tapped is F, taken before this) */
-		if (held)
-			key_action(KA_SCAN);
+	case KEY_HASH:                       /* held: F stays on (# tapped is F, taken before this) */
+		if (held) {
+			s_flock = s_fkey = true;
+			note("F LOCKED: # ENDS IT", COLOR_WARN);
+		}
 		return held;
 	case KEY_STAR:                       /* F then *: nothing now (was TONE SCAN: FREQ COPY's 0); held is the key lock */
 		return true;
 	case KEY_ACT_AB: case KEY_ACT_VM: case KEY_ACT_MENU:
 		if (held) {                      /* BUTTON MAP */
-			int b = k == KEY_ACT_AB ? K_AB : k == KEY_ACT_VM ? K_VM : K_MENU;
-			uint8_t a = s_key_act[b];
-			if (a == KA_MONITOR) {
-				s_mon_held = k;          /* open while held (eq_tick) */
-				RADIO_Monitor(true);
-			} else
-				key_do(b);
+			key_hold(k, k == KEY_ACT_AB ? K_AB : k == KEY_ACT_VM ? K_VM : K_MENU);
 			return true;
 		}
 		if (k == KEY_ACT_MENU)
@@ -3900,7 +4423,9 @@ static bool key_fn(KEY_Code_t k, bool held)
 		return true;
 	case KEY_ACT_UP: key_action(KA_SQL_UP); return true;
 	case KEY_ACT_DOWN: key_action(KA_SQL_DOWN); return true;
-	case KEY_ACT_EXIT: return true;      /* F off, nothing else */
+	case KEY_ACT_EXIT:                   /* F off, nothing else */
+		s_flock = false;
+		return true;
 	default: return false;
 	}
 }
@@ -3911,6 +4436,10 @@ static void key_main(KEY_Code_t k)
 
 	if (KEY_IS_LONG(k) && !s_entry_len && !s_tscan && !SCAN_Active()) {
 		key_fn(KEY_BASE(k), true);
+		return;
+	}
+	if (k == KEY_LONG(KEY_0) && SCAN_Active()) {   /* only where key_holds waits for it */
+		zone_skip();
 		return;
 	}
 	k = KEY_BASE(k);                     /* while typing or scanning, a held key is the key */
@@ -3936,7 +4465,7 @@ static void key_main(KEY_Code_t k)
 			SCAN_Stop();                 /* any key, EXIT too, stays on the channel or frequency the scan was on (personal
 			                              * build, 2026-12-18; EXIT went back where the scan started) */
 			if (k == KEY_ACT_EXIT)
-				note("SCAN STOPPED", COLOR_DIM);
+				note("SCAN STOPPED", COLOR_SOFT);
 		}
 		return;
 	}
@@ -3973,6 +4502,7 @@ static void key_main(KEY_Code_t k)
 	else if (k == KEY_ACT_MENU) {
 		s_menu_edit = 0;
 		s_menu_sec = -1;
+		menu_tiles();
 		go(SCREEN_MENU);
 	} else if (k == KEY_ACT_BW) {
 		menu_change(M_BW, +1);           /* W, N, and WFM where the FM receiver reaches (it tunes) */
@@ -4023,16 +4553,20 @@ static void about_box(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t fill)
 	ST7735S_FillRect((uint8_t)(x + w - 1), (uint8_t)(y + h - 1), 1, 1, COLOR_BG);
 }
 
-static uint8_t about_pill(uint8_t x, uint8_t y, const char *t, uint16_t fill, uint16_t fg)
+/* a tile: the label dim at the left, the value at the right; returns the y for the next one */
+/* text from x, or ending at x1 (when it is not 0) */
+static void about_text(const char *s, uint8_t x, uint8_t x1, uint8_t y, uint16_t c, uint16_t tint)
 {
-	uint8_t w = (uint8_t)(6u * about_len(t) + 3u);
+	unsigned w = gUiStyle == UI_STYLE_ISLAND ? ISL_TextWidth(s) : 6u * about_len(s);
 
-	about_box(x, y, w, 9, fill);
-	UI_PrintString(t, (uint8_t)(x + 2), (uint8_t)(y + 1), fg, fill, 1);
-	return (uint8_t)(x + w);
+	if (x1)
+		x = (uint8_t)(x1 - w);
+	if (gUiStyle == UI_STYLE_ISLAND)
+		ISL_Text(x, y, (uint8_t)w, s, c, tint, false);
+	else
+		UI_PrintString(s, x, y, c, tint, 1);
 }
 
-/* a tile: the label dim at the left, the value at the right; returns the y for the next one */
 static uint8_t about_tile(uint8_t y, const char *label, const char *value, uint16_t tint)
 {
 	char a[22];
@@ -4052,11 +4586,11 @@ static uint8_t about_tile(uint8_t y, const char *label, const char *value, uint1
 			cut = room;
 	}
 	about_box(2, y, 124, h, tint);
-	UI_PrintString(label, 5, (uint8_t)(y + 2), COLOR_DIM, tint, 1);
+	about_text(label, 5, 0, (uint8_t)(y + 2), COLOR_SOFT, tint);
 	for (unsigned i = 0; i < cut && i < sizeof a - 1u; i++)
 		a[i] = value[i];
 	a[cut < sizeof a - 1u ? cut : sizeof a - 1u] = 0;
-	UI_PrintString(a, (uint8_t)(123u - 6u * about_len(a)), (uint8_t)(y + 2), COLOR_TEXT, tint, 1);
+	about_text(a, 0, 123, (uint8_t)(y + 2), COLOR_TEXT, tint);
 	if (two) {
 		const char *r = value + cut;
 		while (*r == ' ')
@@ -4067,7 +4601,7 @@ static uint8_t about_tile(uint8_t y, const char *label, const char *value, uint1
 		for (unsigned i = 0; i < n; i++)
 			a[i] = r[i];
 		a[n] = 0;
-		UI_PrintString(a, (uint8_t)(123u - 6u * n), (uint8_t)(y + 11), COLOR_TEXT, tint, 1);
+		about_text(a, 0, 123, (uint8_t)(y + 11), COLOR_TEXT, tint);
 	}
 	return (uint8_t)(y + h + 3u);
 }
@@ -4075,32 +4609,48 @@ static uint8_t about_tile(uint8_t y, const char *label, const char *value, uint1
 /* a key and what it does: the key in an accent pill, the words after it */
 static uint8_t about_key(uint8_t y, const char *key, const char *what, uint16_t color)
 {
-	uint8_t x = about_pill(4, y, key, COLOR_ACCENT, COLOR_BG);
+	uint8_t x = UI_Tag(4, y, key, COLOR_ACCENT, COLOR_BG, COLOR_BG);
 
 	UI_PrintString(what, (uint8_t)(x + 4), (uint8_t)(y + 1), color, COLOR_BG, 1);
-	return (uint8_t)(y + 11u);
+	return (uint8_t)(y + (gUiStyle == UI_STYLE_ISLAND && !DEBUGGING ? 12u : 11u));
 }
 
 static void draw_about(void)
 {
-	uint16_t tint = about_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
+	uint16_t tint = gUiStyle == UI_STYLE_ISLAND ? COLOR_BG : about_mix(COLOR_BG, COLOR_ACCENT, 1, 6);
 	const char *v = VERSION_Show();
 	uint8_t y;
 
 	ST7735S_FillRect(0, 0, 128, 128, COLOR_BG);
 	UI_TitleBar("ABOUT", 0);
 	about_box(2, 14, 124, 24, tint);     /* the name, and the version in a pill under it */
-	UI_PrintString(FW_NAME, (uint8_t)(64u - 3u * about_len(FW_NAME)), 17, COLOR_ACCENT, tint, 1);
-	about_pill((uint8_t)(64u - (6u * about_len(v) + 3u) / 2u), 27, v, COLOR_RX, COLOR_BG);
+	/* the edition's name (2026-12-24): BAND in the accent's blue, IT in white, as its start screen. Built on OPEN-UV5R-MINI,
+	 * whose name the other screens and the update keep (FW_NAME) */
+	if (gUiStyle == UI_STYLE_ISLAND) {
+		UI_PrintString("BAND", 46, 17, COLOR_ACCENT, tint, 1);
+		UI_PrintString("IT", 70, 17, COLOR_TEXT, tint, 1);
+	} else
+		UI_PrintString(FW_NAME, (uint8_t)(64u - 3u * about_len(FW_NAME)), 17, COLOR_ACCENT, tint, 1);
+	ISL_Tag((uint8_t)(64u - ISL_TagWidth(14, v) / 2u), 26, 14, v, COLOR_RX, COLOR_BG, tint);   /* it has small letters */
 	y = about_tile(41, "RADIO", VERSION_Radio(), tint);
 	y = about_tile(y, "BUILD", VERSION_Build(), tint);
+	if (gUiStyle == UI_STYLE_ISLAND) {   /* what the keys do here, apart from what it says */
+		bool info = MODULES_Find(MOD_SYSINFO) != 0;
+#if DEBUGGING
+		(void)ISL_KeyBar(gDebug ? info ? "MENU DEBUG ON\n1 SYSTEM INFO\n* RESCUE|EXIT BACK" : "MENU DEBUG ON\n* RESCUE|EXIT BACK"
+		                        : info ? "MENU DEBUG OFF\n1 SYSTEM INFO\n* RESCUE|EXIT BACK" : "MENU DEBUG OFF\n* RESCUE|EXIT BACK");
+#else
+		(void)ISL_KeyBar(info ? "1 SYSTEM INFO\n* RESCUE|EXIT BACK" : "* RESCUE|EXIT BACK");
+#endif
+		return;
+	}
 	y = (uint8_t)(y + 2u);
 #if DEBUGGING
-	y = about_key(y, "MENU", gDebug ? "DEBUG ON" : "DEBUG OFF", gDebug ? COLOR_WARN : COLOR_DIM);
+	y = about_key(y, "MENU", gDebug ? "DEBUG ON" : "DEBUG OFF", gDebug ? COLOR_WARN : COLOR_SOFT);
 #endif
-	y = about_key(y, "*", "RESCUE MODE", COLOR_DIM);   /* every build since 1.0.0 (Sean) */
+	y = about_key(y, "*", "RESCUE MODE", COLOR_SOFT);   /* every build since 1.0.0 (Sean) */
 	if (MODULES_Find(MOD_SYSINFO))
-		(void)about_key(y, "1", "SYSTEM INFO", COLOR_DIM);
+		(void)about_key(y, "1", "SYSTEM INFO", COLOR_SOFT);
 	UI_KeyLine("|EXIT BACK", 116);       /* the other keys go back too (personal build: the key line of every screen) */
 }
 
@@ -4135,6 +4685,15 @@ static void reboot_to_rescue(void)
 /* ------------------------------------------------------------------------------------------- apps (app/apps.h) */
 static const AppDef_t *s_app;            /* the app open (SCREEN_APP) */
 
+/* The side leaves its VFO for a channel: where the VFO was, for when it comes back (as menu_change M_MEM) */
+static void vfo_keep(void)
+{
+	if (s_mr)
+		return;
+	s_vfo_keep[s_active] = gVfo;
+	s_vfo_kept[s_active] = true;
+}
+
 /* ---- for the apps (app/apps.h): the selected side, as the main screen's keys change it */
 bool        APP_ChannelMode(void) { return s_mr; }
 int         APP_Channel(void) { return s_mr ? s_ch : -1; }
@@ -4142,6 +4701,7 @@ const char *APP_ChannelName(void) { return s_ch_name; }
 
 void APP_SetChannelMode(bool mr)
 {
+	dw_end();
 	scan_end();
 	if (mr != s_mr)
 		menu_change(M_MEM, 0);
@@ -4150,6 +4710,7 @@ void APP_SetChannelMode(bool mr)
 
 void APP_Step(int dir)                   /* the next channel, or a frequency step */
 {
+	dw_end();
 	scan_end();
 	if (s_mr)
 		channel_show(ch_next(s_ch, dir));
@@ -4161,7 +4722,9 @@ bool APP_TuneChannel(int n)              /* 0-based; false if the slot is empty 
 {
 	if (!s_xf_ok || n < 0 || n >= (int)CHANNEL_COUNT || CHANNEL_Next(n - 1, +1) != n)
 		return false;
+	dw_end();
 	scan_end();
+	vfo_keep();
 	s_mr = true;
 	channel_show(n);
 	return true;
@@ -4171,6 +4734,7 @@ bool APP_TuneFreq(uint32_t f)            /* VFO mode; false outside the receiver
 {
 	if (!FREQ_OK(f))
 		return false;
+	dw_end();
 	scan_end();
 	if (s_mr)
 		menu_change(M_MEM, 0);
@@ -4213,14 +4777,14 @@ bool APP_CopySave(uint32_t f, uint16_t tone, int ch)
 	gVfo = keep;
 	return false;
 }
-static Screen_t s_app_from;              /* the menu or ABOUT (SYSTEM INFO): EXIT goes back there, else to the main screen */
 static bool s_ptt_here;                  /* this PTT press transmits on the selected side (it left the spectrum) */
 
-/* ---- receptions, for HEARD */
+/* ---- receptions, for HEARD: a fixed list (HEARD_MAX rows, one a channel), so it never grows however long the radio
+ * is on. In .bss, as RAM2 is full: 20 rows are 324 bytes of the main RAM's ~10 KB free (2026-12-22) */
 static struct {
 	Reception_t h[HEARD_MAX];
 	uint8_t n;
-} s_heard __attribute__((section(".ram2.heard")));
+} s_heard;
 
 /* when each channel and frequency was last heard, for the main screen: the 48 heard last */
 #define SINCE_MAX 48u
@@ -4288,12 +4852,23 @@ static void heard_tick(void)
 	if (ms - APP_TICK_MS < 500u) {       /* long enough: a new one, unless it goes on within 5 s of the last */
 		bool same = s_heard.n && h->freq == gVfo.freq && gAppsUptimeMs - h->end < 5000u;
 		if (!same) {
-			for (unsigned i = HEARD_MAX - 1u; i; i--)
-				s_heard.h[i] = s_heard.h[i - 1u];
-			if (s_heard.n < HEARD_MAX)
+			/* one row a channel (in VFO a frequency): heard again, its row comes to the top with the new time and
+			 * length; not there, a new row, the oldest dropping off a full list */
+			unsigned j = 0;
+			while (j < s_heard.n && !(ch >= 0 ? s_heard.h[j].ch == ch
+			                                  : s_heard.h[j].ch < 0 && s_heard.h[j].freq == gVfo.freq))
+				j++;
+			uint8_t times = j < s_heard.n ? s_heard.h[j].times : 0u;
+
+			if (j == s_heard.n && s_heard.n < HEARD_MAX)
 				s_heard.n++;
+			if (j >= s_heard.n)
+				j = s_heard.n - 1u;
+			for (; j; j--)
+				s_heard.h[j] = s_heard.h[j - 1u];
 			h->freq = gVfo.freq;
 			h->len_ms = 0;
+			h->times = (uint8_t)(times < 255u ? times + 1u : 255u);
 		}
 		h->len_ms += 500u;
 		h->ch = ch;
@@ -4395,12 +4970,14 @@ void APP_Evicted(const AppDef_t *a)
 	SERIAL_Reset(a);                     /* and the cable is not its session any more (app/serial.c) */
 	IO_Reset(a);                       /* the pins, the wire and the clock are the radio's again (app/io.c) */
 	LIGHT_Reset(s_light_on);          /* the flashlight and LEDs off, the backlight as it was (app/light.c) */
+	s_lamp_mode = 0;                     /* or a strobe would start again by itself */
 	RF_Reset(a);
 	APPDATA_Reset(a);                    /* nor does its record follow it out of the run slot (app/appdata.c) */
 }
 
 uint8_t *SCRATCH_Get(uint32_t *len)
 {
+	PIC_ScratchLost();                   /* the remote's rich picture, if it had it (app/monpic.h) */
 	APP_BackgroundEnd();                 /* who had it */
 	PROGRAM_SectorDrop();                /* a picture or a font being written: its sector to the flash first (app/program.c) */
 	s_scratch_by = s_leaving ? s_leaving : s_app ? s_app : s_bg;
@@ -4412,12 +4989,18 @@ static void app_close(AppsResult_t r);
 
 uint8_t *SCRATCH_ForProgram(void)
 {
+	PIC_ScratchLost();
 	if (s_scratch_by && s_scratch_by == s_bg)
 		APP_BackgroundEnd();
 	else if (s_scratch_by && s_scratch_by == s_app && !s_leaving)
 		app_close(APPS_EXIT);            /* an app that is open (or paused for a call) and has it */
 	s_scratch_by = 0;
 	return gScratch;
+}
+
+uint8_t *SCRATCH_ForPicture(void)
+{
+	return s_scratch_by || UPD_Busy() || PROGRAM_SectorHeld() ? 0 : gScratch;
 }
 
 bool APP_Background(void (*tick)(bool run))
@@ -4434,6 +5017,7 @@ bool APP_Background(void (*tick)(bool run))
 
 static void app_leave(const AppDef_t *a)
 {
+	LIVE_App(0);                         /* its data (app/live.h); each says so itself in leave() too */
 	if (s_app_scan) {                    /* a scan it started ends with it */
 		s_app_scan = false;
 		SCAN_Stop();
@@ -4460,6 +5044,7 @@ static void app_leave(const AppDef_t *a)
 	SERIAL_Reset(a);
 	IO_Reset(a);                       /* the pins, the wire and the clock are the radio's again (app/io.c) */
 	LIGHT_Reset(s_light_on);          /* the flashlight and LEDs off, the backlight as it was (app/light.c) */
+	s_lamp_mode = 0;                     /* or a strobe would start again by itself */
 	RF_Reset(a);
 	APPDATA_Reset(a);                    /* its bytes stay in the flash, but not open to it any more (app/appdata.c) */
 	if (a && s_bg != a)
@@ -4616,17 +5201,14 @@ static const AppDef_t *app_ready(const AppDef_t *a)
 	return a;
 }
 
-/* the open app is the home app */
-static bool home_open(void)
-{
-	return s_app && HOME_Get() && MODULES_Id(s_app) == HOME_Get();
-}
-
 static void app_open(const AppDef_t *a)
 {
 	ModRow_t r;
 
 	mode_stop();                         /* its RAM is the apps' */
+#if SETTINGS_ENABLE_SAVE
+	keep_write();
+#endif
 	AUDIO_Release();                     /* the wire is the app's, if it wants it */
 	if (!a) {                            /* not in this radio */
 		note("APP NOT INSTALLED", COLOR_WARN);
@@ -4671,10 +5253,6 @@ static void app_open(const AppDef_t *a)
 	APPDATA_Open(a);                     /* and its own bytes in the flash, if it is on the shelf (app/appdata.c) */
 	LAUNCH_Opening(a);                   /* a message another app left for it (app/launch.c) */
 	a->enter();
-	{
-		uint8_t id = MODULES_Id(a);
-		s_home_ask = id && s_app_from != SCREEN_APP && id != HOME_Get() && MODULES_Home(id) && !HOME_Asked(id);
-	}
 	go(SCREEN_APP);
 }
 
@@ -4748,8 +5326,8 @@ static void bt_pair_tick(void)
 	if (BT_Pairable() && BT_PairState() == BT_PAIR_PAIRED) {
 		note("PHONE PAIRED", COLOR_ACCENT);
 		BT_SetPairable(false);
-	} else if (BT_Pairable() && (int32_t)(gAppsUptimeMs - s_pair_ms) >= 0)
-		BT_SetPairable(false);
+	} else if (BT_Pairable() && pk < 0 && (int32_t)(gAppsUptimeMs - s_pair_ms) >= 0)
+		BT_SetPairable(false);           /* not under a code being typed: the link would be ended 20 s after it began (bt_le.c) */
 	if (pk >= 0) {                       /* typed on the phone */
 		for (int i = 10; i >= 5; i--, pk /= 10)
 			pin[i] = (char)('0' + pk % 10);
@@ -4829,6 +5407,7 @@ static void app_close(AppsResult_t r)
 		RADIO_Apply();
 		go(SCREEN_MAIN);
 	} else if (r == APPS_CHANNEL && gAppsChannel >= 0) {
+		vfo_keep();
 		s_mr = true;
 		channel_show(gAppsChannel);
 		go(SCREEN_MAIN);
@@ -4859,12 +5438,6 @@ static void menu_enter(void)
 #endif
 	case M_ABOUT:
 		go(SCREEN_ABOUT);
-		return;
-	case M_TASKS:
-		if (MODULES_Find(MOD_TASKS)) {
-			over_end();
-			app_open(MODULES_Find(MOD_TASKS));
-		}
 		return;
 	case M_BTNMAP:
 		menu_open(SEC_MAP, M_EQ_PRESS);
@@ -5119,11 +5692,70 @@ static void batcal_reset(void)
 #endif
 }
 
+/* ISLAND's list: UP and DOWN go through it and round, 1-9 open that row, # the settings, 0 and * go five rows down or up. */
+static void key_grid(KEY_Code_t k)
+{
+	int d = KEY_Digit(k);
+	unsigned n = grid_count();
+	GridItem_t g = { G_NONE, 0, 0, 0, 0 };
+
+	if (k == KEY_ACT_EXIT) {
+		menu_leave();
+		return;
+	}
+	if (k == KEY_ACT_UP || k == KEY_ACT_DOWN)
+		s_grid_sel = (uint8_t)((s_grid_sel + (k == KEY_ACT_UP ? n - 1u : 1u)) % n);
+	else if (k == KEY_0)                 /* a screenful down, or up */
+		s_grid_sel = (uint8_t)(s_grid_sel + ISL_LIST_ROWS < n ? s_grid_sel + ISL_LIST_ROWS : n - 1u);
+	else if (k == KEY_STAR)
+		s_grid_sel = (uint8_t)(s_grid_sel > ISL_LIST_ROWS ? s_grid_sel - ISL_LIST_ROWS : 0);
+	else if (d >= 1 || k == KEY_HASH || k == KEY_ACT_MENU) {
+		unsigned i = d >= 1 ? (unsigned)d - 1u : s_grid_sel;
+		if (k == KEY_HASH)
+			for (i = 0; grid_item(i).kind != G_SETTINGS; i++)
+				;
+		g = grid_item(i);
+		if (g.kind != G_NONE)
+			s_grid_sel = (uint8_t)i;
+	}
+
+	switch (g.kind) {
+	case G_APP:
+		s_menu_sel = (uint8_t)(M_APP0 + g.at);
+		menu_enter();
+		break;
+	case G_SEC:
+		s_grid = false;
+		s_grid_from = true;
+		menu_open(g.at, sec_item(g.at, 0));
+		break;
+	case G_SETTINGS:
+		s_grid = false;
+		s_menu_page_sel = (uint8_t)page_sec(0);
+		s_redraw = true;
+		break;
+	default: break;
+	}
+	if (s_screen == SCREEN_MENU)
+		menu_show();
+}
+
 static void key_menu(KEY_Code_t k)
 {
 	int d = KEY_Digit(k);
 
 	s_menu_say = 0;
+	if (s_batt_page) {
+		if (KEY_BASE(k) == KEY_ACT_EXIT) {
+			s_batt_page = false;
+			s_redraw = true;
+		}
+		return;
+	}
+	if (s_grid && s_menu_sec < 0) {
+		key_grid(KEY_BASE(k));
+		return;
+	}
 	if (s_menu_rst) {
 		s_menu_rst = false;
 		if (k == KEY_ACT_MENU)
@@ -5139,10 +5771,30 @@ static void key_menu(KEY_Code_t k)
 		return;
 	}
 	if (k == KEY_LONG(KEY_ACT_EXIT)) {
+		ModRow_t r;
 		s_menu_num_len = 0;
 		s_menu_del = menu_on_app();
+		if (s_menu_del && MODULES_RowOf(menu_app(s_menu_sel), &r) && MODULES_Firmware(&r)) {
+			s_menu_del = false;          /* the firmware's own app: no DELETE? to say yes to (UPD_Delete refuses it too) */
+			s_menu_say = "PART OF THE FIRMWARE";
+			RADIO_Beep(400, 120);
+		}
 		menu_show();
 		return;
+	}
+
+	if (s_menu_sec == SEC_APPS && gUiStyle == UI_STYLE_ISLAND && (d >= 0 || k == KEY_STAR)) {   /* as in the menu's list */
+		int n = sec_len(SEC_APPS), at = sec_row(SEC_APPS, s_menu_sel);
+		if (d > n)
+			return;
+		at = d >= 1 ? d - 1 : d == 0 ? at + ISL_LIST_ROWS : at - ISL_LIST_ROWS;
+		s_menu_sel = sec_item(SEC_APPS, at < 0 ? 0 : at < n ? at : n - 1);
+		if (d < 1) {
+			menu_show();
+			return;
+		}
+		k = KEY_ACT_MENU;
+		d = -1;
 	}
 
 	/* An item number typed on any page (not while a value is edited): two digits, or one and MENU */
@@ -5166,16 +5818,22 @@ static void key_menu(KEY_Code_t k)
 	}
 
 	if (s_menu_sec < 0) {                /* the first page */
-		if (k == KEY_ACT_EXIT)
+		s_grid_from = false;
+		if (k == KEY_ACT_EXIT && gUiStyle == UI_STYLE_ISLAND) {
+			s_grid = true;               /* back to the list */
+			s_redraw = true;
+		} else if (k == KEY_ACT_EXIT)
 			menu_leave();
 		else if (k == KEY_ACT_MENU) {
-			if (s_menu_page_sel >= SEC_TOP)
+			if (s_menu_page_sel == PAGE_BATT) {
+				s_batt_page = true;
+				s_redraw = true;
+			} else if (s_menu_page_sel >= SEC_TOP)
 				go(SCREEN_ABOUT);
 			else
 				menu_open(s_menu_page_sel, sec_item(s_menu_page_sel, 0));
 		} else if (k == KEY_ACT_UP || k == KEY_ACT_DOWN)
-			s_menu_page_sel = (uint8_t)((s_menu_page_sel + SEC_TOP + 1 + (k == KEY_ACT_UP ? -1 : 1))
-			                            % (SEC_TOP + 1));
+			s_menu_page_sel = (uint8_t)page_sec((page_row(s_menu_page_sel) + page_count() + (k == KEY_ACT_UP ? -1 : 1)) % page_count());
 		if (s_screen == SCREEN_MENU)
 			menu_show();
 		return;
@@ -5192,8 +5850,11 @@ static void key_menu(KEY_Code_t k)
 		else {
 			s_menu_page_sel = (uint8_t)s_menu_sec;
 			s_menu_sec = -1;
+			s_grid = gUiStyle == UI_STYLE_ISLAND && (s_grid_from || page_sec(page_row(s_menu_page_sel)) != s_menu_page_sel);
 			s_redraw = true;
 		}
+	} else if (k == KEY_ACT_MENU && gUiStyle == UI_STYLE_ISLAND && !s_menu_edit && menu_onoff(s_menu_sel)) {
+		menu_change(s_menu_sel, +1);
 	} else if (k == KEY_ACT_MENU) {
 		menu_enter();
 		if (s_screen != SCREEN_MENU)
@@ -5263,6 +5924,7 @@ static KEY_Code_t s_key_held = KEY_INVALID;
 static struct { KEY_Code_t k; uint16_t ms; } s_mon_keys[MON_KEYS];
 static uint8_t s_mon_w, s_mon_r;         /* counts of keys put in and done with */
 static uint16_t s_mon_gap;
+static bool s_key_remote;                /* the key down now came from the PC, not from the keypad (key_event) */
 
 void APP_MonKey(KEY_Code_t k, uint16_t ms)
 {
@@ -5285,6 +5947,7 @@ static KEY_Code_t mon_key(KEY_Code_t raw)
 	if (s_mon_r == s_mon_w)
 		return raw;
 	raw = s_mon_keys[s_mon_r % MON_KEYS].k;
+	s_key_remote = true;
 	if (*ms > APP_TICK_MS)
 		*ms = (uint16_t)(*ms - APP_TICK_MS);
 	else {
@@ -5293,20 +5956,28 @@ static KEY_Code_t mon_key(KEY_Code_t raw)
 	}
 	return raw;
 }
+#define KEY_REMOTE s_key_remote
+#else
+#define KEY_REMOTE false
 #endif
 static bool       s_wait_release;
+static bool       s_key_dark;            /* the key down now only lit a dark screen: it is no one's (APP_Tick) */
 
 /* Most keys act when pressed. Keys with a second job held act when let go if they were let go soon enough, or as
- * KEY_LONG(key) once held KEY_LONG_MS (as on the UV-K5): the lamp (help), * (held: the key lock, printed on the key),
- * and on the main screen the digits, # (F; held: scan) and the keys with a hold in BUTTON MAP (key_fn); EXIT on an app in the menu (held: delete it). */
+ * KEY_LONG(key) once held KEY_LONG_MS (as on the UV-K5): EXIT (held: the key help; on an app in the menu: delete it),
+ * the lamp with LAMP HOLD set, * (held: the key lock, printed on the key), and on the main screen the digits, # (F;
+ * held: F lock) and the keys with a hold in BUTTON MAP (key_fn). */
 static bool key_holds(KEY_Code_t k)
 {
-	if (k == KEY_STAR || k == KEY_ACT_LAMP)
+	if (k == KEY_STAR || (k == KEY_ACT_LAMP && s_key_act[K_LAMPHOLD] != KA_NONE))
 		return true;
-	if (s_screen == SCREEN_MENU && k == KEY_ACT_EXIT)
-		return menu_on_app() && !s_menu_del && !s_menu_num_len;
-	if (s_screen == SCREEN_MAIN && SCAN_Active())
-		return false;                    /* scanning: a key stops it when it goes down, not when let go (personal build) */
+	if (s_screen == SCREEN_MAIN && SCAN_Active())   /* scanning: a key stops it when it goes down, not when let go (personal
+	                                      * build); 0 skips the channel, held its zone */
+		return k == KEY_0 && zone_skips();
+	if (k == KEY_ACT_EXIT)               /* not where it answers a question or closes the help. UPDATE takes only a key that
+	                                      * is down (updater.c key): let go, its EXIT for LATER was not heard */
+		return s_screen != SCREEN_HELP && !(s_screen == SCREEN_MENU && (s_menu_del || s_menu_rst || s_menu_num_len))
+		       && !(s_screen == SCREEN_APP && s_app == &APP_UPDATE);
 	return s_screen == SCREEN_MAIN && (KEY_Digit(k) >= 0 || k == KEY_HASH || (k == KEY_ACT_AB && s_key_act[K_AB])
 	                                   || (k == KEY_ACT_VM && s_key_act[K_VM]) || (k == KEY_ACT_MENU && s_key_act[K_MENU]));
 }
@@ -5339,6 +6010,12 @@ static KEY_Code_t key_event(void)
 	k = cand_ms >= KEY_DEBOUNCE_MS ? cand : last;
 
 	s_key_held = k;
+	if (k == KEY_INVALID) {
+		s_key_dark = false;
+#if MON_ENABLE
+		s_key_remote = false;
+#endif
+	}
 	if (s_wait_release) {                    /* a key held since power-on: nothing until it is let go */
 		if (k == KEY_INVALID)
 			s_wait_release = false;
@@ -5390,9 +6067,15 @@ static KEY_Code_t key_event(void)
 }
 
 /* ------------------------------------------------------------------------------------------- key help */
-/* The lamp key held, on any screen: what the keys do there (Sean, 2026-11-27). EXIT goes back. */
+/* EXIT held, on any screen: what the keys do there (Sean, 2026-11-27; the lamp key until 2026-12-23, which has a hold of
+ * its own in BUTTON MAP now). EXIT goes back. On an app in the menu EXIT held deletes it instead. */
 static Screen_t s_help_from;
 static uint8_t  s_help_top, s_help_rows;     /* the table's first row on the screen, and how many it has */
+
+static bool help_key(KEY_Code_t k)
+{
+	return k == KEY_LONG(KEY_ACT_EXIT) && !(s_screen == SCREEN_MENU && menu_on_app());
+}
 
 static void help_open(void)
 {
@@ -5414,14 +6097,13 @@ static const char HELP_MAIN[] =
 	"1  STEP\n"
 	"2  A/B\n"
 	"3  VFO/MR\n"
-	"4  FCOPY\n"
-	"5  SPECTRUM\n"
+	"4  FREQ COPY\n"
+	"5  SDR\n"
 	"6  POWER\n"
 	"7  VOX (F ONLY)\n"
-	"8  WATCH MODE\n"
+	"8  VIEW\n"
 	"9  MONITOR\n"
 	"0  FM RADIO\n"
-	"#  SCAN\n"
 	"F UP/DN  SQUELCH\n"
 	"SHORT PRESS:\n"
 	"#  F\n"
@@ -5429,22 +6111,25 @@ static const char HELP_MAIN[] =
 	"WHILE SCANNING:\n"
 	"UP/DN  GO ON THAT WAY\n"
 	"0  SKIP\n"
+	"HOLD 0  SKIP ITS BANK\n"
 	"1  UNSKIP\n"
 	"AFTER F:\n"
 	"A/B  REVERSE\n"
 	"V/M  CH TO VFO\n"
-	"HOLD *  KEY LOCK";
+	"HOLD #  F LOCK\n"
+	"HOLD *  KEY LOCK\n"
+	"HOLD EXIT  THIS PAGE";
 
 static const char HELP_TSCAN[] =
 	"THE TONE ON THE VFO:\n"
 	"WAITS FOR A SIGNAL\n"
 	"MENU  SAVE THE TONE\n"
-	"  (TSCAN SAVE: RX/TX)\n"
+	"  (TONE SAVE: RX/TX)\n"
 	"UP/DN  LOOK AGAIN\n"
 	"0  A RADIO UP CLOSE\n"
 	"EXIT  BACK, TONES\n"
 	"  AS THEY WERE\n"
-	"HOLD LAMP  THIS PAGE";
+	"HOLD EXIT  THIS PAGE";
 
 static const char HELP_FCOPY[] =
 	"KEY A RADIO UP CLOSE:\n"
@@ -5455,7 +6140,7 @@ static const char HELP_FCOPY[] =
 	"  UP/DN 0-9  CHANNEL\n"
 	"* UP/DN  COPY AGAIN\n"
 	"EXIT  BACK\n"
-	"HOLD LAMP  THIS PAGE";
+	"HOLD EXIT  THIS PAGE";
 
 static const char HELP_MENU[] =
 	"UP/DN  MOVE\n"
@@ -5465,23 +6150,23 @@ static const char HELP_MENU[] =
 	"HOLD EXIT  DELETE APP\n"
 	"#  F ON/OFF\n"
 	"HOLD *  KEY LOCK\n"
-	"LAMP  LIGHT\n"
-	"HOLD LAMP  THIS PAGE";
+	"HOLD EXIT  THIS PAGE";
 
 /* added under every app's own */
 static const char HELP_APP[] =
-	"#  F ON/OFF\n"
-	"LAMP  LIGHT";
+	"#  F ON/OFF";
 
 /* BUTTON MAP's buttons as rows of the help. app 0: every one that does something, as on the main screen; else only
  * those that open this app, which work from the main screen. */
 static void help_buttons(const AppDef_t *app)
 {
 	static const char *const KEY[K_COUNT] = { "=  ", "X2 =  ", "HOLD =  ", "LAMP  ", "HOLD A/B  ", "HOLD V/M  ",
-	                                          "HOLD MENU  " };
+	                                          "HOLD MENU  ", "HOLD LAMP  " };
+	static const uint8_t ORDER[K_COUNT] = { K_EQ, K_EQ2, K_EQHOLD, K_LAMP, K_LAMPHOLD, K_AB, K_VM, K_MENU };   /* as BUTTON MAP */
 	bool head = false;
 
-	for (int k = 0; k < K_COUNT; k++) {
+	for (int o = 0; o < K_COUNT; o++) {
+		int k = ORDER[o];
 		uint8_t a = s_key_act[k];
 		SetItem_t it = { .var = &s_key_act[k], .list = L_KEYACT, .style = SET_KEYS };
 		char line[40], b[8];
@@ -5499,7 +6184,7 @@ static void help_buttons(const AppDef_t *app)
 		unsigned n = 0;
 		while (line[n])
 			n++;
-		copy_text(line + n, set_label(&it, (uint8_t)i, b), sizeof line - n - 1u);
+		copy_text(line + n, a == KA_LAMP ? "LIGHT" : set_label(&it, (uint8_t)i, b), sizeof line - n - 1u);
 		UI_HelpAdd(line);
 	}
 }
@@ -5524,6 +6209,12 @@ static void draw_help(void)
 		help_buttons(0);
 	UI_HelpAdd(lines);
 	UI_HelpAdd(more);
+	if (more || lines == HELP_MENU) {
+		if (s_key_act[K_LAMP] == KA_LAMP)
+			UI_HelpAdd("LAMP  LIGHT");
+		if (s_key_act[K_LAMPHOLD] == KA_LAMP)
+			UI_HelpAdd("HOLD LAMP  LIGHT");
+	}
 	if (more)
 		help_buttons(s_app);
 	s_help_rows = (uint8_t)UI_HelpEnd();
@@ -5542,7 +6233,7 @@ enum {
 	EXT_TXLOCK = 8,                  /* TxLock_t + 1 (radio/txlock.h); 0 = not set */
 	EXT_REGION = 9,                  /* Region_t + 1; 0 = not set */
 	EXT_BATT = 10,                   /* bits 0-1 battery on the status bar: 0 icon, 1 percent, 2 volts; bits 2-3 PC INSTALL: 2 apps, 3 apps + system, bit 4 LOCK PTT,
-	                                  * 5 AM FIX off, 6 BLUETOOTH, 7 CHG SLEEP off */
+	                                  * 5 free (AM FIX off until 1.13), 6 BLUETOOTH, 7 CHG SLEEP off */
 	EXT_EQ = 11,                     /* = key actions + 1 (press 11, double 12, hold 13) in bits 0-5; 0 = the default.
 	                                  * The other keys of BUTTON MAP, 6 bits each, are where there was room: LAMP in bits
 	                                  * 2-7 of EXT_DEBUG, A/B and V/M in those of EXT_MOD_A's two, MENU in bits 6-7 here */
@@ -5576,6 +6267,13 @@ static void key_codes(uint8_t c[])
 }
 
 static void start_side(uint8_t side);
+
+/* no VIEW kept yet: the one WATCH MODE had until 2026-12-23, which showed both sides with dual watch on and one without */
+static void view_start(void)
+{
+	if (!s_view_kept && gStock.raw[SET_DUAL_WATCH])
+		s_view_now = VIEW_SPLIT;
+}
 
 /* The FM radio's station and volume, kept with the settings (Sean, 2026-11-27): saved once they have stayed the
  * same FM_SAVE_WAIT_MS (a seek or held UP changes them every tick), or at power-off. */
@@ -5671,14 +6369,18 @@ static void start_from_stock(void)
 	s_side[1] = s_side[0];
 	s_zname.zone[0] = s_zname.zone[1] = 0;
 	s_zones = s_xf_ok ? (uint8_t)ZONES_Check() : 0u;
-	if (!s_xf_ok || !SETTINGS_Load())
+	s_zone_skip = ZONES_Skips(s_zones);
+	if (!s_xf_ok || !SETTINGS_Load()) {
+		view_start();
 		return;
+	}
 	/* A setting byte outside its menu range shows as the menu's first value (set_value), so it acts as that too:
 	 * Sean's VOX byte read OFF in the menu while the VOX code took any non-zero byte as on, and blowing on the mic
 	 * keyed the radio (2026-11-27). */
 	for (int i = 0; i < SET_COUNT; i++)
-		if (*SET_ITEMS[i].var >= SET_ITEMS[i].count)
+		if (SET_ITEMS[i].style != SET_KEYS && *SET_ITEMS[i].var >= SET_ITEMS[i].count)   /* not BUTTON MAP: an app's number is over it */
 			*SET_ITEMS[i].var = 0;
+	view_start();
 	if (gStock.raw[SET_SQUELCH] <= 9)
 		gVfo.squelch = gStock.raw[SET_SQUELCH];
 	if (ext_ok() && gStock.ext[EXT_VOLUME] <= 15)
@@ -5688,7 +6390,6 @@ static void start_from_stock(void)
 		TXLOCK_Set((TxLock_t)(gStock.ext[EXT_TXLOCK] - 1u), (Region_t)(gStock.ext[EXT_REGION] - 1u));
 	if (ext_ok() && (gStock.ext[EXT_BATT] & 3u) <= 2)
 		s_batt_show = gStock.ext[EXT_BATT] & 3u;
-	s_am_fix = !(ext_ok() && (gStock.ext[EXT_BATT] & 0x20u));
 	gUpdAuto = ext_ok() && (gStock.ext[EXT_BATT] >> 2 & 3u) >= 2u ? (gStock.ext[EXT_BATT] >> 2 & 3u) - 1u : 0;
 	s_bt_on = ext_ok() && (gStock.ext[EXT_BATT] & 0x40u) ? 1 : 0;
 	s_chg_sleep = !(ext_ok() && (gStock.ext[EXT_BATT] & 0x80u));
@@ -5707,7 +6408,7 @@ static void start_from_stock(void)
 		for (int i = 0; i < 10; i++)
 			s_aprs[i] = gStock.ext[EXT_APRS + i];
 	}
-	if (ext_ok() && (gStock.ext[EXT_BSAVE] & 7u) && (gStock.ext[EXT_BSAVE] & 7u) <= 4)
+	if (ext_ok() && (gStock.ext[EXT_BSAVE] & 7u) && (gStock.ext[EXT_BSAVE] & 7u) <= BSAVE_N)
 		s_bsave = (uint8_t)((gStock.ext[EXT_BSAVE] & 7u) - 1u);
 	else
 		s_bsave = gStock.raw[SET_POWER_SAVE] ? 3 : 0;
@@ -5717,17 +6418,20 @@ static void start_from_stock(void)
 	uint8_t c[K_COUNT] = { 0 };
 	if (ext_ok()) {
 		key_codes(c);
-		for (int i = 0; i < K_COUNT; i++)
+		for (int i = 0; i < K_REC; i++)
 			if (c[i]) {
 				uint8_t a = (uint8_t)(c[i] - 1u);      /* four apps had numbers of their own */
 				s_key_act[i] = a == 10u ? KA_APP0 + MOD_SPECTRUM : a == 11u ? KA_APP0 + MOD_METER
 				             : a == 14u ? KA_APP0 + MOD_FCOPY : a == 17u ? KA_APP0 + MOD_WEATHER : a;
 			}
 		keys_load(c);
+		vm_moves();
 	}
 	for (int i = 0; i < K_COUNT; i++)
 		if (s_key_act[i] == KA_ZONE_GONE)
 			s_key_act[i] = KA_NONE;
+		else if (s_key_act[i] >= KA_APP0)    /* a key set to an app that is built in now (SDR) */
+			s_key_act[i] = (uint8_t)(KA_APP0 + MODULES_Moved((uint8_t)(s_key_act[i] - KA_APP0)));
 	s_side[0].vfo = s_side[1].vfo = gVfo;
 	s_side[0].ch = s_side[1].ch = -1;
 	for (uint8_t side = 0; side < 2; side++) {
@@ -5762,7 +6466,12 @@ static void start_side(uint8_t side)
 		if (v->shift && v->offset)
 			gVfo.tx_freq = v->shift > 0 ? v->freq + v->offset : v->freq - v->offset;
 		gVfo.rx_only = v->rx_only;       /* POWER OFF, as it was left (the shift under it is kept, as in the menu) */
-		if (v->squelch <= 9u)            /* this side's own squelch (record byte 31); else the shared byte */
+		/* This side's own squelch (record byte 31); else the shared byte. That one is the active side's as saved
+		 * (save_now), so when the two differ a PC program (CHIRP, the CPS) has changed SQUELCH since: it counts for both
+		 * sides. Until 2026-12-23 the sides' own won, and SQUELCH set on the PC did nothing. */
+		const StockVfo_t *act = &gStock.vfo[gStock.raw[SET_ACTIVE_SIDE] ? 1 : 0];
+		bool by_pc = act->squelch <= 9u && gStock.raw[SET_SQUELCH] <= 9u && act->squelch != gStock.raw[SET_SQUELCH];
+		if (v->squelch <= 9u && !by_pc)
 			gVfo.squelch = v->squelch;
 	}
 	if (ext_ok())
@@ -5823,7 +6532,7 @@ static void side_switch(void)
 	side_load(s_active ^ 1u);
 }
 
-/* WATCH MODE SINGLE VFO shows side A only, so that PTT-A always sends on what is shown and PTT-B on the other side,
+/* The one-side views (VIEW) show side A large, so that PTT-A always sends on what is shown and PTT-B on the other side,
  * named on the bottom line (2026-12-15: with B shown, PTT-A sent on the hidden A). A/B there exchanges what the two
  * sides hold: the channel or VFO with its squelch, the zone, the mode, the kept VFO and the channel VFO/MR goes back
  * to. The keys' BUTTON MAP stays with the keys. Ends with A tuned and shown. */
@@ -5838,7 +6547,7 @@ static void sides_exchange(void)
 	bool tuned;
 
 	dw_end();
-	/* from B (WATCH MODE to one side with B selected): A gets what the receiver is tuned to already, so it is not
+	/* from B (VIEW to one side with B selected): A gets what the receiver is tuned to already, so it is not
 	 * started again under a station being heard. Not when it is somewhere else: a scan's sweep, asleep. */
 	tuned = s_active && !s_sweep && !RADIO_RxAsleep();
 	side_save();
@@ -5883,6 +6592,7 @@ static void dw_end(void)
 	DW_Reset();
 	gVfo = s_side[s_active].vfo;
 	RADIO_Apply();
+	s_spec_turn = SPEC_TURN_OWED;
 }
 
 /* scanning: the active side's scan moves on by itself, so a carrier there neither holds dual watch nor starts its
@@ -5892,6 +6602,20 @@ static void dw_tick(bool busy, bool scanning)
 	if (RADIO_State() == RADIO_TX)
 		DW_Pause();                      /* a reply comes on the same side */
 	if (scanning && !busy && !s_peek && SCAN_Checking()) {
+		DW_Defer(APP_TICK_MS);
+		return;
+	}
+	/* a side whose squelch is about to open is not left: a look or its end waits (2026-12-25: with squelch 1 to 3, where the opening
+	 * takes a few readings, a weak station never opened where a pass of the main loop takes 50 ms) */
+	if (!busy && gStock.raw[SET_DUAL_WATCH] && RADIO_Opening() && !RADIO_Carrier()) {
+		DW_Defer(APP_TICK_MS);
+		return;
+	}
+	/* SCOPE VIEW: the spectrum's burst (spec_tick) comes at the end of the time on the active side, just before the look
+	 * at the other one, so neither side's listening is broken in two. The look waits this one tick for it, no longer:
+	 * spec_tick may not want it (a level over the floor, a name scrolling) */
+	if (s_spec_turn == SPEC_TURN_OWED && !busy && !s_peek && s_screen == SCREEN_MAIN && scope_spec_on() && DW_Due() && !RADIO_Carrier()) {
+		s_spec_turn = SPEC_TURN_NOW;
 		DW_Defer(APP_TICK_MS);
 		return;
 	}
@@ -5924,6 +6648,10 @@ static uint16_t s_prio_ms;               /* since the look began; once a signal 
 static void prio_end(void)
 {
 	if (!s_prio_on)
+		return;
+	/* being sent on (PTT-A in answer to it): it stays, or the screen named another frequency than the one on the air. It ends
+	 * in prio_tick, some time after the transmission */
+	if (s_prio_held && (RADIO_State() == RADIO_TX || s_tail_ms || s_eot))
 		return;
 	s_prio_on = s_prio_held = false;
 	s_prio_ms = 0;
@@ -5980,7 +6708,7 @@ static void prio_tick(bool busy)
 			s_prio_held = true;
 			s_prio_ms = 0;
 			rx_light();
-		} else if (s_prio_ms >= PRIO_LOOK_MS)
+		} else if (s_prio_ms >= PRIO_LOOK_MS && !RADIO_Opening())
 			prio_end();
 		return;
 	}
@@ -5996,47 +6724,21 @@ static uint8_t  s_reply_side;
 static uint16_t s_reply_ms;              /* left of the reply time; 0 none, 0xFFFF until a key */
 
 /* END BEEP's sounds (personal build): BEEP one note; TWO-TONE high then low, as many handhelds' roger; CHIRP a quick
- * rise. Each note starts a tick before the one before ends, so the tone only changes pitch between them. */
-typedef struct { uint16_t hz; uint8_t ms; } EbNote_t;
-static const EbNote_t EB_BEEP[] = { { 880, 60 } };
-static const EbNote_t EB_TWO[] = { { 1000, 70 }, { 750, 90 } };
-static const EbNote_t EB_CHIRP[] = { { 700, 20 }, { 900, 20 }, { 1100, 20 }, { 1300, 40 } };
-static const EbNote_t *s_eb;             /* the sound playing; 0 none */
-static uint8_t  s_eb_n, s_eb_i;
-static uint16_t s_eb_ms;
+ * rise. The MCU's DAC plays the notes in turn, each at its exact length (RADIO_BeepSeq); a new signal fades the
+ * sound out. */
+static const BeepNote_t EB_BEEP[] = { { 880, 60 } };
+static const BeepNote_t EB_TWO[] = { { 1000, 70 }, { 750, 90 } };
+static const BeepNote_t EB_CHIRP[] = { { 700, 20 }, { 900, 20 }, { 1100, 20 }, { 1300, 40 } };
+static const BeepNote_t *s_eb;           /* the sound last started; 0 none */
 
 static void end_beep_start(void)
 {
-	static const EbNote_t *const SOUND[] = { EB_BEEP, EB_TWO, EB_CHIRP };
+	static const BeepNote_t *const SOUND[] = { EB_BEEP, EB_TWO, EB_CHIRP };
 	static const uint8_t N[] = { 1, 2, 4 };
 	uint8_t k = (uint8_t)(s_end_beep - 1u);
 
 	s_eb = SOUND[k];
-	s_eb_n = N[k];
-	s_eb_i = 0;
-	s_eb_ms = 0;
-}
-
-/* the next note when the one before is about to end; stopped by a new signal */
-static void end_beep_tick(bool rx)
-{
-	if (!s_eb)
-		return;
-	if (rx) {
-		s_eb = 0;
-		return;
-	}
-	if (s_eb_ms > APP_TICK_MS) {
-		s_eb_ms = (uint16_t)(s_eb_ms - APP_TICK_MS);
-		return;
-	}
-	if (s_eb_i >= s_eb_n) {
-		s_eb = 0;
-		return;
-	}
-	RADIO_Beep(s_eb[s_eb_i].hz, s_eb[s_eb_i].ms);
-	s_eb_ms = (uint16_t)(s_eb[s_eb_i].ms > APP_TICK_MS ? s_eb[s_eb_i].ms - APP_TICK_MS : 1u);
-	s_eb_i++;
+	RADIO_BeepSeq(s_eb, N[k]);
 }
 
 static void rx_end_tick(void)
@@ -6046,7 +6748,10 @@ static void rx_end_tick(void)
 	static uint16_t open_ms;
 	bool now = RADIO_State() == RADIO_RX_OPEN && !RADIO_MonitorOn() && !s_prio_on && !bc_mode(&gVfo);
 
-	end_beep_tick(now);
+	if (now && s_eb) {                   /* a new signal: END BEEP out */
+		RADIO_BeepSeqStop(s_eb);
+		s_eb = 0;
+	}
 	if (now) {
 		side = (uint8_t)(s_active ^ (s_peek ? 1u : 0u));
 		open_ms = (uint16_t)(open_ms < 60000u ? open_ms + APP_TICK_MS : open_ms);
@@ -6084,7 +6789,7 @@ static void save_now(void)
 	gStock.ext[EXT_VOLUME] = gVfo.volume;
 	gStock.ext[EXT_TXLOCK] = (uint8_t)(TXLOCK_Mode() + 1u);
 	gStock.ext[EXT_REGION] = (uint8_t)(TXLOCK_Region() + 1u);
-	gStock.ext[EXT_BATT] = (uint8_t)(s_batt_show | (gUpdAuto ? (gUpdAuto + 1u) << 2 : 0) | (s_lock_ptt ? 0x10u : 0) | (s_am_fix ? 0 : 0x20u) | (s_bt_on ? 0x40u : 0) | (s_chg_sleep ? 0 : 0x80u));
+	gStock.ext[EXT_BATT] = (uint8_t)(s_batt_show | (gUpdAuto ? (gUpdAuto + 1u) << 2 : 0) | (s_lock_ptt ? 0x10u : 0) | (s_bt_on ? 0x40u : 0) | (s_chg_sleep ? 0 : 0x80u));
 	gStock.ext[EXT_SLEEP] = (uint8_t)((s_sleep_set + 1u) | (s_mic_on ? 0u : 0x80u) | (s_awake_led ? 0x40u : 0u));   /* bit 7: MIC METER off; bit 6: AWAKE LED on */
 	gStock.ext[EXT_BSAVE] = (uint8_t)((s_bsave + 1u) | (gRadioMicTrim == 15u ? 0u : ((gRadioMicTrim + 1u) << 3)));   /* bits 3-7: MIC GAIN + 1, 0 = as calibrated */
 	gStock.ext[EXT_FM] = (uint8_t)s_fm_10k;
@@ -6176,6 +6881,32 @@ static void save_soon(void)
 }
 #endif
 
+/* Every RADIO_Beep passes here first (radio.c beep), on the DAC or not: key_beep_end leaves a key beep out when a
+ * warning or another tone started in the same pass */
+static bool s_toned;
+
+static bool beep_hook(uint16_t hz, uint16_t ms)
+{
+	s_toned = true;
+#if APP_FM_ENABLE
+	return FMRX_Beep(hz, ms);            /* key beeps on the MCU's DAC, as stock; not the BK4819 (it blipped on the air) */
+#else
+	(void)hz;
+	(void)ms;
+	return false;
+#endif
+}
+
+static void lcd_after(void);
+
+#if APP_FM_ENABLE
+static bool beep_seq_hook(const BeepNote_t *n, uint8_t count)
+{
+	s_toned = s_toned || count;          /* a sound started: no key beep over it in this pass */
+	return FMRX_BeepSeq(n, count);
+}
+#endif
+
 void APP_Init(void)
 {
 	skip_clear();                       /* .ram2 is not cleared at start-up */
@@ -6198,8 +6929,15 @@ void APP_Init(void)
 	SERIALGUARD_Reset();        /* no cable session at power-on (app/serialguard.c) */
 #if APP_FM_ENABLE
 	gRadioToneHook = FMRX_Tone2; /* sent tones heard locally on the DAC too (issue 96: the BK4819's monitor gave a pop) */
-	gRadioBeepHook = FMRX_Beep;  /* key beeps on the MCU's DAC, as stock; not the BK4819 (it blipped on the air) */
 #endif
+	gRadioBeepHook = beep_hook;
+#if APP_FM_ENABLE
+	gRadioBeepSeqHook = beep_seq_hook;
+#endif
+#if PROGRAM_ENABLE && SETTINGS_ENABLE_SAVE
+	gProgramStart = keep_write;
+#endif
+	gLcdAfter = lcd_after;
 	BK4819_Init();
 	/* = held at power-on without PTT-A (the update mode's check, update_radio.c, without the PTT): the menu, opened
 	 * at its hidden items (region, TX lock). Read here, as UPDATE_Requested reads it: rows all low, PC2 low. */
@@ -6220,7 +6958,6 @@ void APP_Init(void)
 	/* The screen's colors (ui/theme.c): the record, or the defaults when EXIT is held at power-on, which is the
 	 * way back from a record that cannot be read. Scanned here, as the key test does, because this is before the
 	 * main loop. */
-	s_home_skip = KEYBOARD_Poll() == KEY_EXIT || CRASH_Safe();   /* the way back from a home app that misbehaves */
 	THEME_Init(s_xf_ok && KEYBOARD_Poll() != KEY_EXIT);   /* and with it the two fonts (ui/userfont.c) */
 	SHELF_Init();
 	MODULES_Reshelve();
@@ -6228,7 +6965,6 @@ void APP_Init(void)
 	if (gAppsFlashOk) {
 		mode_load();
 		batcal_load();
-		HOME_Load();
 	}
 	if (s_xf_ok) {
 		uint8_t *cal = gScratch;         /* copied by CALIB_Set; nothing has the scratch RAM yet at power-on */
@@ -6247,7 +6983,7 @@ void APP_Init(void)
 		m[6] = gStock.have_settings ? '1' : '0';
 		m[9] = gStock.have_vfo ? '1' : '0';
 		m[12] = ext_ok() ? '1' : '0';
-		note(s_xf_ok ? m : "NO EXT FLASH", s_xf_ok ? COLOR_DIM : COLOR_TX);
+		note(s_xf_ok ? m : "NO EXT FLASH", s_xf_ok ? COLOR_SOFT : COLOR_TX);
 		if (CRASH_Safe())                /* restarted early twice in a row: nothing starts by itself this time */
 			note("SAFE START", COLOR_TX);
 		else if (CRASH_Restarted())
@@ -6293,22 +7029,40 @@ void APP_Init(void)
 }
 
 /* Backlight as the stock setting 0x03: 0 always on, 1-4 = 5/10/15/20 s after the last key, PTT or signal. */
+static void doze_end(void);              /* below, with the sleep */
+static uint16_t s_panel_ms;
+
 static void light_wake(void)
 {
 	s_light_ms = 0;
 	s_warn_lit = s_warn_pulse = false;
 	if (!s_light_on) {
 		s_light_on = true;
-		BACKLIGHT_Set(true);
+		doze_end();
+		if (!s_panel_ms)                 /* else with the picture, in panel_tick */
+			BACKLIGHT_Set(true);
 	}
 }
 
-/* A reception wants the light. RX LIGHT STAY DARK: only a screen that is lit keeps it (its time starts again); a dark
+/* A reception wants the light. LIGHT ON RX off: only a screen that is lit keeps it (its time starts again); a dark
  * one stays dark. The sleep warning blinks the backlight with s_light_on false: a screen it found lit counts as lit,
  * and on one it found dark a pulse that is on now is put out, as nothing else would. */
 static void rx_light(void)
 {
-	if (!s_rx_dark || s_light_on || s_warn_lit)
+	if (s_rx_lit || s_light_on || s_warn_lit)
+		light_wake();
+	else if (s_warn_pulse) {
+		s_warn_pulse = false;
+		BACKLIGHT_Set(false);
+	}
+}
+
+/* The sleep warning is over without a sleep and without a key, PTT or reception (a save, a scan from the PC, an
+ * app's RF session, the charger, SLEEP changed): the backlight as it was before the blinking, not as the last pulse
+ * left it with s_light_on false, lit for good or dark with s_warn_lit still set. */
+static void warn_end(void)
+{
+	if (s_warn_lit)
 		light_wake();
 	else if (s_warn_pulse) {
 		s_warn_pulse = false;
@@ -6348,15 +7102,44 @@ static bool tx_busy_locked(void)
 #define EQ_DOUBLE_MS 300u
 
 /* The key beep, once a pass of the main loop: a key that BUTTON MAP gives an action asks twice (the key, then its
- * action), and the second start set the tone back to its beginning. */
-static bool s_key_beeped;
+ * action), and the second start set the tone back to its beginning. It waits for the key's work to be done
+ * (key_beep_end, after the keys and = in APP_Tick, and at the top of the next pass) and is left out when that work
+ * started a warning or another tone (beep_hook): until 2026-12-22 the key beep went into the DAC's ring first and
+ * the warning cut it, 2-20 ms of 1000 Hz, a click, then the 400 Hz error. A key whose work draws at once (an app's
+ * key, an app opened from flash) has it at the LCD's first block instead (lcd_after), not after the whole draw. */
+static bool s_key_beeped, s_key_due;
 
 static void key_beep(void)
 {
 	if (!gStock.raw[SET_BEEP] || s_key_beeped)
 		return;
 	s_key_beeped = true;
-	RADIO_KeyBeep();
+	s_key_due = true;                    /* a tone started after this leaves the beep out (key_beep_end) */
+}
+
+static void key_beep_end(void)
+{
+	if (s_key_due && !s_toned)
+		RADIO_KeyBeep();
+	s_key_due = s_toned = false;
+}
+
+/* The LCD's driver calls this after every block it sends (gLcdAfter, set once in APP_Init; main loop only), so a
+ * long draw holds no sound up: the key beep asked for in this pass, the DAC's ring fed (FMRX_Pump), and while
+ * transmitting the roger's next note when it is due (RADIO_TonePoll). Until 2026-12-22 beep_start and key_beep put
+ * their own functions on the hook and took them off again. */
+static void lcd_after(void)
+{
+	if (s_key_due)
+		key_beep_end();
+#if APP_FM_ENABLE
+	FMRX_Pump();
+#endif
+	RADIO_TonePoll();
+	RADIO_Sample();                      /* the squelch goes by readings 10 ms apart, also while a draw takes 50 */
+#if MON_ENABLE
+	MON_PumpSound();                     /* Listen by cable: a whole screen takes longer to draw than the sound can wait */
+#endif
 }
 
 /* A beep on the MCU's DAC, or the silence behind it with the amp still on (RADIO_Beeping is the BK4819's tone) */
@@ -6376,12 +7159,17 @@ static void key_action(uint8_t a)
 	 * does nothing more, as a key of the keypad does (scan audit W6, C1) */
 	if (SCAN_Active() && (a == KA_SQL_UP || a == KA_SQL_DOWN || a == KA_REVERSE || a == KA_TOVFO)) {
 		SCAN_Stop();
-		note("SCAN STOPPED", COLOR_DIM);
+		note("SCAN STOPPED", COLOR_SOFT);
 		key_beep();
 		light_wake();
 		changed();
 		return;
 	}
+	/* nor its dw_end: dual watch or the priority channel may be having its look now, with the other VFO in gVfo. What is
+	 * changed here, and saved, is the active side's (2026-12-25: POWER, W/N, SQUELCH and VFO/MR on = went to the other side
+	 * and into this one's channel). A call being heard goes on under the light, the lock and MONITOR. */
+	if (a != KA_LAMP && a != KA_LOCK && !(a == KA_MONITOR && (s_peek_held || s_prio_held)))
+		dw_end();
 	switch (a) {
 	case KA_MONITOR:
 		/* not on a scan that is moving: the open squelch made it stop on the next level hit and stay (INT-4) */
@@ -6414,6 +7202,10 @@ static void key_action(uint8_t a)
 		menu_change(M_POWER, 0);         /* transmit's only: the receiver is left alone */
 		break;
 	case KA_DW:    menu_change(M_DW, 0); break;
+	case KA_DUAL:
+		menu_change(M_SET0 + 43, 0);
+		note(gStock.raw[SET_DUAL_WATCH] ? "DUAL WATCH ON" : "DUAL WATCH OFF", COLOR_INFO);
+		break;
 	case KA_LOCK:
 		gStock.raw[SET_KEY_LOCK] = 1;
 		note("KEYS LOCKED", COLOR_WARN);
@@ -6506,11 +7298,12 @@ static void eq_tick(bool ptt)
 	else if (!down && !was)
 		block = true;
 	down = down && !block;
-	if (down && !was && !taps && !held && SCAN_Active() && s_key_act[K_EQ] == KA_SCAN) {
-		/* scanning, with = PRESS on SCAN: it stops at once, with no wait for a second press or a hold (personal
-		 * build); = mapped otherwise (TEMP SKIP on a double press) keeps its timing */
+	if (down && !was && !taps && !held && SCAN_Active()
+	    && (s_key_act[K_EQ] == KA_SCAN || (s_key_act[K_EQ] == KA_FCOPY && s_key_act[K_EQ2] == KA_SCAN))) {
+		/* scanning, with = PRESS on SCAN, or on FREQ COPY with SCAN on a double press: it stops at once, with no wait
+		 * for a second press or a hold (personal build); = mapped otherwise (TEMP SKIP) keeps its timing */
 		light_wake();
-		key_do(K_EQ);
+		key_action(KA_SCAN);
 		block = true;
 		down = false;
 	}
@@ -6565,7 +7358,10 @@ static void eq_tick(bool ptt)
  *    whole time set, so with a busy channel it hardly ever slept). An open app that only uses the receiver (SPECTRUM)
  *    is left and entered again at waking; one that plays or records something (FM RADIO, WEATHER, MARINE, APRS,
  *    SUB-GHZ, FREQ COPY, MORSE, BT CHIRP) keeps the receiver on, and so does broadcast FM in the VFO.
- * Asleep, the main loop runs every SLEEP_TICK_MS and the CPU stops in between (SYSTEM_Rest). */
+ * Asleep, the main loop runs every SYSTEM_REST_MS and the CPU stops in between (gSystemRest).
+ *  - Bandit 1.10, with BAT SAVE on: the CPU stops between two passes awake as well (nap_ok). In battery save with the screen
+ *    dark the loop runs at the sleep's pace while the receiver is off, and after DOZE_MS the panel sleeps and the beeps'
+ *    DAC is closed (doze). BAT SAVE OFF: none of it. */
 #define SLEEP_OFF_MS    3000u
 #define SLEEP_LISTEN_MS  200u
 #define SLEEP_WARN_MS  10000u
@@ -6573,6 +7369,8 @@ static void eq_tick(bool ptt)
 #define BSAVE_IDLE_MS  10000u
 #define BSAVE_LISTEN_MS  100u
 #define DUTY_HOLD_MS    1000u
+#define DOZE_MS        60000u
+#define PANEL_MS         120u           /* after SLPOUT, before DISPON (driver/st7735s.c) */
 
 static uint32_t s_cable_ms;             /* when bytes last came in on the cable */
 static bool     s_cable_used;
@@ -6616,7 +7414,7 @@ void APP_ContactPoll(void)
 	uint32_t raw = INPUT_PttMask(KEYBOARD_IsPttPressed(), KEYBOARD_IsPtt2Pressed());
 	uint32_t shown = INPUT_PttShown(raw, s_ptt_filtered, PTT_PADDLE, s_ptt_armed, PTT_LOCKED);
 
-	INPUT_Tick(gAppsUptimeMs, s_key_held, shown, raw | s_ptt_filtered);
+	INPUT_Tick(gAppsUptimeMs, s_key_dark ? KEY_INVALID : s_key_held, shown, raw | s_ptt_filtered);
 }
 #endif
 static bool     s_asleep;
@@ -6625,9 +7423,11 @@ static uint16_t s_blink_ms;
 static uint16_t s_phase_ms;             /* time in this off or listen phase */
 static bool     s_listening;            /* the receiver is awake for a listen window */
 static bool     s_listen_other;         /* this window is on the other side (dual watch) */
+static bool     s_listen_prio;          /* this one is on the PRIORITY CH, right behind one of the others */
+static uint16_t s_prio_due_ms;          /* since the last of those */
 static bool     s_by_signal;            /* woken by a signal, no key since: asleep again SLEEP_AGAIN_MS after it */
 static bool     s_sleep_paused;         /* the open app was left for the sleep (s_paused) */
-static bool     s_dark_rx;              /* RX LIGHT STAY DARK, asleep: a signal was heard with the screen off; the receiver
+static bool     s_dark_rx;              /* LIGHT ON RX off, asleep: a signal was heard with the screen off; the receiver
                                          * stays on SLEEP_AGAIN_MS after it (for the answer), then its duty cycle again */
 static bool     s_dark_call;            /* and an open app was left for it (a call): it comes back while still asleep */
 
@@ -6642,7 +7442,9 @@ static void duty_start(void)
 {
 	if (s_duty_on)
 		return;
+	prio_end();                          /* a look of prio_tick's: from here on duty_tick has its turns */
 	s_duty_on = true;
+	s_listen_prio = false;
 	s_phase_ms = 0;
 	s_listening = false;
 	s_listen_other = false;
@@ -6657,6 +7459,13 @@ static void duty_stop(void)
 		return;
 	s_duty_on = false;
 	s_listening = false;
+	if (s_listen_prio) {                 /* heard on the priority channel: held as after a look of prio_tick's */
+		s_listen_prio = false;
+		if (RADIO_State() == RADIO_RX_OPEN)
+			s_prio_held = true, s_prio_ms = 0;
+		else
+			prio_end();
+	}
 	/* a signal heard on the other side: back to the active side, and dual watch finds it again within its cycle */
 	duty_rx_active();
 	DW_Reset();
@@ -6667,6 +7476,7 @@ static void duty_stop(void)
 static void duty_tick(uint16_t off_ms, uint16_t listen_ms)
 {
 	s_phase_ms = (uint16_t)(s_phase_ms + APP_TICK_MS);
+	s_prio_due_ms = (uint16_t)(s_prio_due_ms < 60000u ? s_prio_due_ms + APP_TICK_MS : s_prio_due_ms);
 	if (!s_listening) {
 		if (s_phase_ms >= off_ms) {          /* listen: the next side in turn with dual watch on, else this one */
 			s_phase_ms = 0;
@@ -6677,18 +7487,121 @@ static void duty_tick(uint16_t off_ms, uint16_t listen_ms)
 			else
 				RADIO_Apply();
 		}
-	} else if (s_phase_ms >= (RADIO_Carrier() ? DUTY_HOLD_MS : listen_ms)) {
+	} else if (s_phase_ms >= (RADIO_Carrier() || RADIO_Opening() ? DUTY_HOLD_MS : listen_ms)) {
 		s_phase_ms = 0;                      /* nothing for this radio: off again */
-		s_listening = false;
 		duty_rx_active();
+		/* PRIORITY CH: its window right behind this one, once a second or each time where they are further apart. The sides'
+		 * own windows come as often as without it (until 2026-12-25 it was not listened to at all in here) */
+		if (s_listen_prio) {
+			s_listen_prio = false;
+			prio_end();
+		} else if (s_prio >= 0 && s_prio_due_ms >= PRIO_IDLE_MS && s_screen == SCREEN_MAIN && !(s_mr && s_ch == s_prio)
+		           && !bc_mode(&gVfo) && prio_begin()) {
+			s_prio_due_ms = 0;
+			s_listen_prio = true;
+			return;
+		}
+		s_listening = false;
 		RADIO_RxSleep();
 	}
 }
 
 static bool sleep_rx_free(void);         /* below */
 
+/* Nobody sees a dark screen: not lit, by the core or by an app, and not dimming out. */
+static bool screen_dark(void) { return !s_light_on && !BACKLIGHT_Lit() && !BACKLIGHT_Fading(); }
+
+/* The CPU may stop until the next pass: nothing polls in the wait, nothing counts on the CPU's own time. Not while something comes in
+ * on the cable, transmitting, or while the receive wire is sampled (its interrupt would find the CPU stopped now and then, and
+ * the sound is taken at even times). */
+static bool nap_ok(void)
+{
+	return s_bsave && !gSystemIdle && !RF_SessionActive() && !UPD_Busy() && !WIRE_On() && RADIO_State() != RADIO_TX
+#if MON_ENABLE
+	       && !REMSET_Busy()
+#endif
+	       && !(s_cable_used && gAppsUptimeMs - s_cable_ms < 5000u);
+}
+
+/* The receiver off, nothing coming in on the cable and no Bluetooth: the loop may run at the sleep's pace too. */
+static bool rest_ok(void)
+{
+	return RADIO_RxAsleep() && !gSystemIdle && !UPD_Busy()
+	       && !(s_cable_used && gAppsUptimeMs - s_cable_ms < 5000u)
+#if BT_LE_ENABLE
+	       && !BTLE_IsOn()
+#endif
+	       ;
+}
+
+/* The panel asleep and the DAC closed under a dark screen, DOZE_MS after the last key or signal. The radio is awake: the receiver
+ * goes on as before. The light wakes it (light_wake) and waits for nothing: PANEL_MS after SLPOUT the picture and the backlight come,
+ * and PTT transmits meanwhile. */
+static bool     s_doze;                  /* the panel is asleep */
+static uint16_t s_panel_ms;              /* it wakes: this long until DISPON (declared above light_wake) */
+
+static void doze_tick(void)
+{
+	static bool done;
+
+	if (s_idle_sleep_ms < DOZE_MS || !screen_dark() || s_panel_ms) {
+		done = false;
+		return;
+	}
+	if (done)
+		return;
+	done = true;                         /* once each time: a beep in between (END BEEP) opens the DAC again */
+	if (!s_doze) {
+		s_doze = true;
+		ST7735S_Sleep(true);
+	}
+#if APP_FM_ENABLE
+	if (!WIRE_On())
+		FMRX_BeepOff();
+#endif
+}
+
+static void doze_end(void)
+{
+	if (!s_doze)
+		return;
+	s_doze = false;
+	s_panel_ms = (uint16_t)(PANEL_MS + APP_TICK_MS);   /* panel_tick takes this pass's own time off yet */
+	ST7735S_Wake(false);
+}
+
+/* every tick: the panel's time is up */
+static void panel_tick(void)
+{
+	if (!s_panel_ms || (s_panel_ms = s_panel_ms > APP_TICK_MS ? (uint16_t)(s_panel_ms - APP_TICK_MS) : 0))
+		return;
+	ST7735S_Wake(true);
+	s_redraw = true;
+	if (s_light_on)
+		BACKLIGHT_Set(true);
+#if APP_FM_ENABLE
+	/* the DAC for the key beeps again, as after a sleep. While something is heard or sent the first beep opens it */
+	if (s_light_on && RADIO_State() == RADIO_RX && !s_app
+#if BT_LE_ENABLE
+	    && !BTLE_IsOn()                  /* open all the while under Bluetooth (FMRX_BeepOff) */
+#endif
+	    )
+		FMRX_BeepPrepare();
+#endif
+}
+
+/* It has to be one thing now: awake with its time waited out, or left to the sleep. */
+static void doze_drop(void)
+{
+	s_doze = false;
+	s_panel_ms = 0;
+}
+
 static void sleep_enter(void)
 {
+	if (s_panel_ms)
+		SYSTEM_DelayMs(s_panel_ms);      /* SLPIN not sooner after SLPOUT */
+	doze_drop();
 	s_asleep = true;
 	s_by_signal = false;
 	s_dark_rx = s_dark_call = false;
@@ -6759,17 +7672,20 @@ void APP_Notify(void)
 static void sleep_tick(bool busy, bool rx)
 {
 	uint32_t limit = (uint32_t)SLEEP_S[s_sleep_set < SLEEP_N ? s_sleep_set : SLEEP_DEFAULT] * 1000u;
-	uint8_t bs = s_bsave < 4 ? BSAVE_OFF[s_bsave] : 0;
+	uint8_t bs = s_bsave < BSAVE_N ? BSAVE_OFF[s_bsave] : 0;
 
 	gSystemRest = false;
+	gSystemNap = nap_ok();
+	if (s_doze && s_screen != SCREEN_MAIN)
+		doze_end();                      /* an app may light the screen by itself */
 	if (busy) {
 		if (s_awake_blink) {
 			s_awake_blink = false;
 			if (RADIO_State() != RADIO_RX_OPEN)
 				IO_LedRx(false);
 		}
-		if (rx && s_asleep && s_rx_dark) {
-			/* RX LIGHT STAY DARK: the signal is heard, the panel and the lights stay off. The receiver is on for
+		if (rx && s_asleep && !s_rx_lit) {
+			/* LIGHT ON RX off: the signal is heard, the panel and the lights stay off. The receiver is on for
 			 * it (no duty cycle), and the red sleep flash gives way to the green LED the radio core lights */
 			s_idle_sleep_ms = 0;
 			duty_stop();
@@ -6781,6 +7697,8 @@ static void sleep_tick(bool busy, bool rx)
 			s_by_signal = false;         /* a key or the like */
 		else if (s_asleep)
 			s_by_signal = RADIO_State() == RADIO_RX_OPEN;
+		if (!s_asleep && RADIO_State() != RADIO_RX_OPEN)
+			warn_end();                  /* a reception: rx_light, which knows LIGHT ON RX */
 		sleep_wake();                    /* SLEEP NOW stays pending until the keys are let go */
 		return;
 	}
@@ -6814,13 +7732,7 @@ static void sleep_tick(bool busy, bool rx)
 				return;
 			}
 		}
-		/* the CPU stops between ticks: only with the receiver off, nothing coming in on the cable and no Bluetooth */
-		gSystemRest = RADIO_RxAsleep() && !gSystemIdle && !UPD_Busy()
-		              && !(s_cable_used && gAppsUptimeMs - s_cable_ms < 5000u)
-#if BT_LE_ENABLE
-		              && !BTLE_IsOn()
-#endif
-		              ;
+		gSystemRest = rest_ok();
 		return;
 	}
 	s_blink_ms = (uint16_t)(((unsigned)s_blink_ms + APP_TICK_MS) % 5000u);
@@ -6837,22 +7749,35 @@ static void sleep_tick(bool busy, bool rx)
 		s_idle_sleep_ms += APP_TICK_MS;
 	if (s_by_signal && (!limit || limit > SLEEP_AGAIN_MS))
 		limit = SLEEP_AGAIN_MS;          /* also after SLEEP NOW with SLEEP off */
+	bool warning = limit && !s_by_signal && s_idle_sleep_ms + SLEEP_WARN_MS >= limit && s_idle_sleep_ms < limit;
 	if (limit) {
-		if (!s_by_signal && s_idle_sleep_ms + SLEEP_WARN_MS >= limit && s_idle_sleep_ms < limit) {
+		if (warning) {
 			/* the last 10 s: the backlight on for 0.5 s every 2 s (as F4HWN) */
-			s_warn_lit = s_warn_lit || s_light_on;   /* for RX LIGHT STAY DARK: whether it was lit (rx_light) */
+			doze_end();
+			s_warn_lit = s_warn_lit || s_light_on;   /* for LIGHT ON RX off: whether it was lit (rx_light) */
 			s_warn_pulse = (limit - s_idle_sleep_ms) % 2000u >= 1500u;
 			BACKLIGHT_Set(s_warn_pulse);
 			s_light_on = false;          /* a key then lights it again (light_wake) */
-		}
+		} else if (s_idle_sleep_ms < limit)
+			warn_end();
 		if (s_idle_sleep_ms >= limit) {
 			sleep_enter();
 			return;
 		}
 	}
+	if (!limit)
+		warn_end();                      /* SLEEP set to OFF in the warning */
 	if (bs && s_screen == SCREEN_MAIN && !BCAST_On() && !s_mode_run && !scope_spec_on() && s_idle_sleep_ms >= BSAVE_IDLE_MS) {
 		duty_start();
 		duty_tick((uint16_t)(bs * 100u), BSAVE_LISTEN_MS);
+		if (!warning)                    /* it blinks: the panel has its picture */
+			doze_tick();
+		/* the off time in the dark, as asleep. Not with VOX, which listens to the microphone every pass */
+		gSystemRest = rest_ok() && screen_dark() && gStock.raw[0x3A] != 1u
+#if APP_FM_ENABLE
+		              && !FMRX_Beeping()
+#endif
+		              ;
 	} else
 		duty_stop();
 }
@@ -6914,12 +7839,15 @@ static void flat_enter(void)
 	dw_end();
 	duty_rx_active();
 #if SETTINGS_ENABLE_SAVE
+	keep_write();
 	if (s_save_due || s_fm_wait)
 		save_now();
 #endif
 	BACKLIGHT_Set(false);
+	doze_drop();
 	ST7735S_Sleep(true);
 	IO_Lamp(false);
+	s_lamp_mode = 0;
 	IO_LedRx(false);
 	IO_LedTx(false);
 #if APP_FM_ENABLE
@@ -6988,6 +7916,9 @@ static uint32_t s_bc_freq;               /* where the FM receiver is tuned */
 static uint8_t  s_bc_vol;
 static uint16_t s_bc_wait;
 
+/* The volume with the level a program set on the remote's link (radio/radio.h RADIO_SetLevel) */
+static uint8_t bc_level(void) { return (uint8_t)(gVfo.volume * RADIO_Level() / 15u); }
+
 static void bc_tick(void)
 {
 	bool want;
@@ -7022,21 +7953,21 @@ static void bc_tick(void)
 		find_free(0);
 		dw_end();
 		RADIO_Monitor(false);
-		if (!BCAST_Start(gVfo.freq, gVfo.volume)) {
+		if (!BCAST_Start(gVfo.freq, bc_level())) {
 			s_bc_fail = gVfo.freq;
 			note("FM RECEIVER FAILED", COLOR_TX);
 			return;
 		}
 		s_bc_freq = gVfo.freq;
-		s_bc_vol = gVfo.volume;
+		s_bc_vol = bc_level();
 		s_redraw = true;                 /* the start took about a second */
 	}
 	if (gVfo.freq != s_bc_freq) {
 		s_bc_freq = gVfo.freq;
 		BCAST_Tune(s_bc_freq);
 	}
-	if (gVfo.volume != s_bc_vol) {
-		s_bc_vol = gVfo.volume;
+	if (bc_level() != s_bc_vol) {
+		s_bc_vol = bc_level();
 		BCAST_Volume(s_bc_vol);
 	}
 	BCAST_Tick();
@@ -7065,6 +7996,13 @@ static void bc_tick(void)
 
 /* an app with the selected side (APP_RF, SIGNAL METER) or the receiver on its own frequency (APRS, SUB-GHZ, FREQ
  * COPY) or the selected side's modem (TEXT): what it hears is its own business, so it is left open */
+/* What is heard goes to a phone or a computer that listens (app/audiolink.h): on the main screen, and in the apps that hear with the
+ * system's own receivers and never take the wire. Another app may want the wire at any time */
+static bool sound_ours(void)
+{
+	return !gAppMode && (!s_app || s_app == MODULES_Find(MOD_WEATHER) || s_app == MODULES_Find(MOD_SDR) || s_app == MODULES_Find(MOD_FMRADIO));
+}
+
 static bool hears(void) { return s_app == &APP_UPDATE || IS_RF_APP || IS_METER || IS_APRS || IS_SUBGHZ || IS_FCOPY || IS_TEXT || IS_OWN_RX; }
 
 /* the receiver is free for the duty cycle: no app plays or records with it */
@@ -7146,8 +8084,14 @@ static bool incoming(void)
 		return false;
 	}
 #if APP_FM_ENABLE
-	if (s_app && s_app == MODULES_Find(MOD_FMRADIO))
+	if (s_app && s_app == MODULES_Find(MOD_FMRADIO)) {
+		static uint16_t step;            /* it counts in steps of 10 ms, and this comes each pass (radio.c RADIO_ProbeWatch) */
+
+		if ((step = (uint16_t)(step + APP_TICK_MS)) < 10u)
+			return false;
+		step = 0;
 		return s_app_calls == APP_CALLS_ALL && fm_watch();   /* CALL BREAK-IN NOT FM APP: FM RADIO plays on */
+	}
 #endif
 	if ((ms = (uint16_t)(ms + APP_TICK_MS)) < (dw ? 500u : 1000u))
 		return false;
@@ -7289,27 +8233,6 @@ static void find_tick(void)
 		f->busy();
 }
 
-/* The home app takes the main screen's place, as soon as the radio is not in the middle of something there. */
-static void home_tick(bool ptt)
-{
-	uint8_t id = HOME_Get();
-	const AppDef_t *a;
-
-	if (!id || s_home_skip || s_app || s_screen != SCREEN_MAIN || ptt || s_key_held != KEY_INVALID)
-		return;
-	if (RADIO_State() == RADIO_TX || s_tx_swapped || s_tail_ms || s_eot || s_entry_len || SCAN_Active() || s_tscan
-	    || UPD_WantsScreen())
-		return;
-	if (!(a = MODULES_Find(id))) {
-		if (gAppsFlashOk)
-			HOME_Forget();               /* it was taken off the radio */
-		return;
-	}
-	app_open(a);
-	if (!s_app)
-		s_home_skip = true;              /* it did not load: the normal screen until the next power-on */
-}
-
 static void app_result(AppsResult_t r)
 {
 	if (r == APPS_RELOAD) {              /* BT CHIRP wrote new channels and settings: as after a cable upload */
@@ -7323,6 +8246,7 @@ static void app_result(AppsResult_t r)
 		s_menu_sec = -1;
 		s_menu_num_len = 0;
 		s_menu_hidden = false;
+		menu_tiles();
 		go(SCREEN_MENU);
 		s_over = true;
 		RADIO_ProbeHold(true);           /* a setting changed there waits for the app's RADIO_ProbeEnd */
@@ -7330,7 +8254,6 @@ static void app_result(AppsResult_t r)
 	}
 	if (r != APPS_STAY) {
 		const AppDef_t *next;
-		bool home = home_open();
 		app_close(r);
 		if ((next = TASKS_Chosen()) != 0 || (next = LAUNCH_Next()) != 0)   /* TASK MANAGER, or the app asked for one */
 			app_open(next);
@@ -7338,10 +8261,6 @@ static void app_result(AppsResult_t r)
 			if (s_screen != SCREEN_MENU)
 				go(SCREEN_MENU);         /* the app asked for a place in the menu (MenuFeature_t open) */
 			menu_open(s_go_sec, s_go_row);
-		} else if (home && r == APPS_EXIT && s_screen == SCREEN_MAIN) {
-			go(SCREEN_MENU);             /* the home app's way to the menu; leaving the menu comes back to it */
-			s_menu_sec = -1;
-			s_menu_edit = 0;
 		}
 		s_go_sec = -1;
 	}
@@ -7420,7 +8339,7 @@ static uint16_t wave_h16(uint8_t raw)
 static void wave_tick(bool fmapp)
 {
 	uint8_t lv = 0, c;
-	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && !s_peek;
+	bool tx = RADIO_State() == RADIO_TX, rx = RADIO_State() == RADIO_RX_OPEN && (!s_peek || s_peek_held);   /* either side */
 	bool fm = !tx && BCAST_On();         /* broadcast FM: the FM receiver's sound, in the same 1.5 dB steps (2026-12-18) */
 
 	if (fmapp) {                         /* FM RADIO open: its sound, for its panel (APP_ScopeCols) */
@@ -7515,7 +8434,16 @@ static void spec_tick(bool want)
 	uint32_t step = RADIO_Air833(&gVfo) ? 833u : RADIO_StepAt(gVfo.step);
 	bool busy = RADIO_State() != RADIO_RX || RADIO_Carrier() || RADIO_MonitorOn();
 	uint16_t was = s_spec_ms, own;
+	bool turn = s_spec_turn == SPEC_TURN_NOW;   /* dual watch waits this one tick for a burst */
 
+	if (turn)
+		s_spec_turn = SPEC_TURN_HAD;
+	if (s_peek) {                        /* gVfo is the other side's: the picture stays as it is */
+		s_spec_ms = 0;
+		if (s_peek_held)
+			s_spec_quiet = 0;
+		return;
+	}
 	if (gVfo.freq != s_spec_f || step != s_spec_step) {
 		s_spec_f = gVfo.freq;
 		s_spec_step = step;
@@ -7527,9 +8455,9 @@ static void spec_tick(bool want)
 		for (unsigned i = 0; i < UI_SCOPE_N; i++)
 			s_spec[i] = 0, s_spec_h[i] = 0, s_spec_pk[i] = 0;
 	}
-	s_spec_quiet = busy || s_peek ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
-	if (!want || busy || !s_light_on || RADIO_Beeping() || dac_beeping() || RADIO_RxAsleep() || RADIO_Probing()
-	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_peek || s_prio_on || s_entry_len || s_mode[s_active]
+	s_spec_quiet = busy ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
+	if (!want || busy || !(s_light_on || MON_ScopeOn()) || RADIO_Beeping() || dac_beeping() || RADIO_RxAsleep() || RADIO_Probing()
+	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_prio_on || s_entry_len || s_mode[s_active]
 	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app) {
 		s_spec_ms = 0;                   /* the receiver was not listening there: the whole time again */
 		return;
@@ -7546,19 +8474,35 @@ static void spec_tick(bool want)
 	}
 	if (s_spec_ms / SPEC_FALL_MS != was / SPEC_FALL_MS)
 		spec_peaks(SPEC_PK_FALL);        /* a pixel in about half a second, the sweep waiting or not */
-	if (s_spec_ms < SPEC_DWELL_MS)
+	if (RADIO_Opening()) {               /* the chip hears something, the squelch is about to open: a burst would start that again */
+		if (s_spec_ms > SPEC_DWELL_MS)
+			s_spec_ms = SPEC_DWELL_MS;
 		return;
+	}
+	if (s_dw_runs ? !turn : s_spec_ms < SPEC_DWELL_MS)   /* with dual watch a burst a turn, after DW_ACTIVE_MS */
+		return;
+	if (ISL_Rolling()) {                 /* a long name scrolls through, once: a burst would stop it for 50 ms */
+		s_spec_ms = SPEC_DWELL_MS;
+		return;
+	}
 	/* the frequency's own level, read by RADIO_Tick this tick and settled long ago: over what it has been, something
 	 * is there that the chip's squelch has not opened for yet, and going away now would start that again */
 	own = RADIO_Rssi();
-	if (s_spec_own && own >= s_spec_own / 8u + SPEC_OVER && s_spec_ms < SPEC_DWELL_MS + SPEC_HOLD_MS)
+	/* waited long enough for it: with dual watch in turns, as each one starts the time again */
+	static uint8_t over;
+	bool late = s_dw_runs ? over >= SPEC_HOLD_MS / DW_ACTIVE_MS : s_spec_ms >= SPEC_DWELL_MS + SPEC_HOLD_MS;
+	if (s_spec_own && own >= s_spec_own / 8u + SPEC_OVER && !late) {
+		over += turn;
 		return;
-	if (!s_spec_own || s_spec_ms >= SPEC_DWELL_MS + SPEC_HOLD_MS)
+	}
+	over = 0;
+	if (!s_spec_own || late)
 		s_spec_own = (uint16_t)(own * 8u);   /* the first, or a carrier that never opens: the floor from here on */
 	else if (own * 8u < s_spec_own)
 		s_spec_own = (uint16_t)((s_spec_own + own * 8u) / 2u);   /* down fast, up an eighth of the way */
 	else
 		s_spec_own = (uint16_t)(s_spec_own - s_spec_own / 8u + own);
+	gRdsAt = 'V';
 	RADIO_ProbeBegin();
 	for (unsigned n = 0; n < SPEC_BURST; n++) {
 		/* every third column: 0, 3, .. 39, then 1, 4, .. 40, then 2, 5, .. 41 */
@@ -7590,6 +8534,7 @@ static void spec_tick(bool want)
 		}
 	}
 	RADIO_ProbeBack();                   /* the frequency alone put back: one calibration, nothing else written */
+	gRdsAt = 'O';
 	s_spec_ms = 0;
 	s_spec_away = 2;
 	/* the height: from the floor to the strongest lately, at least SPEC_SPAN_MIN (the noise not blown up) and at most
@@ -7607,7 +8552,7 @@ static void spec_tick(bool want)
  * code fed with the FM receiver's sound, while FM RADIO is open (personal build) */
 static void scope_tick(void)
 {
-	bool on = s_screen == SCREEN_MAIN && !gStock.raw[SET_DUAL_WATCH] && !s_one;
+	bool on = s_screen == SCREEN_MAIN && (s_view_now == VIEW_SCOPE || MON_ScopeOn());
 
 	if (s_screen == SCREEN_APP && s_app && s_app == MODULES_Find(MOD_FMRADIO)) {
 		wave_tick(true);
@@ -7632,10 +8577,12 @@ void APP_Tick(void)
 	bool ptt;
 
 	gRdsAt = 'O';
+	RADIO_TonePoll();                    /* the roger's next note, first thing after a long pass */
+	key_beep_end();                      /* one asked for after the last pass's key_beep_end */
 	s_key_beeped = false;
 	SYSTEM_WatchdogClear();
 	if (RF_SessionActive())
-		gSystemRest = false;              /* the real-time session keeps the 2 ms loop; never rest */
+		gSystemRest = gSystemNap = false;   /* the real-time session keeps the 2 ms loop; never rest */
 	if (UPD_WantsScreen() && RADIO_State() != RADIO_TX) {   /* the PC has an update: ask (app/updater.h) */
 		if (s_app && s_app != &APP_UPDATE)
 			app_close(APPS_EXIT);
@@ -7727,6 +8674,7 @@ void APP_Tick(void)
 				app_leave(a);
 			}
 #if SETTINGS_ENABLE_SAVE
+			keep_write();
 			if (s_save_due || s_fm_wait) {   /* a change not saved yet (key still held): save it now */
 				dw_end();
 				save_now();
@@ -7848,6 +8796,8 @@ void APP_Tick(void)
 			side_switch();
 			s_tx_swapped = !s_tx_swapped;
 		}
+		if (BCAST_On() && !bc_mode(&gVfo))   /* a broadcast station plays on the side that was left: the BK4819 is this one's */
+			BCAST_Stop();
 		light_wake();
 		gTotTx.tot_hit = false;
 		gTotTx.tx_why = UPD_Busy() ? "NO TX: UPDATING" : tx_busy_locked() ? "NO TX: BUSY" : tx_batt_locked() ? "NO TX: BATTERY LOW" : RADIO_TxRefusal();
@@ -7878,7 +8828,9 @@ void APP_Tick(void)
 		s_eot = false;
 	} else
 		ptt_id_tick();
-	if (s_tail_ms && (s_tail_ms = s_tail_ms > APP_TICK_MS ? (uint16_t)(s_tail_ms - APP_TICK_MS) : 0) == 0) {
+	if (s_tail_ms && RADIO_RogerBusy())
+		s_tail_ms = RADIO_TX_TAIL_MS(gStock.raw[SET_STE]);    /* a late pass lengthens a roger's note: the tail waits for its end */
+	else if (s_tail_ms && (s_tail_ms = s_tail_ms > APP_TICK_MS ? (uint16_t)(s_tail_ms - APP_TICK_MS) : 0) == 0) {
 		RADIO_EndTx();
 		/* stock 0x01E4FF94: setting 0x15 x 100 ms with the receive audio held off */
 		RADIO_MuteRx((uint16_t)((gStock.raw[SET_RPT_CLEAR] < 30 ? gStock.raw[SET_RPT_CLEAR] : 30) * 100u));
@@ -7905,7 +8857,6 @@ void APP_Tick(void)
 		 * 30 ms or 150 ms of it, and a station being heard was cut at the key press (radio.h, RADIO_TickLate). */
 		while (radio_ms >= 10u) {
 			radio_ms = (uint16_t)(radio_ms - 10u);
-			gRadioAmFix = false;         /* AM FIX off, out of the menu (personal build; was s_am_fix && !s_app) */
 			if (radio_ms >= 10u)
 				RADIO_TickLate();
 			else
@@ -7926,9 +8877,10 @@ void APP_Tick(void)
 			note("RX NO LOCK: RETUNE", COLOR_TX);
 		failed = f;
 	}
-	AUDIO_Tick(!s_app && !gAppMode);     /* the wire's sound to the phone on the main screen (app/audiolink.h) */
+	AUDIO_Tick(sound_ours());            /* the wire's sound, or a station's, to the phone (app/audiolink.h) */
 	gAppsUptimeMs += APP_TICK_MS;
 	CRASH_Tick(gAppsUptimeMs);
+	CRASH_Where(s_view_now, (uint8_t)s_screen);
 #if APP_FM_ENABLE
 	FMRX_BeepTick(APP_TICK_MS);          /* keeps the beep's samples coming; the DAC off after 3 s quiet */
 #endif
@@ -8010,15 +8962,25 @@ void APP_Tick(void)
 	}
 #endif
 	BT_Quiet(RADIO_State() == RADIO_TX);   /* the Bluetooth chip's advertising is heard in the transmitted audio */
+#if MON_ENABLE
+	BT_KeepFast(AUDIO_On());
+#endif
 	/* the microphone meter (the signal bar while sending), after the MIC GAIN: the BK4819's voice amplitude (REG_64, which the UV-K5
 	 * firmware also reads for its transmit bar), on a log scale: 6 dB a segment from 8, a quarter segment a step, kept at
 	 * its peak and let fall by a step a tick. Not measured on a radio: the scale is a guess. */
-	if (s_mic_on && RADIO_State() == RADIO_TX && s_screen == SCREEN_MAIN) {
-		uint8_t m = s_mic_now = voice_steps(BK4819_GetVoiceLevel());   /* 8..15 = 4..7 */
+	{
+		bool tx = RADIO_State() == RADIO_TX, meter = tx && s_mic_on && s_screen == SCREEN_MAIN;
+		bool voice = tx && !s_app && !s_tail_ms && !s_eot && !RADIO_TxToneOn();   /* and nothing else is sent (app/mictrace.h) */
+		uint16_t v = meter || (voice && MICTRACE_Wanted()) ? BK4819_ReadRegister(0x64) : 0;
 
-		s_mic = m > s_mic ? m : (uint8_t)(s_mic ? s_mic - 1u : 0u);
-	} else
-		s_mic = s_mic_now = 0;
+		if (meter) {
+			uint8_t m = s_mic_now = voice_steps(v & 0x7FFFu);   /* BK4819_GetVoiceLevel; 8..15 = 4..7 */
+
+			s_mic = m > s_mic ? m : (uint8_t)(s_mic ? s_mic - 1u : 0u);
+		} else
+			s_mic = s_mic_now = 0;
+		MICTRACE_Tick(tx, voice, v);
+	}
 	bc_tick();
 	/* Squelch 0 on the active side is a signal that never ends, so dual watch stays on it, as stock does (issue 89).
 	 * A side at squelch 0 that isn't the active one is not jumped to either: it would be noise every time (Sean,
@@ -8048,14 +9010,16 @@ void APP_Tick(void)
 			        || s_prio_on                 /* the priority channel is tuned: its look or its signal first */
 			        || (s_screen == SCREEN_MAIN && cw_shown()) || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo),
 			        scanning);
-		prio_tick(held || !own->squelch || SCAN_Holding() || s_screen != SCREEN_MAIN || s_tail_ms || s_eot || s_tx_swapped
-		          || cw_shown() || s_duty_on || RADIO_OverlayOn() || bc_mode(own));
+		if (!s_duty_on)                    /* in the battery save the turns are duty_tick's */
+			prio_tick(held || !own->squelch || SCAN_Holding() || s_screen != SCREEN_MAIN || s_tail_ms || s_eot || s_tx_swapped
+			          || cw_shown() || RADIO_OverlayOn() || bc_mode(own));
 	}
 	rx_end_tick();
 	if (RADIO_State() == RADIO_RX_OPEN)
-		rx_light();                      /* RX LIGHT STAY DARK: a dark screen stays dark */
+		rx_light();                      /* LIGHT ON RX off: a dark screen stays dark */
 	else
 		light_tick();
+	panel_tick();
 	BACKLIGHT_Refresh(APP_TICK_MS);
 	if (UPD_KeepsLight())
 		light_wake();
@@ -8108,18 +9072,37 @@ void APP_Tick(void)
 	}
 
 	k = key_event();
+	/* The first key on a dark screen only lights it (personal build, 2026-12-21): asleep (as before), and now also
+	 * awake with the backlight timed out, kept off by LIGHT ON RX off, or blinking in the sleep warning. The whole
+	 * press is no one's: its hold, repeat and let-go (s_wait_release), = and its double press (eq_tick), and an app
+	 * that reads the keys itself (INPUT_Tick below) see nothing. Not PTT, which is not a key here. Not while the
+	 * backlight is still dimming out: the screen can be read, so the key acts. Not, awake, a key pressed from the PC:
+	 * its user looks at the screen's picture there, not at the backlight. The press still says that someone is
+	 * there: it gives the empty battery's 5 minutes (flat_key) and starts the menu's and the auto lock's time again.
+	 * Dark is what the eye sees, not s_light_on alone:
+	 * - an app that lit the screen itself after the core's time ran out (LIGHT_Backlight, LIGHT_Level) has a lit
+	 *   screen, and its keys act (BACKLIGHT_Lit);
+	 * - the sleep warning blinks with s_light_on false. A screen it found lit (BACKLIGHT ALWAYS, a long time) was
+	 *   read a moment ago and its keys act (s_warn_lit); one it found dark is dark, in the pulse too (s_warn_pulse).
+	 * Not while transmitting or with PTT down: the backlight's time runs on through a transmission (PTT lights it
+	 * only when it goes down), and a digit, *, # or = late in a long one is a DTMF tone or the 1750 Hz burst that
+	 * has to go out. */
+	bool lit_only = false;
+	if ((s_asleep || (!s_light_on && !s_warn_lit && (s_warn_pulse || !BACKLIGHT_Lit()) && !BACKLIGHT_Fading() && !KEY_REMOTE
+	                  && !ptt && RADIO_State() != RADIO_TX))
+	    && (k != KEY_INVALID || s_key_held != KEY_INVALID)) {
+		sleep_wake();
+		light_wake();
+		k = KEY_INVALID;
+		s_wait_release = s_key_dark = lit_only = true;
+	}
 #if INPUT_ENABLE
-	INPUT_Tick(gAppsUptimeMs, s_key_held, app_ptt, raw_ptt | s_ptt_filtered);
+	INPUT_Tick(gAppsUptimeMs, s_key_dark ? KEY_INVALID : s_key_held, app_ptt, raw_ptt | s_ptt_filtered);
 	/* a key an app claimed is that app's: it is read through the feature's down() and edges() and goes no further here
 	 * (EXIT cannot be claimed). s_key_held still knows it is down, and the feature has its edge. */
 	if (k != KEY_INVALID && (unsigned)KEY_BASE(k) < 32u && INPUT_Taken(INPUT_BIT((unsigned)KEY_BASE(k))))
 		k = KEY_INVALID;
 #endif
-	if (s_asleep && (k != KEY_INVALID || s_key_held != KEY_INVALID)) {
-		sleep_wake();                      /* the key that wakes the radio does nothing else */
-		k = KEY_INVALID;
-		s_wait_release = true;
-	}
 	/* while transmitting, a held digit, * or # sends its DTMF pair (stock 0x01E5457E / 0x01E5072C) */
 	if (RADIO_State() == RADIO_TX && DTMFSEQ_Busy())
 		k = KEY_INVALID;                   /* keys wait while a PTT-ID is sent */
@@ -8127,16 +9110,17 @@ void APP_Tick(void)
 		/* the tone starts when the key goes down: digits on the main screen have a held job, so their key event
 		 * only comes when they are let go (1.0.20: no DTMF from the keypad at all) */
 		static KEY_Code_t tone_key = KEY_INVALID;
-		int d = KEY_Digit(s_key_held);
+		KEY_Code_t held = s_key_dark ? KEY_INVALID : s_key_held;   /* not the key that only lit the screen */
+		int d = KEY_Digit(held);
 
-		if (s_key_held == KEY_STAR)
+		if (held == KEY_STAR)
 			d = 14;
-		else if (s_key_held == KEY_HASH)
+		else if (held == KEY_HASH)
 			d = 15;
-		else if (s_key_held == KEY_EQUALS)
+		else if (held == KEY_EQUALS)
 			d = 19;                        /* = held: the 1750 Hz repeater tone burst (K5 feature 1.14) */
 		if (d >= 0) {
-			if (s_key_held != tone_key)
+			if (held != tone_key)
 				RADIO_TxTone((uint8_t)d, gStock.raw[SET_DTMF_MON] & 1u);
 			k = KEY_INVALID;
 		} else {
@@ -8145,11 +9129,11 @@ void APP_Tick(void)
 			if (KEY_Digit(k) >= 0 || k == KEY_STAR || k == KEY_HASH || k == KEY_EQUALS)
 				k = KEY_INVALID;           /* its let-go event: the tone was its job */
 		}
-		tone_key = d >= 0 ? s_key_held : KEY_INVALID;
+		tone_key = d >= 0 ? held : KEY_INVALID;
 	}
-	if (k != KEY_INVALID || ptt)
+	if (k != KEY_INVALID || ptt || lit_only)
 		flat_key();
-	if (k != KEY_INVALID || s_key_held != KEY_INVALID)   /* a press lights the screen and still does its job */
+	if (k != KEY_INVALID || s_key_held != KEY_INVALID)   /* a press on a lit screen keeps it lit and does its job */
 		light_wake();
 	/* Key lock (stock setting 0x1B, kept across power-off): * held 1 s locks and unlocks; while locked, only PTT
 	 * works. Auto lock (setting 0x10): locks after KEY_AUTOLOCK_MS on the main screen with no key (our timing). */
@@ -8157,15 +9141,15 @@ void APP_Tick(void)
 		APP_KeyLock(!gStock.raw[SET_KEY_LOCK]);
 		k = KEY_INVALID;
 	} else if (k != KEY_INVALID && gStock.raw[SET_KEY_LOCK] && !(k == KEY_ACT_LAMP && s_key_act[K_LAMP] == KA_LAMP)
-	           && k != KEY_LONG(KEY_ACT_LAMP)
+	           && !(k == KEY_LONG(KEY_ACT_LAMP) && s_key_act[K_LAMPHOLD] == KA_LAMP) && !help_key(k)
 	           && !(s_screen == SCREEN_HELP && k == KEY_ACT_EXIT)) {
-		/* the flashlight and its help still work while locked */
+		/* the flashlight and the key help still work while locked */
 		if (k != KEY_STAR)
 			note("LOCKED: HOLD *", COLOR_WARN);
 		k = KEY_INVALID;
 	}
-	if (k != KEY_INVALID || ptt || s_screen != SCREEN_MAIN || s_entry_len)
-		s_idle_ms = 0;
+	if (k != KEY_INVALID || s_key_dark || ptt || s_screen != SCREEN_MAIN || s_entry_len)
+		s_idle_ms = 0;                     /* s_key_dark: the key that lit the screen says its user is at the keys */
 	else if (gStock.raw[SET_AUTO_LOCK] && !gStock.raw[SET_KEY_LOCK] && (s_idle_ms += APP_TICK_MS) >= KEY_AUTOLOCK_MS) {
 		gStock.raw[SET_KEY_LOCK] = 1;
 		note("KEYS LOCKED", COLOR_WARN);
@@ -8174,7 +9158,7 @@ void APP_Tick(void)
 #endif
 	}
 	/* menu time-out (stock setting 0x21: 5-50 s in 5 s steps, then 60 s), not while a value is being edited */
-	if (k != KEY_INVALID || s_screen == SCREEN_MAIN || s_screen == SCREEN_APP || s_screen == SCREEN_HELP
+	if (k != KEY_INVALID || lit_only || s_screen == SCREEN_MAIN || s_screen == SCREEN_APP || s_screen == SCREEN_HELP
 	    || s_menu_edit || s_menu_hidden)
 		s_menu_ms = 0;
 	else if ((s_menu_ms += APP_TICK_MS) >= (gStock.raw[0x21] < 10 ? 5000u * (gStock.raw[0x21] + 1u) : 60000u)) {
@@ -8188,6 +9172,10 @@ void APP_Tick(void)
 	}
 	if (k != KEY_INVALID || ptt)
 		s_by_signal = false;
+	if (s_flock) {                       /* F again for the next key; left with the main screen */
+		s_flock = s_screen == SCREEN_MAIN;
+		s_fkey = s_flock;
+	}
 	if (!s_bg && !s_bg_again)
 		find_tick();
 	mode_tick();
@@ -8207,6 +9195,7 @@ void APP_Tick(void)
 		save_soon();                     /* the FM station has settled */
 	gRdsAt = 'S';
 	save_tick(ptt || s_tx_swapped || s_peek || s_prio_on || s_tscan || SCAN_Active() || s_entry_len);
+	keep_tick(ptt || RADIO_State() == RADIO_TX);
 	gRdsAt = 'O';
 #endif
 	if (s_note_ms)
@@ -8220,12 +9209,19 @@ void APP_Tick(void)
 	if (k != KEY_INVALID && (k != KEY_EQUALS || s_screen == SCREEN_APP) && !ptt && !s_tx_swapped) {
 		/* = is eq_tick's on the main screen; an app gets it as a key */
 		key_beep();
-		if (k == KEY_ACT_LAMP) {                 /* tap: the light, on the main screen what BUTTON MAP says */
-			if (s_screen != SCREEN_MAIN)
-				lamp_step();
-			else if (!s_entry_len)
-				key_do(K_LAMP);
-		} else if (k == KEY_LONG(KEY_ACT_LAMP))
+		if (KEY_BASE(k) == KEY_ACT_LAMP) {       /* what BUTTON MAP says; off the main screen only the light */
+			int b = KEY_IS_LONG(k) ? K_LAMPHOLD : K_LAMP;
+
+			if (s_screen != SCREEN_MAIN) {
+				if (s_key_act[b] == KA_LAMP)
+					lamp_step();
+			} else if (s_entry_len)
+				;
+			else if (b == K_LAMPHOLD)
+				key_hold(KEY_ACT_LAMP, b);
+			else
+				key_do(b);
+		} else if (help_key(k))
 			help_open();
 		else if (s_screen == SCREEN_HELP) {
 			if (k == KEY_ACT_EXIT)
@@ -8237,8 +9233,9 @@ void APP_Tick(void)
 				s_help_top++;
 				s_redraw = true;
 			}
-		} else if (k == KEY_HASH && !gTextActive && !(s_screen == SCREEN_TSCAN && s_copy_full))
-			s_fkey = !s_fkey;                    /* F; while typing (ui/textentry.h) # is the field's letters/numbers;
+		} else if (k == KEY_HASH && !gTextActive && !(s_screen == SCREEN_TSCAN && s_copy_full)
+		           && !(s_screen == SCREEN_MENU && s_grid && s_menu_sec < 0))   /* its settings */
+			s_fkey = !s_fkey, s_flock = false;   /* F; while typing (ui/textentry.h) # is the field's letters/numbers;
 			                                      * FREQ COPY's # is its band, as stock */
 		else if (s_screen == SCREEN_MAIN)
 			key_main(k);
@@ -8252,19 +9249,7 @@ void APP_Tick(void)
 			else if (s_fkey && a == KEY_ACT_DOWN)
 				a = KEY_STAR;
 			s_fkey = false;                      /* F is for one key, then off */
-			if (s_home_ask && s_app) {
-				if (a == KEY_ACT_MENU || a == KEY_ACT_EXIT) {
-					uint8_t id = MODULES_Id(s_app);
-					HOME_MarkAsked(id);
-					if (a == KEY_ACT_MENU) {
-						HOME_Set(id);
-						s_home_skip = false;
-					}
-					s_home_ask = false;
-					s_redraw = true;
-				}
-				r = APPS_STAY;
-			} else if (s_app && app_frozen()) {     /* a call: EXIT closes the app, MENU to the main screen; the rest waits */
+			if (s_app && app_frozen()) {     /* a call: EXIT closes the app, MENU to the main screen; the rest waits */
 				if (a == KEY_ACT_MENU)
 					s_app_from = SCREEN_MAIN;
 				r = a == KEY_ACT_EXIT || a == KEY_ACT_MENU ? APPS_EXIT : APPS_STAY;
@@ -8311,11 +9296,12 @@ void APP_Tick(void)
 	}
 
 	eq_tick(ptt);
+	key_beep_end();                      /* the keys' and ='s work is done: their beep, unless they started a tone */
 
 	{
 		bool saving = false;
 #if SETTINGS_ENABLE_SAVE
-		saving = s_save_due;             /* a change still to be written: stay awake until it is */
+		saving = s_save_due || s_keep_n >= 0;   /* a change still to be written: stay awake until it is */
 #endif
 		/* every screen sleeps the same way (Sean, 2026-11-27); an app keeps running with its screen off */
 		bool other = RF_SessionActive() || UPD_KeepsLight() || ptt || s_key_held != KEY_INVALID || RADIO_State() == RADIO_TX
@@ -8326,10 +9312,12 @@ void APP_Tick(void)
 		s_news_ms = s_news_ms > APP_TICK_MS ? (uint16_t)(s_news_ms - APP_TICK_MS) : 0;
 		IO_LedRx(s_news_ms % 200u >= 100u || RADIO_State() == RADIO_RX_OPEN);
 	}
-	home_tick(ptt);
 	status_fill();
 	if (s_redraw)
+	{
 		UI_StatusHide();                   /* the screen draws its bar again, or has none */
+		ISL_BarHide();
+	}
 	if ((s_screen == SCREEN_APP || s_over) && s_app && RADIO_Probing() && incoming()) {   /* a call: the receiver goes to it */
 		if (s_over) {                    /* the menu was over the app: the call is shown over the app, as always */
 			if (s_screen == SCREEN_HELP)
@@ -8348,8 +9336,8 @@ void APP_Tick(void)
 		APPDATA_Reset(s_app);
 		s_paused = true;
 		s_pause_ms = 0;
-		if (s_asleep && s_rx_dark)
-			s_dark_call = true;          /* RX LIGHT STAY DARK: the call is heard, the screen stays off (sleep_tick) */
+		if (s_asleep && !s_rx_lit)
+			s_dark_call = true;          /* LIGHT ON RX off: the call is heard, the screen stays off (sleep_tick) */
 		else if (s_asleep)
 			sleep_tick(true, false);     /* wake the screen for it */
 		rx_light();
@@ -8364,14 +9352,6 @@ void APP_Tick(void)
 		} else {
 			bool full = s_redraw && !s_asleep;
 			s_redraw = false;            /* an app that closes here leaves the next screen to be drawn whole */
-			if (s_home_ask && s_app) {
-				if (full) {
-					ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, COLOR_BG);
-					UI_TitleBar(s_app->name, "");
-					UI_PrintString("SET AS HOME?", 28, 48, COLOR_TEXT, COLOR_BG, 1);
-					UI_KeyLine("MENU YES|EXIT NO", 116);   /* personal build: key badges */
-				}
-			} else
 			{
 				AppsResult_t r;
 
@@ -8381,13 +9361,17 @@ void APP_Tick(void)
 				app_result(r);
 			}
 		}
-		if (!s_asleep && s_screen == SCREEN_APP)
+		if (!s_asleep && s_screen == SCREEN_APP) {
 			UI_StatusRefresh();
+			ISL_BarRefresh();            /* over an app's list (UI_MenuDraw) */
+		}
 		return;
-	} else if (s_asleep)
-		;                                  /* the panel is off: nothing drawn */
+	} else if (s_asleep || s_panel_ms)
+		;                                  /* the panel is off, or about to come on: nothing drawn */
 	else if (s_screen == SCREEN_MAIN && (!RF_SessionActive() || RF_ServiceDue(RF_SERVICE_DISPLAY))) {
-		if (main_draw_due())
+		/* Not on a dark screen, where nobody sees it, unless the picture or the data of it goes to a program. The light finds
+		 * what has changed in the pass it comes on in. */
+		if ((!screen_dark() || gPicOn || MON_LiveOn()) && main_draw_due())
 			draw_main();
 	} else if (s_screen == SCREEN_TSCAN)
 		draw_tscan(s_redraw);
@@ -8397,8 +9381,12 @@ void APP_Tick(void)
 		draw_help();
 	else if (s_redraw && s_screen != SCREEN_HELP)
 		draw_menu();
-	if (!s_asleep && s_screen != SCREEN_MAIN)
+	if (!s_asleep && s_screen != SCREEN_MAIN) {
 		UI_StatusRefresh();
+		ISL_BarRefresh();
+		if (s_screen == SCREEN_MENU && s_batt_page)
+			draw_battery(false);         /* it changes while it is looked at */
+	}
 	s_redraw = false;
 }
 
@@ -8559,8 +9547,7 @@ static int list_info(int id, int *at)
 	}
 	switch (id) {
 	case M_AB:       *at = s_active; return 2;
-	case M_HOME:     *at = HOME_Index(); return HOME_Choices();
-	case M_DW:       *at = (int)watch_mode(); return 3;
+	case M_DW:       *at = s_view_now; return VIEW_COUNT;
 	case M_MEM:      *at = s_mr; return 2;
 	case M_SCANMODE: *at = scanmode_index(); return 3;
 	case M_TSCANSAVE: *at = tsave_index(); return 3;
@@ -8593,9 +9580,8 @@ const char *SETLIST_Option(int id, int k, char b[24])
 	if (id >= M_SET0 && id < M_SETEND)
 		return set_label(&SET_ITEMS[id - M_SET0], (uint8_t)k, b);
 	switch (id) {
-	case M_HOME:     return HOME_NameAt(k);
 	case M_AB:       return L_AB[k];
-	case M_DW:       return L_WATCH[k];
+	case M_DW:       return L_VIEW[k];
 	case M_SCANADD:  return L_ONOFF[k];
 	case M_MEM:      return L_MEM[k];
 	case M_SCANMODE: return L_SCANMODE[k];
@@ -8710,7 +9696,6 @@ static const char *put_list(int id, int k)
 		return 0;
 	}
 	switch (id) {
-	case M_HOME:   HOME_Set(HOME_IdAt(k)); s_home_skip = false; return 0;
 	case M_RXTONE: gVfo.rx_tone = TONE_Step(0, k); RADIO_Apply(); return 0;
 	case M_TXTONE: gVfo.tx_tone = TONE_Step(0, k); return 0;
 	case M_STEP:   gVfo.step = (uint8_t)k; channel_keep(); return 0;
@@ -8836,7 +9821,7 @@ static const char *set_put(int id, const char *v, bool by_app)
 		return "the radio is scanning";
 	if (s_entry_len || (s_screen == SCREEN_MENU && s_menu_edit))
 		return "typing on the radio";
-	if (!by_app && !home_open()
+	if (!by_app
 	    && ((s_screen == SCREEN_APP && (id < M_SET0 || id >= M_APP0 || id == M_REGION || id == M_TXLOCK))
 	        || (s_over && id >= M_APP0)))
 		return "an app is open";   /* it has the VFO, or keeps its own copy (that also under the menu over it) */
@@ -8861,8 +9846,8 @@ const char *SETLIST_Put(int id, const char *v) { return set_put(id, v, false); }
 
 const char *APP_MenuPut(int id, const char *v)
 {
-	if (id == M_REGION || id == M_TXLOCK || id == M_HOME)
-		return "not for an app";         /* where it may transmit, and what it opens as, are the owner's */
+	if (id == M_REGION || id == M_TXLOCK)
+		return "not for an app";         /* where it may transmit is the owner's */
 	return set_put(id, v, true);
 }
 
@@ -8872,10 +9857,112 @@ void APP_ThemeChanged(void) { s_redraw = true; }
 #if MON_ENABLE
 void APP_MonRedraw(void) { s_redraw = true; }
 
+static const char *const SCR[] = { "MAIN", "MENU", "ABOUT", "APP", "HELP", "TSCAN" };
+
+/* !live (app/live.h) */
+void APP_Live(Live_t *l)
+{
+	l->v = s_screen == SCREEN_MAIN ? &s_view : 0;
+	l->screen = SCR[s_screen];
+	l->app = (s_screen == SCREEN_APP || s_over) && s_app ? s_app->name : "";
+	for (unsigned i = 0; i < 2u; i++)
+		l->zone[i] = zone_of(i) ? zone_name(i) : "";
+	l->spec_f = s_spec_f;
+	l->spec_step = s_spec_step;
+	l->battery = BATTERY_Raw() ? (int8_t)BATTERY_Percent() : -1;
+	l->view = s_view_now;
+	l->volume = RADIO_Level();
+	l->dual = gStock.raw[SET_DUAL_WATCH] != 0;
+	l->monitor = RADIO_MonitorOn();
+	l->spec = s_spec;
+	l->scope.scope = UI_SCOPE_NONE;
+	if (l->v && s_view_now == VIEW_SCOPE) {   /* as last drawn */
+		l->scope.scope = s_view.scope;
+		l->scope.col_mark = s_view.col_mark;
+		l->scope.pk_freq = s_view.pk_freq;
+		l->scope.pk_dbm = s_view.pk_dbm;
+		for (unsigned i = 0; i < UI_SCOPE_N; i++)
+			l->scope.col[i] = s_view.col[i];
+	} else if (l->v && MON_ScopeOn())
+		scope_now(&l->scope);
+}
+
+/* !go (app/live.h). what 0: only whether anything may be done now, for the app that is open */
+const char *APP_Go(char what, int32_t v)
+{
+	if (RADIO_State() == RADIO_TX || s_ptt_down || s_tx_swapped)
+		return "the radio is transmitting";
+	if (s_entry_len || (s_screen == SCREEN_MENU && s_menu_edit) || naming())
+		return "typing on the radio";
+	sleep_wake();
+	light_wake();
+	if (!what)
+		return s_screen == SCREEN_APP ? 0 : "the menu is open on the radio";   /* the app would draw over it */
+	if (what == 'x') {
+		const AppDef_t *a = s_app;
+
+		if (a || s_screen != SCREEN_MAIN) {
+			s_app = 0;
+			TEXT_End();
+			if (a)
+				app_leave(a);
+			go(SCREEN_MAIN);
+		}
+		if (v >= 0 && !(a = MODULES_Find((uint8_t)v)))
+			return "no such app";
+		if (v >= 0)
+			app_open(a);
+		return 0;
+	}
+	if (s_screen != SCREEN_MAIN)
+		return "not on the main screen";
+	dw_end();
+	sweep_end();
+	switch (what) {
+	case 'a':                            /* that side itself, in every VIEW: not the exchange A/B does with one shown */
+		if ((v != 0) != (s_active != 0))
+			side_switch();
+		break;
+	case 'f': if (!APP_TuneFreq((uint32_t)v)) return "outside the receiver's range"; break;
+	case 'c': if (!APP_TuneChannel((int)v - 1)) return "no such channel"; break;
+	case 'm': if ((v != 0) != s_mr) menu_change(M_MEM, 0); break;
+	case 'b': {
+		const char *why = APP_ZoneUse(v < 0 ? ~0u : (unsigned)v);
+
+		if (why)
+			return why;
+		break;
+	}
+	case 'u': key_main(v < 0 ? KEY_ACT_DOWN : KEY_ACT_UP); break;
+	case 's':
+		if (!v)
+			SCAN_Stop();
+		else if (!SCAN_Active())
+			scan_start(+1);
+		break;
+	case 'v':                            /* before the knob, not kept: nothing to save */
+		if (v < 0 || v > 15)
+			return "0 to 15";
+		RADIO_SetLevel((uint8_t)v);
+		return 0;
+	case 'o':
+		if (scan_moving())
+			return "the radio is scanning";
+		RADIO_Monitor(v != 0);
+		break;
+	default: return "not a letter it knows";
+	}
+	changed();
+	s_redraw = true;
+#if SETTINGS_ENABLE_SAVE
+	save_soon();
+#endif
+	return 0;
+}
+
 /* !state on the cable (app/monitor.h) */
 void APP_MonState(char *out, unsigned max)
 {
-	static const char *const SCR[] = { "MAIN", "MENU", "ABOUT", "APP", "HELP", "TSCAN" };
 	char b[160], *o = b;
 	const char *q;
 	uint16_t r = RADIO_Rssi();

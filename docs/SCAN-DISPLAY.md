@@ -27,3 +27,10 @@ and VFO. It also checks redraw cadence/clock wrap and receive/hold/TX/start/stop
 single/dual layouts, all three display modes and 999/999. Preview images are in `docs/scan-display/`.
 Host checks cannot establish real scan throughput; compare the same list on hardware. A related UI+
 version boots on one NRF; this upstream-font version has not been flashed. Sizes are in `testing.md`.
+
+## Zones left out
+
+A zone marked "Skip in scan" (ZONES, *; or the Mac app) is left out of a scan of all channels: bit 0 of the byte after its member
+count in the table (`src/store/zones.h`). A channel in another zone too, one that is not marked, is scanned, and so is one in no
+zone. A side in a zone scans that zone, marked or not. With nothing else left the marks are not looked at, and the scan says ALL
+ZONES SCANNED. Key 0 held on a stop skips the channel's zones for now, until key 1, as a press skips the channel.

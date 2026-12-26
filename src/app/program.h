@@ -42,10 +42,13 @@ void PROGRAM_Init(void);
 /* Personal build: the sector being written goes to the flash and the scratch RAM it was in is free again (before an
  * app or an update takes gScratch, app/scratch.h). */
 void PROGRAM_SectorDrop(void);
+/* a sector is being written in the scratch RAM (SCRATCH_ForProgram) */
+bool PROGRAM_SectorHeld(void);
 
 /* Call every main-loop tick. When the programming software says hello (on the cable, or with PROGRAM_BT over
  * Bluetooth), this runs the whole session on that link (blocking, with the PROGRAM screen) and returns how it ended:
  * PROGRAM_DONE_WRITTEN means the channels or settings changed and the app must reload them. */
+extern void (*gProgramStart)(void);      /* a computer's session is about to begin */
 int  PROGRAM_Poll(void);
 /* True while a session runs (the blocking CHIRP session a hello starts): the app's serial session is refused then. */
 bool PROGRAM_Busy(void);
