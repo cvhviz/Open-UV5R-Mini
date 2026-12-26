@@ -46,6 +46,8 @@
                                        * erase: 4 bytes whose cleared bits are counted, two places of 22 for a key */
 #define SETTINGS_TAIL_LEN    48u
 #define SETTINGS_EXT_OFF     0x40u     /* our bytes in the settings slot (StockSettings_t.ext) */
+#define SETTINGS_EXT_BATT    10u       /* of our bytes (app.c EXT_BATT): bit 5, the power-on picture is one that was sent */
+#define SETTINGS_PIC_OWN     0x20u     /* since Bandit 1.16 (program.c picture_kept); without it the logo is shown */
 #define SETTINGS_EXT_LEN     30u       /* up to the CRC at 0x5E; 0x50-0x5D were written 0 before 2026-11-27 */
 
 /* Stock setting bytes we use (offsets in the 64-byte block). */

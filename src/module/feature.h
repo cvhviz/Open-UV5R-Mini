@@ -30,7 +30,7 @@
 #define SYS_FEATURE_THEME 11u         /* ui/theme.h: ThemeFeature_t, revision THEME_FEATURE_REV */
 #define SYS_FEATURE_MENU 12u         /* app/menu.h: MenuFeature_t, revision MENU_FEATURE_REV */
 
-#define SYS_FEATURE_LIVE 201u        /* app/live.h: LiveFeature_t, revision 2: the firmware's own apps' */
+#define SYS_FEATURE_LIVE 201u        /* app/live.h: LiveFeature_t, revision 3: the firmware's own apps' */
 #define SYS_FEATURE_FM 200u          /* ui/screen_fm.h: FmFeature_t, revision FM_FEATURE_REV: the firmware's own FM RADIO's, no other app's */
 
 /* The table for id, or NULL: no such feature, or its revision is older than min_rev. */

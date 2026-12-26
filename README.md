@@ -16,7 +16,7 @@ Bandit is a separate version of it, not the official firmware.
 The pictures are drawn on a PC by the firmware's own screen code, with made-up names and levels.
 
 > [!WARNING]
-> This is a personal build, shared as source only. There is no finished firmware to download here and no support.
+> This is a personal build. There is no support.
 > No build is known to be safe to flash: a radio can stop working and may have to be opened to recover it. You flash it
 > at your own risk, and you are responsible for what you transmit.
 
@@ -33,14 +33,22 @@ The pictures are drawn on a PC by the firmware's own screen code, with made-up n
 The full comparison is in [docs/PERSONAL-BUILD.md](docs/PERSONAL-BUILD.md), the screens and keys in
 [docs/ISLAND.md](docs/ISLAND.md).
 
+## Bandit Control, the Mac app
+
+Tune the radio, listen to it, record it and read what was said, by cable or Bluetooth. It also updates a radio by cable. It is a
+finished app under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases), for macOS 26 and later. Its source is not here.
+
 ## Radios
 
 | Kind | State |
 | --- | --- |
-| NRFB, hardware V1.7 | Runs on one radio up to Bandit 1.14. Bandit 1.15, this source, has been tested on the PC only |
+| NRFB, hardware V1.7 | Runs on one radio up to Bandit 1.15. Bandit 1.17, this source, has been tested on the PC only |
 | NRF, hardware V1.7 | Builds. No Bandit has been tried on one |
 
 Which kind a radio is: [Which radio](docs/OFFICIAL-README.md#which-radio).
+
+The finished file for NRFB is under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases). It updates a radio that already runs
+Open UV-5R Mini or Bandit. It is not for an NRF radio.
 
 ## The Open UV-5R Mini website
 

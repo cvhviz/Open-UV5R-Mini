@@ -65,4 +65,17 @@ enum {
 };
 extern const uint8_t ISL_SMALLS[ISL_SMALL_COUNT][ISL_SMALL_BYTES];
 
+/* the logo, BAND and IT: from its left edge, how wide each is */
+#define ISL_LOGO_W 109
+#define ISL_LOGO_H 18
+#define ISL_LOGO_BAND_X 0
+#define ISL_LOGO_BAND_W 80
+extern const uint8_t ISL_LOGO_BAND[];
+#define ISL_LOGO_IT_X 82
+#define ISL_LOGO_IT_W 27
+extern const uint8_t ISL_LOGO_IT[];
+/* and under it, as wide, what Bandit is built on */
+#define ISL_LOGO_BASE_H 8
+extern const uint8_t ISL_LOGO_BASE[];
+
 #endif

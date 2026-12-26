@@ -10,9 +10,9 @@
 #include "store/calib.h"
 #if MON_ENABLE
 
-enum { L_MAIN, L_APP, L_HEARD, L_HEARD2, L_A, L_B, L_NOW_A, L_NOW_B, L_SCOPE, L_N };
-static const char KIND[L_N + 1] = "MAHI0123S";
-static void    (*s_app)(void);
+enum { L_MAIN, L_APP, L_MORE, L_HEARD, L_HEARD2, L_A, L_B, L_NOW_A, L_NOW_B, L_SCOPE, L_N };
+static const char KIND[L_N + 1] = "MABHI0123S";
+static void    (*s_app)(void), (*s_more)(void);
 static bool    (*s_act)(char what, int32_t v);
 static uint32_t s_sum[L_N];              /* what each kind said last; 0: it goes again */
 static uint8_t  s_at;
@@ -72,13 +72,16 @@ static void bytes(const uint8_t *b, unsigned n)
 void LIVE_App(void (*fill)(void))
 {
 	s_app = fill;
-	if (!fill)
+	if (!fill) {
 		s_act = 0;
+		s_more = 0;
+	}
 }
 
 static void act(bool (*a)(char, int32_t)) { s_act = a; }
+static void more(void (*fill)(void)) { s_more = fill; }
 
-const LiveFeature_t LIVE_FEATURE = { sizeof(LiveFeature_t), 2, LIVE_App, num, text, bytes, act };
+const LiveFeature_t LIVE_FEATURE = { sizeof(LiveFeature_t), 3, LIVE_App, num, text, bytes, act, more };
 
 const char *LIVE_Go(const char *s)
 {
@@ -399,7 +402,7 @@ static bool mic_line(char *o, unsigned max)
 	return true;
 }
 
-/* One kind a call, so that a tick has little to do; each comes round every 9 ticks */
+/* One kind a call, so that a tick has little to do; each comes round every 10 ticks */
 bool LIVE_Line(char *o, unsigned max)
 {
 	Live_t l;
@@ -409,7 +412,7 @@ bool LIVE_Line(char *o, unsigned max)
 		return true;
 	s_at = (uint8_t)((s_at + 1u) % L_N);
 	APP_Live(&l);
-	if ((!l.v && s_at >= L_A) || (s_at == L_APP && (!s_app || l.v)))
+	if ((!l.v && s_at >= L_A) || (s_at == L_APP && (!s_app || l.v)) || (s_at == L_MORE && (!s_more || l.v)))
 		return false;
 	s_o = o;
 	s_end = o + max - 1u;
@@ -417,6 +420,7 @@ bool LIVE_Line(char *o, unsigned max)
 	switch (s_at) {
 	case L_MAIN:  main_line(&l, l.v); break;
 	case L_APP:   s_app(); break;
+	case L_MORE:  s_more(); break;
 	case L_HEARD: heard_line(0); break;
 	case L_HEARD2: heard_line(5); break;
 	case L_A:     side_line(&l, l.v, 0); break;

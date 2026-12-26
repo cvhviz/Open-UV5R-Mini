@@ -363,6 +363,16 @@ int main(int argc, char **argv)
 			shot(n);
 		}
 	}
+	{
+		unsigned left = 0;
+
+		paint(0xF81F);
+		ISL_LogoDraw();
+		for (unsigned k = 0; k < LCD_WIDTH * LCD_HEIGHT; k++)
+			left += (&fb[0][0])[k] == 0xF81F;
+		ok(!left, "isl_logo");
+		shot("isl_logo");
+	}
 	ok(!bad, "nothing drawn off the screen, every window filled");
 	printf(s_bad ? "island_preview: FAILED\n" : "island_preview: all passed\n");
 	return s_bad != 0;

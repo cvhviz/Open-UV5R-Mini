@@ -28,7 +28,7 @@ class Emu extends LineLink {
       if (l.startsWith('~L')) {
         const k = l[2], v = l.slice(3).split('|'), keys = NAMES[k]?.split(' ');
         this.bytes += l.length + 2;
-        if ('AHI'.includes(k)) { v.pop(); this.live[k] = v; this.n[k] = (this.n[k] || 0) + 1; }
+        if ('ABHI'.includes(k)) { v.pop(); this.live[k] = v; this.n[k] = (this.n[k] || 0) + 1; }
         else if (!keys || v.pop() !== '' || (v.length !== keys.length && !(k === 'M' && v.length === 2) && !(k === 'S' && v.length === 1))) this.odd.push(l);
         else { this.live[k] = Object.fromEntries(keys.map((n, i) => [n, v[i]])); this.n[k] = (this.n[k] || 0) + 1; }
       } else if (l[0] === '~') this.pic.push(l);
@@ -52,7 +52,8 @@ class Emu extends LineLink {
   end() { this.p.stdin.write('QUIT\n'); this.p.kill(); }
 }
 mkdirSync('build/tmp', { recursive: true });
-writeFileSync('build/tmp/live_rds.txt', '300 PS WOPN\n400 RT FLEETWOOD MAC - DREAMS\n');
+// after the name: its own word for its programs, COUNTRY with traffic news and music, Extended Country Code A0, three more frequencies, 190 blocks of 200
+writeFileSync('build/tmp/live_rds.txt', '300 PS WOPN\n400 RT FLEETWOOD MAC - DREAMS\n450 AT 78:474f4c4420202020000a01000100a0038c42ac\n450 AT 136:be0000000a000000\n');
 const r = new Emu();
 await r.cmd('ping'); await r.wait(3000, false);
 check(!Object.keys(r.live).length, 'nothing comes unasked');
@@ -125,9 +126,13 @@ await r.cmd('live 1');
 await go('x 1'); await r.wait(2500);
 check(r.live.M.app === 'WEATHER' && r.live.A?.length === 3 && /^162/.test(r.live.A[0]) && r.live.A[2] >= 1, 'WEATHER: ' + r.live.A);
 await go('c 3'); check(r.live.A[0] === '16247500' && r.live.A[2] === '3', 'WEATHER, go c 3: ' + r.live.A);
+check(r.live.B?.length === 8 && r.live.B[0] === '1' && r.live.B.slice(1).every(v => Number(v) < -60 && Number(v) >= -160), 'WEATHER, all seven levels: ' + r.live.B);
+r.say('RX 16255000'); await go('s 0'); await r.wait(1500);
+check(r.live.B[0] === '2' && r.live.A[2] === '3' && Number(r.live.B[1]) === Math.max(...r.live.B.slice(1).map(Number)), 'go s 0: looked again, channel 1 is the strongest, still on 3: ' + r.live.A + ' / ' + r.live.B);
+await go('s 1'); await r.wait(1500); check(r.live.B[0] === '3' && r.live.A[2] === '1', 'go s 1: on the strongest, ' + r.live.A);
 await go('x -1');
-delete r.live.A; await r.wait(800);
-check(r.live.M.screen === 'MAIN' && !r.live.A, 'left: it says nothing more');
+delete r.live.A; delete r.live.B; await r.wait(800);
+check(r.live.M.screen === 'MAIN' && !r.live.A, 'left: it says nothing more'); check(!r.live.B, 'and no second line');
 r.say('RX 14560000'); await r.set('FREQUENCY', '145.5'); await go('x 43'); await r.wait(3000);
 check(r.live.M.app === 'SDR' && r.live.A?.length === 14 && r.live.A[12].length === 64 && r.live.A[13].length === 64, 'SDR: ' + r.live.A);
 { const [, , , , , mid, w] = r.live.A.map(Number), col = [...r.live.A[12]].map(c => c.charCodeAt(0) - 48), at = col.indexOf(Math.max(...col)), f = mid + (at - 32) * w;
@@ -141,6 +146,7 @@ check(/app/.test(await go('c 3')), 'a letter SDR has not: refused');
 r.bytes = 0; await r.wait(3000); console.log(`      SDR sweeping: ${Math.round(r.bytes / 3)} bytes a second`);
 r.say('RX 0'); await go('x 0'); await r.wait(5000);
 check(r.live.M.app === 'FM RADIO' && r.live.A?.length === 11 && r.live.A[6] === 'WOPN' && r.live.A[7] === 'FLEETWOOD MAC - DREAMS', 'FM RADIO: ' + r.live.A);
+check(r.live.B?.join('|') === '31539|23|95|160|GOLD|1015 941 1047', 'FM RADIO, the rest of what the station says: ' + r.live.B?.join('|'));
 await go('f 9870000'); await go('v 7'); check(r.live.A[0] === '9870000' && r.live.A[4] === '7' && r.live.A[7] === '', 'FM RADIO, go f and v: ' + r.live.A);
 await go('k 1'); check(r.live.A[5] === '1' || r.live.A[0] !== '9870000', 'go k 1: seeking, ' + r.live.A.slice(0, 6));
 await go('x -1'); check(r.live.M.screen === 'MAIN', 'go x -1: the main screen');

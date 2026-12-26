@@ -181,6 +181,12 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
   and it changes stations; the same for a station on the main screen
 - [ ] Bandit 1.15: from SDR on a channel to WFM and back, and out of FM RADIO with a channel heard: the sound comes each time (Listen lets
   go of the converter before the FM receiver starts)
+- [ ] Bandit 1.17: switched on, the radio shows BAND in blue and IT in white with Open UV-5R Mini under it for a moment, then the main screen; the beeps are as before
+- [ ] Bandit 1.16: a picture sent from Bandit Control is shown at the next power-on instead, also after settings were changed; Use the
+  Bandit Logo brings the logo back
+- [ ] Bandit 1.16, by cable, FM RADIO on a station with RDS: Bandit Control shows its code, music or speech, traffic and other frequencies, and
+  the station plays on without gaps
+- [ ] Bandit 1.16, WEATHER in Bandit Control: Look Again and Strongest take about a second, and the seven levels are likely
 - [ ] Bandit 1.13: airband sounds as with 1.12, near and far stations (AM FIX's code is gone; it was off)
 - [ ] Bandit 1.13: an app installed from Bandit Control opens from APPS, and HOLD EXIT there deletes it
 - [ ] Automatic battery full voltage: with no saved reference, it starts near 7.7 V. Leave the radio awake at a steady load through a full charge; a higher voltage sustained for 60 s raises the reference, which survives off/on. Check that unplugging, transmit recovery, sleep and load changes do not learn a brief peak. Nothing is learned while

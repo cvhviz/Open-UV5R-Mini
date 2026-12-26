@@ -68,6 +68,8 @@ void UI_Keys(const char *keys);
 
 /* The top bar of a list again, if what is in it changed (battery, F, a call). */
 /* The battery's page: percent (under 0: no reading) as a ring, its voltage, and a word for its state in that color. */
+/* The whole screen at power-on: BAND in blue, IT in white, and under it what Bandit is built on, on black whatever the theme says (app.c splash). */
+void ISL_LogoDraw(void);
 void ISL_BatteryDraw(int percent, unsigned mv, const char *state, uint16_t c, bool full);
 void ISL_BarRefresh(void);
 void ISL_BarHide(void);                  /* another screen is drawn: no bar to refresh */

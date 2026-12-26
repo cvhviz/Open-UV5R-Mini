@@ -64,7 +64,7 @@ def main():
     ap.add_argument('--listen', choices=('out', 'wire'), help='with --serve: the received sound for !audio, a 600 Hz tone of 150 counts, on the DAC\'s right output once it is let go of (out) or on PC6 (wire); #pin lines when the output, its switch or the sampling changes')
     ap.add_argument('--fmplay', action='store_true', help='with --serve: the FM receiver (bcast.c) starts and plays, its sound rising and falling (BCAST_AudioPeak), as the emulator has no FM block')
     ap.add_argument('--bcast', action='store_true', help='with --fmplay: broadcast FM on the main screen by bcast.c itself (it parks the BK4819), on a made-up FMRX_*')
-    ap.add_argument('--rds', help='with --fmplay: a file of what the station sends, lines "MS PS TEXT" and "MS RT TEXT" (ms since FM RADIO opened)')
+    ap.add_argument('--rds', help='with --fmplay: a file of what the station sends, lines "MS PS TEXT", "MS RT TEXT" and "MS AT OFFSET:HEX", bytes of RdsInfo_t (ms since FM RADIO opened)')
     ap.add_argument('--calls', default='', help='with --serve: a #call NAME line each time one of these system functions (comma-separated) starts')
     ap.add_argument('--pins', action='store_true', help='with --serve: changes of the lamp/backlight/LED pins and the P33 red LED, as event lines')
     ap.add_argument('--drop', type=lambda x: int(x, 16), help='a module address to leave empty')
@@ -884,6 +884,10 @@ def main():
                     n = 0
                     while sent and clock[0] - began[0] >= int(sent[0][0]):
                         _, k, s = (sent.pop(0) + [''])[:3]
+                        if k == 'AT':
+                            bus.write(sysm['s_info'] + int(s.split(':')[0]), bytes.fromhex(s.split(':')[1]))
+                            n += 1
+                            continue
                         w = 8 if k == 'PS' else 64
                         bus.write(sysm['s_info'] + (4 if k == 'PS' else 13), s.encode('latin1')[:w].ljust(w))
                         n += 1

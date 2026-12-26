@@ -1550,6 +1550,17 @@ void ISL_BatteryDraw(int percent, unsigned mv, const char *state, uint16_t c, bo
 	menu_keys("|EXIT BACK", full);
 }
 
+void ISL_LogoDraw(void)
+{
+	int x = (LCD_WIDTH - ISL_LOGO_W) / 2, y = (LCD_HEIGHT - ISL_LOGO_H - 6 - ISL_LOGO_BASE_H) / 2;
+
+	s_n = 0;
+	part(P_ICON, x, y + ISL_LOGO_H + 6, ISL_LOGO_W, ISL_LOGO_BASE_H, RGB565(152, 161, 176))->p = ISL_LOGO_BASE;   /* OPEN UV-5R MINI */
+	part(P_ICON, x + ISL_LOGO_BAND_X, y, ISL_LOGO_BAND_W, ISL_LOGO_H, RGB565(41, 130, 255))->p = ISL_LOGO_BAND;
+	part(P_ICON, x + ISL_LOGO_IT_X, y, ISL_LOGO_IT_W, ISL_LOGO_H, RGB565(255, 255, 255))->p = ISL_LOGO_IT;
+	band(B_2, 0, LCD_HEIGHT, 0, true);
+}
+
 /* a switch, 20 x 11 */
 static void onoff(int x, int y, bool on, uint16_t bg)
 {

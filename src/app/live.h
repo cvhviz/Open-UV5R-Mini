@@ -38,6 +38,11 @@
  *              (but ping, live, state) | ms before the end | and of this run: least stack left | failed checks
  *   ~LA  the app that is open, in its own words (src/app/fmradio.c, weather.c, sdr.c: their live()); others say nothing
  *
+ *   ~LB  since Bandit 1.16, more of FM RADIO: the station's code (RDS PI), 0 none | 1 a stereo pilot, 2 its data comes, 4 traffic
+ *        programs, 8 a traffic announcement now, 16 music (else speech) | its data that came whole, %, -1 none yet | country code, 0
+ *        none | its own word for its programs | its other frequencies, 100 kHz, spaces between; and of WEATHER: how often it looked
+ *        at all channels | their seven levels then, dBm
+ *
  * "!scope 1": the spectrum is swept for the program alone, in every view and with the backlight off too, by SCOPE VIEW's rules (app.c
  * spec_tick). Nothing on the radio changes and nothing is kept. "!scope 0" ends it, and so does the end of this data (!live 0, 5 s
  * without an !live) and each "!live 1". Without this data it is refused. In !caps: scope.
@@ -50,7 +55,7 @@
  *        at power-on.  The rest is in the menu's settings (!set)
  *   in SDR:  f listen there | l listening 0 1 | r the middle of the band | z wider 1, narrower -1 | m mode 0 NFM 1 FM 2 AM
  *        3 USB 4 WFM | b band 0-6 | a AUTO 0 1 | p peak hold 0 1 | q squelch, dBm
- *   in WEATHER:  c channel 1-7
+ *   in WEATHER:  c channel 1-7 | s look at all seven again: 0 and stay, 1 and go to the strongest (~LB says it)
  *   in FM RADIO:  f frequency | k seek 0 1 | v volume 0-15 */
 #ifndef APP_LIVE_H
 #define APP_LIVE_H
@@ -72,9 +77,10 @@ typedef struct {
 	void (*text)(const char *t);
 	void (*bytes)(const uint8_t *b, unsigned n);   /* a letter each: '0' + b, 75 at most */
 	void (*go)(bool (*act)(char what, int32_t v));   /* revision 2: what "!go" calls while the app is open; false: not that */
+	void (*more)(void (*fill)(void));    /* revision 3: a second line, ~LB */
 } LiveFeature_t;
 extern const LiveFeature_t LIVE_FEATURE;
-void LIVE_App(void (*fill)(void));        /* the same; 0: none, and no act either */
+void LIVE_App(void (*fill)(void));        /* the same; 0: none, and no act and no second line either */
 const char *LIVE_Go(const char *s);       /* "!go": 0, or why not */
 const char *APP_Go(char what, int32_t v);   /* app.c: on the main screen, and x */
 

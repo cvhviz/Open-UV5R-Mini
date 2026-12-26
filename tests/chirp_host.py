@@ -189,6 +189,9 @@ def run(drv, link):
     check('picture: every block acked', acks == b'\x06' * (len(pic) // 0x80))
     check('picture: in flash at 0x0C0000', bytes(flash)[0xC0000:0xC8000] == pic)
     check('picture: read back the same', back == pic)
+    # the radio notes that this one was sent (store/settings.h SETTINGS_PIC_OWN): the settings log's last slot, byte 0x40 + 10
+    slot = next(i for i in range(48) if flash[0x9000 + (i >> 3)] >> (i & 7) & 1)
+    check('picture: noted as sent, so it is shown instead of the logo', flash[0x9010 + slot * 0x60 + 0x4A] & 0x20)
     check('picture: a block past its end refused', late != b'\x06', repr(late))
     check('picture: nothing else changed', bytes(flash)[0xC8000:] == before[0xC8000:]
           and bytes(flash)[0xB000:0xC0000] == before[0xB000:0xC0000])

@@ -105,7 +105,8 @@ const char *REMSET_Command(const char *s)
 	if (!*s) {
 		o = put_int(put(b, "@conf save="), SETTINGS_ENABLE_SAVE);
 		o = put_int(put(o, " boot="), HAVE_BOOT && SETTINGS_ENABLE_SAVE ? (int)BOOT_LEN : 0);
-		put_int(put(o, " font="), HAVE_FONT ? 2 : 0);   /* the fonts the link can write (ui/userfont.h) */
+		o = put_int(put(o, " font="), HAVE_FONT ? 2 : 0);   /* the fonts the link can write (ui/userfont.h) */
+		put_int(put(o, " logo="), !(gStock.ext[SETTINGS_EXT_BATT] & SETTINGS_PIC_OWN));   /* what power-on shows: 1 our logo, 0 the picture sent */
 		MON_Line(b);
 		for (int sec = 0; sec < SETLIST_Sections(); sec++) {
 			for (n = 0; SETLIST_Row(sec, n) >= 0; n++)

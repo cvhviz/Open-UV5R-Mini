@@ -124,6 +124,7 @@ static uint32_t s_in_n;
 static uint8_t *s_sec;               /* personal build: SECTOR bytes of the scratch RAM (app/scratch.h), only while s_sec_addr >= 0 */
 static int32_t  s_sec_addr = -1;
 static bool     s_sec_dirty, s_failed, s_written;
+static bool     s_pic;               /* some of the power-on picture came in: picture_kept */
 static uint8_t  s_cable;             /* readiness and the wired receive pause (PROGRAM_Ready, app/serial.c) */
 
 #ifdef PROGRAM_HOST_TEST
@@ -376,7 +377,7 @@ static bool write_block(uint32_t a, const uint8_t *d, uint32_t n)
 }
 
 /* The power-on picture (app.c splash): written in place like the channels, so a sector is erased only if it changed.
- * The whole picture written as FF (blank) turns it off. */
+ * The whole picture written as FF (blank) turns it off, and the logo is shown. */
 static bool write_picture(uint32_t off, const uint8_t *d, uint32_t n)
 {
 #if !SETTINGS_ENABLE_SAVE
@@ -394,7 +395,30 @@ static bool write_picture(uint32_t off, const uint8_t *d, uint32_t n)
 			s_sec_dirty = true;
 		}
 	}
-	s_written = true;
+	s_written = s_pic = true;
+	return true;
+#endif
+}
+
+/* At the end of a transfer that had some of the picture: the radio shows it from now on, or the logo if it is blank. A
+ * note in our settings (store/settings.h), as the picture itself has to read back as it was sent. The sector is out. */
+static bool picture_kept(void)
+{
+	uint8_t *ext = &gStock.ext[SETTINGS_EXT_BATT], d[64], was = *ext;
+	bool blank = true;
+
+	if (!s_pic)
+		return true;
+	s_pic = false;
+	for (uint32_t a = PIC_ADDR; a < PIC_END && blank; a += sizeof d) {
+		EXTFLASH_Read(a, d, sizeof d);
+		for (unsigned i = 0; i < sizeof d && blank; i++)
+			blank = d[i] == 0xFFu;
+	}
+	*ext = (uint8_t)(blank ? was & ~SETTINGS_PIC_OWN : was | SETTINGS_PIC_OWN);
+#if SETTINGS_ENABLE_SAVE
+	return *ext == was || SETTINGS_SaveSettings() == 0;
+#else
 	return true;
 #endif
 }
@@ -418,7 +442,9 @@ bool PROGRAM_SectorHeld(void) { return s_sec_addr >= 0; }
 
 bool PROGRAM_PictureEnd(void)
 {
-	return sector_end();
+	bool ok = sector_end();
+
+	return picture_kept() && ok;
 }
 
 bool PROGRAM_PictureWrite(uint32_t off, const uint8_t *d, uint32_t n)
@@ -717,6 +743,7 @@ static int session(void)
 end:
 	flush();
 	s_sec_addr = -1;                     /* the scratch RAM is free again */
+	(void)picture_kept();
 	return s_written ? PROGRAM_DONE_WRITTEN : PROGRAM_DONE_READ;
 }
 

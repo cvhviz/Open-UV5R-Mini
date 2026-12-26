@@ -768,6 +768,28 @@ static void live(void)
 	l->text(s_f.clock);
 }
 
+/* the rest of what the station says of itself, for a program on the computer (app/live.h ~LB) */
+static void live_more(void)
+{
+	const LiveFeature_t *l = s_live;
+	const RdsInfo_t *r = RDS_Info();
+	uint32_t all = r->blocks_ok + r->blocks_bad;
+	char t[12 * 5 + 1], *p = t;
+
+	l->num(r->pi);
+	l->num((r->pilot ? 1 : 0) | (r->sync ? 2 : 0) | (r->pi && r->tp ? 4 : 0) | (r->pi && r->ta ? 8 : 0) | (r->pi && r->ms ? 16 : 0));
+	l->num(all < 40u ? -1 : (int32_t)(20u * r->blocks_ok / all) * 5);   /* in steps, or the line would change all the time */
+	l->num(r->ecc);
+	l->text(r->ptyn);
+	for (unsigned i = 0; i < r->naf && i < 12u; i++) {
+		if (p > t)
+			*p++ = ' ';
+		p = APPS_PutInt(p, 875 + r->af[i]);
+	}
+	*p = 0;
+	l->text(t);
+}
+
 static bool act(char what, int32_t v)
 {
 	if (!s_ok || !(s_mode & FMRX_RX) || v < 0)
@@ -792,6 +814,8 @@ static void enter(void)
 	if ((s_live = (const LiveFeature_t *)SYS_Feature(SYS_FEATURE_LIVE, 2u)) != 0) {
 		s_live->app(live);
 		s_live->go(act);
+		if (s_live->rev >= 3u)
+			s_live->more(live_more);
 	}
 	if (APP_FmKhz() >= FMRX_MIN_KHZ && APP_FmKhz() <= FMRX_MAX_KHZ)
 		s_khz = APP_FmKhz();             /* where it was last (saved with the settings) */

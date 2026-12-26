@@ -6232,8 +6232,8 @@ enum {
 	EXT_MOD_A = 6,                   /* Modulation_t (A at 6, B at 7) */
 	EXT_TXLOCK = 8,                  /* TxLock_t + 1 (radio/txlock.h); 0 = not set */
 	EXT_REGION = 9,                  /* Region_t + 1; 0 = not set */
-	EXT_BATT = 10,                   /* bits 0-1 battery on the status bar: 0 icon, 1 percent, 2 volts; bits 2-3 PC INSTALL: 2 apps, 3 apps + system, bit 4 LOCK PTT,
-	                                  * 5 free (AM FIX off until 1.13), 6 BLUETOOTH, 7 CHG SLEEP off */
+	EXT_BATT = SETTINGS_EXT_BATT,    /* 10: bits 0-1 battery on the status bar: 0 icon, 1 percent, 2 volts; bits 2-3 PC INSTALL: 2 apps, 3 apps + system, bit 4 LOCK PTT,
+	                                  * 5 the power-on picture was sent (SETTINGS_PIC_OWN), 6 BLUETOOTH, 7 CHG SLEEP off */
 	EXT_EQ = 11,                     /* = key actions + 1 (press 11, double 12, hold 13) in bits 0-5; 0 = the default.
 	                                  * The other keys of BUTTON MAP, 6 bits each, are where there was room: LAMP in bits
 	                                  * 2-7 of EXT_DEBUG, A/B and V/M in those of EXT_MOD_A's two, MENU in bits 6-7 here */
@@ -6324,33 +6324,32 @@ void APP_SetFm(uint32_t khz, uint8_t vol)
 	}
 }
 
-/* The power-on picture: external flash 0x0C0000, 128 x 128 RGB565, low byte first (stock reads these 32 KB at
- * power-on, EMULATOR.md; drawn from Sean's flash dump on the PC, 2026-11-27, it is his own picture). Only read; a
- * blank area (all 0xFF) draws nothing. */
+/* What the radio shows at power-on: the logo (ui/island.c), or the picture that was sent to it since Bandit 1.16. That
+ * one is in the external flash at 0x0C0000, 128 x 128 RGB565, low byte first. Stock keeps its own there (it reads
+ * these 32 KB at power-on, EMULATOR.md), and nothing tells that one from a picture of the user's, so the radio notes
+ * when one comes in (SETTINGS_PIC_OWN, program.c). One sent as blank, all 0xFF, brings the logo back. Only read here. */
 #define SPLASH_ADDR   0x0C0000u
 #define SPLASH_MIN_MS 1500u
 
-static bool splash(void)
+static void splash(void)
 {
 	uint8_t *const b = gScratch;         /* 8 rows a piece; only at power-on, when nothing has the scratch RAM yet
 	                                      * (a buffer of its own made the build with FM transmit too big for the RAM) */
 	enum { SPLASH_PIECE = 2048 };
-	bool blank = true;
 
-	EXTFLASH_Read(SPLASH_ADDR, b, SPLASH_PIECE);
-	for (unsigned i = 0; i < SPLASH_PIECE && blank; i++)
-		blank = b[i] == 0xFFu;
-	if (blank)
-		return false;
 	/* drawn in the dark, then the backlight on, so it shows all at once (drawn in sight it built up row by row,
 	 * Sean, 2026-11-27) */
 	BACKLIGHT_Set(false);
+	if (!(gStock.ext[EXT_BATT] & SETTINGS_PIC_OWN)) {
+		ISL_LogoDraw();
+		BACKLIGHT_Set(true);
+		return;
+	}
 	/* a few rows at a time: the flash and the LCD share SPI1 (the LCD's pixels go out by DMA), so each read finishes
 	 * before its rows are drawn and each window ends before the next read (Sean, 2026-11-27: reading inside one
 	 * open window drew two white rows, then black, then the radio restarted) */
 	for (uint32_t a = 0; a < 128u * 128u * 2u; a += SPLASH_PIECE) {
-		if (a)
-			EXTFLASH_Read(SPLASH_ADDR + a, b, SPLASH_PIECE);
+		EXTFLASH_Read(SPLASH_ADDR + a, b, SPLASH_PIECE);
 		ST7735S_SetWindow(0, (uint8_t)(a / 256u), 128, (uint8_t)(SPLASH_PIECE / 256u));   /* 256 bytes a row */
 		for (unsigned i = 0; i < SPLASH_PIECE; i += 2u)
 			ST7735S_PushPixel((uint16_t)(b[i] | b[i + 1u] << 8));
@@ -6358,7 +6357,6 @@ static bool splash(void)
 		SYSTEM_WatchdogClear();
 	}
 	BACKLIGHT_Set(true);
-	return true;
 }
 
 static void start_from_stock(void)
@@ -6789,7 +6787,8 @@ static void save_now(void)
 	gStock.ext[EXT_VOLUME] = gVfo.volume;
 	gStock.ext[EXT_TXLOCK] = (uint8_t)(TXLOCK_Mode() + 1u);
 	gStock.ext[EXT_REGION] = (uint8_t)(TXLOCK_Region() + 1u);
-	gStock.ext[EXT_BATT] = (uint8_t)(s_batt_show | (gUpdAuto ? (gUpdAuto + 1u) << 2 : 0) | (s_lock_ptt ? 0x10u : 0) | (s_bt_on ? 0x40u : 0) | (s_chg_sleep ? 0 : 0x80u));
+	gStock.ext[EXT_BATT] = (uint8_t)(s_batt_show | (gUpdAuto ? (gUpdAuto + 1u) << 2 : 0) | (s_lock_ptt ? 0x10u : 0) | (gStock.ext[EXT_BATT] & SETTINGS_PIC_OWN)
+	                                 | (s_bt_on ? 0x40u : 0) | (s_chg_sleep ? 0 : 0x80u));
 	gStock.ext[EXT_SLEEP] = (uint8_t)((s_sleep_set + 1u) | (s_mic_on ? 0u : 0x80u) | (s_awake_led ? 0x40u : 0u));   /* bit 7: MIC METER off; bit 6: AWAKE LED on */
 	gStock.ext[EXT_BSAVE] = (uint8_t)((s_bsave + 1u) | (gRadioMicTrim == 15u ? 0u : ((gRadioMicTrim + 1u) << 3)));   /* bits 3-7: MIC GAIN + 1, 0 = as calibrated */
 	gStock.ext[EXT_FM] = (uint8_t)s_fm_10k;
@@ -6998,9 +6997,11 @@ void APP_Init(void)
 #else
 	BT_Init(0);
 #endif
-	/* The radio's own power-on picture while the beeps' audio starts (Sean, 2026-11-27; ROADMAP 4.8). After
+	/* The logo or the picture sent to the radio, while the beeps' audio starts (Sean, 2026-11-27; ROADMAP 4.8). After
 	 * PROGRAM_Init, which starts the LCD again (its pin check) and so cleared a picture drawn before it. */
-	bool splash_on = s_xf_ok && !CRASH_Safe() && splash();
+	bool splash_on = s_xf_ok && !CRASH_Safe();
+	if (splash_on)
+		splash();
 	uint32_t splash_t0 = SYSTEM_Ms();    /* held from when it shows */
 #if APP_FM_ENABLE
 	if (!CRASH_Safe())
