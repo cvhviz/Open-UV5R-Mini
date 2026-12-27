@@ -181,6 +181,9 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
   and it changes stations; the same for a station on the main screen
 - [ ] Bandit 1.15: from SDR on a channel to WFM and back, and out of FM RADIO with a channel heard: the sound comes each time (Listen lets
   go of the converter before the FM receiver starts)
+- [ ] Bandit 1.18, an NRF radio of hardware V1.0: ABOUT says HW V1.0, and with SWAP PTT OFF the large PTT sends on side A and the small one on side B,
+      also after an update from Open UV-5R Mini; the update mode is still the small PTT + =
+- [ ] Bandit 1.18, a radio of hardware V1.7: PTT-A and PTT-B as before; SYSTEM, SWAP PTT ON turns them round, also after switching off and on
 - [ ] Bandit 1.17: switched on, the radio shows BAND in blue and IT in white with Open UV-5R Mini under it for a moment, then the main screen; the beeps are as before
 - [ ] Bandit 1.16: a picture sent from Bandit Control is shown at the next power-on instead, also after settings were changed; Use the
   Bandit Logo brings the logo back
@@ -1747,3 +1750,9 @@ out of this edition (features.mk ENABLE_CRYPT, ENABLE_APP_RF): BITCHAT and MORSE
 
 - [ ] The Remote as before with this build, by cable and Bluetooth
 - [ ] PTT, the roger beep, the 1750 Hz tone and Morse heard on the main screen as before
+
+## Web flasher: DTR and RTS (issue 167)
+
+- [ ] A CP2102 K1 cable: with no answer after half the wait, the flasher turns DTR and RTS on and the radio answers (its reporter
+      found the radio answers only with them on). The page names PTT-B for V1.0.
+- [ ] A cable that works today (CH340, FTDI, PL2303) still answers at the first ping, with DTR and RTS off

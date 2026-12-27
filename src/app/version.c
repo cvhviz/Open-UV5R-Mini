@@ -32,7 +32,7 @@ const char *VERSION_Show(void) { return FW_SHOW; }
 #define REC_NRF   0x93FE0u
 #define REC_NRFB  0x94FE0u
 
-static unsigned hardware(void)          /* 0 unknown, 1 V1.7, 2 V1.0 */
+unsigned VERSION_Hardware(void)
 {
 	uint8_t r[8];
 
@@ -56,5 +56,5 @@ const char *VERSION_Radio(void)
 		base = APP_LEN_ENTRY == APP_LEN_NRFB_V005 ? 3u : 2u;
 	else
 		base = APP_LEN_ENTRY == APP_LEN_NRF_V026 ? 1u : 0u;
-	return line[base][hardware()];
+	return line[base][VERSION_Hardware()];
 }

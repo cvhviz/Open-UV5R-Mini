@@ -201,6 +201,8 @@ static uint8_t  s_mic_on = 1;            /* MIC METER: 1 shows the bar and reads
 static uint8_t  s_mic;                   /* the microphone level while transmitting after the gain, in quarter segments (0..48), falling slowly */
 static uint32_t s_trx_ms;                /* how long the radio has been transmitting, or receiving with squelch open */
 static uint8_t  s_tot_left_s;            /* seconds before the TX time-out ends this transmission, in the last 10 */
+static uint8_t  s_swap_ptt;              /* SWAP PTT: the two PTTs the other way round than s_ptt_v10 has them; saved in bit 5 of EXT_FM_VOL */
+static bool     s_ptt_v10;               /* hardware V1.0 by the factory's record: its two PTT buttons are on each other's pins */
 static uint8_t  s_no_setting;            /* a row of SET_ITEMS whose setting is gone: always its first choice, and in no menu */
 static uint8_t  s_lock_ptt;              /* the key lock also locks PTT (MENU -> LOCK PTT) */
 #define PTT_LOCKED (s_lock_ptt && gStock.raw[SET_KEY_LOCK] && !s_ptt_down)
@@ -1699,6 +1701,7 @@ static const SetItem_t SET_ITEMS[] = {
 	CHOICES("LIGHT ON RX", &s_rx_lit,         2, L_ONOFF),           /* row 41: a reception lights a dark screen, or leaves it dark (DISPLAY/SOUND) */
 	BUTTON("LAMP HOLD", K_LAMPHOLD),                                 /* row 42 */
 	CHOICES("DUAL WATCH", RAW(SET_DUAL_WATCH), 2, L_ONOFF),          /* row 43: both sides listened to, in any VIEW (RADIO) */
+	CHOICES("SWAP PTT",   &s_swap_ptt,        2, L_ONOFF),           /* row 44: for a radio whose hardware the record does not name (SYSTEM) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1761,7 +1764,7 @@ static const uint8_t SEC_SYS[] = { M_NAME, SI(13), M_LOCKPTT, SI(14), M_BTNMAP,
 #if KEYTEST_ENABLE
                                    M_KEYTEST,
 #endif
-                                   M_REGION, M_TXLOCK, M_PCINST, M_BATRST };
+                                   SI(44), M_REGION, M_TXLOCK, M_PCINST, M_BATRST };
 #define HIDDEN_N 4                       /* the hidden items at the end of SEC_SYS */
 static const uint8_t SEC_KEYS[] = { M_EQ_PRESS, M_EQ_DBL, M_EQ_HOLD, SI(24), SI(42), SI(25), SI(26), SI(27) };
 
@@ -6240,7 +6243,7 @@ enum {
 	EXT_SLEEP = 14,                  /* bits 0-5: sleep time index + 1 (L_SLEEP), 0 = the default; bit 6: AWAKE LED on; bit 7: MIC METER off */
 	EXT_BSAVE = 15,                  /* bits 0-2: battery save ratio + 1 (L_BSAVE), 0 = from stock's on/off byte; bits 3-7: MIC GAIN + 1 (the steps off the calibrated gain + 16), 0 = as calibrated */
 	EXT_FM = 16,                     /* the FM radio's station, 10 kHz, little-endian (16, 17); 0 = not set */
-	EXT_FM_VOL = 18,                 /* bits 0-5: the FM radio's volume + 1, 0 = not set; bits 6-7: the backlight's level */
+	EXT_FM_VOL = 18,                 /* bits 0-4: the FM radio's volume + 1, 0 = not set; bit 5: SWAP PTT on; bits 6-7: the backlight's level */
 	EXT_DEBUG = 19,                  /* MENU -> ABOUT's debug switch + 1 (DEBUGGING builds), bits 0-1; 0 = not set (on) */
 	EXT_APRS = 20,                   /* the APRS settings, 10 bytes (20-29, radio/aprs.h APRS_Pack); 0s = not set */
 	EXT_MAGIC_VALUE = 0xA5,
@@ -6398,8 +6401,9 @@ static void start_from_stock(void)
 		uint16_t f = (uint16_t)(gStock.ext[EXT_FM] | gStock.ext[EXT_FM + 1] << 8);
 		if (f >= 6400u && f <= 10800u)
 			s_fm_10k = f;
-		if ((gStock.ext[EXT_FM_VOL] & 63u) && (gStock.ext[EXT_FM_VOL] & 63u) <= 16u)
-			s_fm_vol = (uint8_t)((gStock.ext[EXT_FM_VOL] & 63u) - 1u);
+		if ((gStock.ext[EXT_FM_VOL] & 31u) && (gStock.ext[EXT_FM_VOL] & 31u) <= 16u)
+			s_fm_vol = (uint8_t)((gStock.ext[EXT_FM_VOL] & 31u) - 1u);
+		s_swap_ptt = gStock.ext[EXT_FM_VOL] >> 5 & 1u;
 		gBacklightLevel = gStock.ext[EXT_FM_VOL] >> 6;
 		if (DEBUGGING && (gStock.ext[EXT_DEBUG] & 3u))
 			gDebug = (gStock.ext[EXT_DEBUG] & 3u) == 2u;   /* as it was left (Sean, 2026-11-27) */
@@ -6793,7 +6797,7 @@ static void save_now(void)
 	gStock.ext[EXT_BSAVE] = (uint8_t)((s_bsave + 1u) | (gRadioMicTrim == 15u ? 0u : ((gRadioMicTrim + 1u) << 3)));   /* bits 3-7: MIC GAIN + 1, 0 = as calibrated */
 	gStock.ext[EXT_FM] = (uint8_t)s_fm_10k;
 	gStock.ext[EXT_FM + 1] = (uint8_t)(s_fm_10k >> 8);
-	gStock.ext[EXT_FM_VOL] = (uint8_t)((s_fm_vol <= 15u ? s_fm_vol + 1u : 0u) | gBacklightLevel << 6);
+	gStock.ext[EXT_FM_VOL] = (uint8_t)((s_fm_vol <= 15u ? s_fm_vol + 1u : 0u) | (s_swap_ptt ? 0x20u : 0u) | gBacklightLevel << 6);
 	gStock.ext[EXT_DEBUG] = (uint8_t)((DEBUGGING ? gDebug + 1u : gStock.ext[EXT_DEBUG] & 3u) | key6(s_key_act[K_LAMP]) << 2);
 	for (int i = 0; i < 10; i++)
 		gStock.ext[EXT_APRS + i] = s_aprs[i];
@@ -6952,6 +6956,7 @@ void APP_Init(void)
 		}
 	}
 #endif
+	s_ptt_v10 = VERSION_Hardware() == 2u;   /* the main loop puts the PTTs round, before they count */
 	EXTFLASH_Init();
 	s_xf_ok = EXTFLASH_ReadId() == EXTFLASH_ID;
 	/* The screen's colors (ui/theme.c): the record, or the defaults when EXIT is held at power-on, which is the
@@ -8711,6 +8716,8 @@ void APP_Tick(void)
 	 * start-up, so PTT-B (PA12) reads low for a while as the board powers up. A PTT held at power-on is ignored
 	 * until it is let go. */
 	bool raw_a = KEYBOARD_IsPttPressed(), raw_b = KEYBOARD_IsPtt2Pressed();
+	if (!raw_a && !raw_b)                /* never under a finger: a PTT that is held stays on its side */
+		KEYBOARD_SwapPtt((SWAP_PTT || s_ptt_v10) != (s_swap_ptt != 0u));
 #if INPUT_ENABLE
 	/* A paddle app debounces for itself. The 40/150 ms voice filter can miss taps and hide release gaps. */
 	bool paddle = PTT_PADDLE;

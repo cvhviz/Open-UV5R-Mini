@@ -94,14 +94,15 @@ uint8_t KEYBOARD_RawColumns(unsigned step)
 	return c;
 }
 
-/* ENABLE_SWAP_PTT (features.mk). The core is built without the switches, so its copy never swaps. */
-#if SWAP_PTT
-#define PTT_A_PIN PIN_PTT2
-#define PTT_B_PIN PIN_PTT
-#else
-#define PTT_A_PIN PIN_PTT
-#define PTT_B_PIN PIN_PTT2
-#endif
+#ifdef SWAP_PTT
+/* The system: hardware V1.0 has the two buttons on each other's pins (issue 62). app.c says which way round they are. */
+static bool s_ptt_swapped = SWAP_PTT;
 
-bool KEYBOARD_IsPttPressed(void)  { return !GPIO_CheckBit(PTT_A_PIN); }
-bool KEYBOARD_IsPtt2Pressed(void) { return !GPIO_CheckBit(PTT_B_PIN); }
+void KEYBOARD_SwapPtt(bool swapped) { s_ptt_swapped = swapped; }
+bool KEYBOARD_IsPttPressed(void)  { return !GPIO_CheckBit(s_ptt_swapped ? PIN_PTT2 : PIN_PTT); }
+bool KEYBOARD_IsPtt2Pressed(void) { return !GPIO_CheckBit(s_ptt_swapped ? PIN_PTT : PIN_PTT2); }
+#else
+/* The core is built without the switches (features.mk), and its copy never swaps: the update mode stays on PA4. */
+bool KEYBOARD_IsPttPressed(void)  { return !GPIO_CheckBit(PIN_PTT); }
+bool KEYBOARD_IsPtt2Pressed(void) { return !GPIO_CheckBit(PIN_PTT2); }
+#endif

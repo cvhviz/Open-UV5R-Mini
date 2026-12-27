@@ -40,5 +40,6 @@ KEY_Code_t KEYBOARD_Poll(void);
 uint8_t    KEYBOARD_RawColumns(unsigned step);
 bool       KEYBOARD_IsPttPressed(void);
 bool       KEYBOARD_IsPtt2Pressed(void);
+void       KEYBOARD_SwapPtt(bool swapped);   /* the two read from each other's pins (hardware V1.0); not in the core */
 
 #endif

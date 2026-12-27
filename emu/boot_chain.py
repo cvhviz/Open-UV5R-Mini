@@ -50,6 +50,7 @@ def main():
     ap.add_argument('--air', default='', help='with --ble-link: MS,N,C: the link has an interval of MS ms and takes N notifications in each; the radio has C credits (bt_le.c CREDITS), and has them back only when it runs the controller (BTLE_Tick, BTLE_Pump)')
     ap.add_argument('--bt', action='store_true', help='with --serve: Bluetooth goes on and off, with nothing behind it')
     ap.add_argument('--ext')
+    ap.add_argument('--hw', choices=('1.7', '1.0'), help='the factory\'s record of the hardware version in the data flash (src/app/version.c)')
     ap.add_argument('--calib', action='store_true', help='with --serve: a made-up transmit calibration, so that it transmits')
     ap.add_argument('--ptt-no-pulls', action='store_true', help='model lost paddle pull-ups at startup and trace CW sidetone')
     ap.add_argument('--texts', action='store_true', help='with --serve: what is printed, and the power-hold latch (PB10), as event lines')
@@ -91,6 +92,9 @@ def main():
     nor[APP:APP + n] = crypt(APP, bytes(xip[:n]))
     nor[APP + n:APP_END] = b'\xFF' * (APP_END - APP - n)          # the rest is erased, as stored
     xip[n:] = crypt(APP + n, bytes(nor[APP + n:APP_END]))
+    if a.hw:
+        rec = bytes.fromhex('a400302004010000' if a.hw == '1.0' else '2400302007010000')
+        nor[0x93FE0:0x93FE8] = nor[0x94FE0:0x94FE8] = rec
     old = P.system_of(image)
     want = old
     if a.patch:

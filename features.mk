@@ -144,7 +144,8 @@ ENABLE_FAST_SCAN    ?= 1
 ENABLE_INPUT        ?= 1
 
 # PTT-A and PTT-B read from each other's pins, for a radio wired the other way round (hardware V1.0 came out so,
-# issue 62). The update mode is not changed: it keeps reading PA4.
+# issue 62). The update mode is not changed: it keeps reading PA4. Since Bandit 1.18 a radio whose factory record says V1.0
+# is turned round without this, and SYSTEM, SWAP PTT does it by hand; this one turns every radio round.
 ENABLE_SWAP_PTT     ?= 0
 
 FEATURE_FLAGS := -DINPUT_ENABLE=$(ENABLE_INPUT) -DAPP_RF_ENABLE=$(ENABLE_APP_RF) -DPROGRAM_ENABLE=$(ENABLE_CHIRP) -DPROGRAM_SCREEN_TEST=$(ENABLE_SCREEN_TEST) \

@@ -14,5 +14,6 @@ const char *VERSION_Build(void);
 const char *VERSION_Show(void);        /* the tag's number, or the commit: what the screens show */
 
 const char *VERSION_Radio(void);       /* stock base shown in ABOUT */
+unsigned    VERSION_Hardware(void);    /* read from the flash at each call: 0 unknown, 1 V1.7, 2 V1.0 */
 
 #endif

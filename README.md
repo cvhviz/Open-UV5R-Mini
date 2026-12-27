@@ -20,6 +20,16 @@ The pictures are drawn on a PC by the firmware's own screen code, with made-up n
 > No build is known to be safe to flash: a radio can stop working and may have to be opened to recover it. You flash it
 > at your own risk, and you are responsible for what you transmit.
 
+## Instructions
+
+**Hold EXIT on the radio.** On any screen it lists what the keys do there.
+
+| Hold EXIT | Scroll with UP and DOWN |
+| --- | --- |
+| <img src="docs/keys/help-buttons.png" width="180" alt="The help page on the radio: your buttons"> | <img src="docs/keys/help-hold.png" width="180" alt="The help page on the radio: what a held digit does"> |
+
+All of it on one page, with the menu, FM Radio, Weather, SDR and the update mode: **[Using Bandit](docs/KEYS.md)**.
+
 ## What is different
 
 - One card for the frequency or channel, a footer for the other side, and the menu as one list with icons
@@ -42,8 +52,9 @@ finished app under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases)
 
 | Kind | State |
 | --- | --- |
-| NRFB, hardware V1.7 | Runs on one radio up to Bandit 1.15. Bandit 1.17, this source, has been tested on the PC only |
+| NRFB, hardware V1.7 | Runs on one radio up to Bandit 1.15. Bandit 1.18, this source, has been tested on the PC only |
 | NRF, hardware V1.7 | Tested on the PC only. No Bandit has ever run on one |
+| NRF, hardware V1.0 | The same file since Bandit 1.18. Tested on the PC only. No Bandit has ever run on one |
 
 Which kind a radio is: [Which radio](docs/OFFICIAL-README.md#which-radio).
 

@@ -70,6 +70,7 @@ no picture of one here.
 | Key help | Keys in badges, headings in a band, the way to press (HOLD, X2, F) marked as a note | A plain list |
 | Menu sections | CHANNEL, RADIO, SCAN, TRANSMIT, APPS, BLUETOOTH, DISPLAY/SOUND, POWER, SYSTEM. Eight settings rows a page, each setting's value at the right of its row | CHANNEL, SCAN, TRANSMIT, APPS, BLUETOOTH, SYSTEM |
 | Scanning | A scan stops where it is on EXIT (it went back to where it began). Keys stop it on the press, without waiting for the let-go. The SCAN tag is in the accent color and no scan counter is shown | EXIT goes back to where the scan began; these keys act on the let-go |
+| PTT-A and PTT-B on hardware V1.0 | Since Bandit 1.18 one NRF build is for both hardware versions. The two buttons are on each other's pins on V1.0, and the radio reads which hardware it is from the factory's record on the chip (`src/app/version.c`). SYSTEM, SWAP PTT turns them round by hand, for a radio whose record names no hardware | A build of its own with `ENABLE_SWAP_PTT=1` |
 | Priority channel | MENU, RADIO, PRIORITY: one channel checked each second, shown while it has a signal, and PTT-A sends on it meanwhile | None |
 | REPLY SIDE | PTT-A sends on the side that last heard a signal, for 5 s, 10 s or until a key | None |
 | END BEEP | A sound on this radio when a signal heard ends: OFF, BEEP, TWO-TONE or CHIRP | None |
@@ -104,7 +105,7 @@ no picture of one here.
 | Scan audit fixes of 2026-12-21 | The fast scan's noise average no longer counts signals, is kept for each band and starts fresh with each scan, so busy channels do not make the scan pass the ones after them. A scan does not start or look while the radio transmits. Mapped SQUELCH + and -, REVERSE and CH TO VFO end a running scan and do nothing more, and MONITOR is ignored while a scan moves. An app's tune calls end a scan it started. Down from between two steps the first hop is the step under it, and no step is passed under 118 MHz. Temporary skips: a zone does not fall back to its SCAN ADD OFF channels, the skips are undone (ALL SKIPPED: UNDONE) when nothing else is left, and a channel skipped for now shows a SKIP tag in the note color. SEARCH started on a signal that stays goes one step on first. Squelch 0 scans as squelch 1 does, with the audio open. A candidate with a carrier is kept for three squelch readings, and a hit 12 dB over the open level gets the whole 300 ms. PC tests and emulator only ([testing.md](../testing.md), "Scan audit fixes") | A few busy channels raise the level a signal needs, squelch 0 stops a CARRIER scan on its first channel, and skipping every channel ends the scan until power-off |
 | Key beep | The beep on a key press plays whole. The speaker amp stays on until the tone and 30 ms of silence behind it have gone into the DAC, counted in samples, and the tone and that silence go on into the DAC while the key's screen is drawn, so the amp goes off about 30 ms after the tone even in a long draw and is not on over an empty DAC there. If the DAC takes nothing for 300 ms the beep is ended, so the amp, VOX and SCOPE VIEW are not held. The LCD driver's hook for this is in the system only: the core (power-on and the cable update mode) is byte for byte as before. SCOPE VIEW's burst waits for the beep, and a key with a BUTTON MAP action starts one beep, not two. From the code and `tests/beep_host.py`, not confirmed on a radio. A key whose work blocks for more than 21 ms without drawing still gets its beep late, but whole | The amp is held by the main loop's clock and the DAC is fed once a pass: after MENU or EXIT (a pass of 65 ms or more) almost none of the 40 ms tone is heard, and after a shorter draw it is cut ("it kind of mute pops") |
 | RAM | The main RAM region went from 97 % to 79 % used: the remote's picture is in the low RAM, and the channel sector buffer borrows the RDS ring | The region is nearly full |
-| Size | NRFB system image 297,360 bytes of 311,296 (Bandit 1.17) | Not measured for this page |
+| Size | NRFB system image 297,488 bytes of 311,296 (Bandit 1.18) | Not measured for this page |
 
 Not in this branch yet: the three newest commits of the official `main` (the longer BACKLIGHT times).
 
@@ -152,10 +153,11 @@ Check which kind your radio is first: [Which radio](OFFICIAL-README.md#which-rad
    | `5RMINI NRF`, Hardware V1.7 | V0.27 | `make ufw TOOLCHAIN=<path>/pi32v2-llvm/bin` | `build/open-uv5r-mini.ufw` |
    | `5RMINI NRFB` | V0.04 | `make ufw-nrfb TOOLCHAIN=...` | `build/open-uv5r-mini-nrfb.ufw` |
    | `5RMINI NRFB` | V0.05 | `make ufw-nrfb05 TOOLCHAIN=...` | `build/open-uv5r-mini-nrfb-v0.05.ufw` |
-   | `5RMINI NRF`, Hardware V1.0 | V0.26 | `make ufw-nrfhw10 ENABLE_SWAP_PTT=1 TOOLCHAIN=...` | `build/open-uv5r-mini-nrf-hw1.0.ufw` |
+   | `5RMINI NRF`, Hardware V1.0 | V0.27 | `make ufw TOOLCHAIN=...`, the same as V1.7 since Bandit 1.18 | `build/open-uv5r-mini.ufw` |
+   | `5RMINI NRF`, Hardware V1.0 | V0.26 | `make ufw-nrfhw10 TOOLCHAIN=...` | `build/open-uv5r-mini-nrf-hw1.0.ufw` |
 
-   The build should end with `ALL OK`. Nobody has run the Hardware V1.0 / V0.26 build on a radio, in the official code
-   or in this branch, and its update mode is PTT-B + `=`.
+   The build should end with `ALL OK`. No Bandit has run on a Hardware V1.0 radio; owners report that the official
+   firmware does. The update mode of such a radio is PTT-B + `=`.
 6. Put it on the radio with the cable and `python tools/uv5r_flasher.py`, choosing **From file** (BUILDING.md, step 6).
    The flasher takes the kind from the stock file, and its default is the NRF V0.27 one. For another kind give it your
    own stock file (the Stock .ufw field, or `--stock firmware/stock-nrfb-v0.04-hw1.7.ufw`,
@@ -163,7 +165,7 @@ Check which kind your radio is first: [Which radio](OFFICIAL-README.md#which-rad
 
 ## Keys and apps
 
-For someone who has just put this build on a radio. Everything here is read from the source (this branch and the apps'
+The short version is [Using Bandit](KEYS.md). This one has every detail. Everything here is read from the source (this branch and the apps'
 `my-apps` branch). It is not a report from a radio. The radio shows the same lists itself: see "The key help" below.
 
 In the tables HOLD is half a second, and F is the `#` key pressed and let go before the next key.
