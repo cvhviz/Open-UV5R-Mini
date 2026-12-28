@@ -6,12 +6,12 @@
 #include "ui/island_gfx.h"
 #include "ui/theme.h"
 
-uint8_t gTextSmooth;
+uint8_t gTextSharp;
 unsigned ISL_Edge(unsigned cov)
 {
 	static const uint8_t SHARP[16] = { 0, 0, 0, 0, 0, 2, 5, 7, 10, 12, 15, 15, 15, 15, 15, 15 };
 
-	return gTextSmooth ? cov : SHARP[cov];
+	return gTextSharp ? SHARP[cov] : cov;
 }
 
 static const IslGlyph_t *cell_glyph(const IslFont_t *f, char c) { return &f->g[(uint8_t)c - f->first]; }   /* c: 32-95, as the fonts */

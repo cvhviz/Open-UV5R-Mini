@@ -27,9 +27,10 @@ enum { UI_STYLE_CLASSIC, UI_STYLE_ISLAND };
 
 #define ISL_LIST_ROWS 5
 
-/* TEXT (DISPLAY/SOUND, Bandit 1.19): the letters with firm edges, or smoothed as they are kept. On letters 8 pixels high most of an
- * edge is gray, which reads as soft; SHARP leaves a faint pixel out and fills one that is nearly full. Letters only, not the icons */
-extern uint8_t gTextSmooth;              /* 0 SHARP */
+/* TEXT (DISPLAY/SOUND, Bandit 1.19): the letters smoothed as they are kept, or with firm edges. On letters 8 pixels high most of an
+ * edge is gray, which reads as soft; SHARP leaves a faint pixel out and fills one that is nearly full. Letters only, not the icons.
+ * SMOOTH is the first since Bandit 1.23 (the user, 2026-12-28: not the sharper text); 1.19 to 1.22 had SHARP first */
+extern uint8_t gTextSharp;               /* 0 SMOOTH */
 unsigned ISL_Edge(unsigned cov);         /* what is drawn of a letter's pixel, 0-15, for the coverage that is kept */
 
 void ISL_MainDraw(const UiMain_t *v, bool full);

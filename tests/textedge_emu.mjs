@@ -1,6 +1,7 @@
 // TEXT (DISPLAY/SOUND, src/ui/island_text.c ISL_Edge) in the built image in the emulator (emu/boot_chain.py --serve --lcd): the letters' edges.
-//   SHARP is how a radio comes, also one updated from before 1.19: fewer half-lit pixels on every screen. SMOOTH gives the letters as they
-//   were: the same picture to the pixel as the build before (TEXT_OLD=its build folder). The change shows at once, and it is kept.
+//   SMOOTH is how a radio comes since 1.23, also one updated from 1.19 to 1.22 (which kept SHARP under another mark): the letters as they
+//   were, the same picture to the pixel as a build before 1.19 (TEXT_OLD=its build folder). SHARP has fewer half-lit pixels on every
+//   screen. The change shows at once, and it is kept.
 //   node tests/textedge_emu.mjs          (TEXT_DIR=build/x: another build; TEXT_KEEP=folder: the pictures as hex)
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -43,15 +44,15 @@ const gray = h => { let n = 0; for (const p of h.match(/.{4}/g)) { const v = par
 const r = new Emu(process.env.TEXT_DIR);
 await r.wait(2500);
 const row = await r.row('TEXT');
-check(row?.section === 'DISPLAY/SOUND' && row.value === 'SHARP', `TEXT is in ${row?.section}, and comes as ${row?.value}`);
-const sharp = await r.pages('sharp');
+check(row?.section === 'DISPLAY/SOUND' && row.value === 'SMOOTH', `TEXT is in ${row?.section}, and comes as ${row?.value}`);
+const smooth = await r.pages('smooth');
 await r.key('MENU');
-const before = await r.shot('live-sharp');
-check(await r.set('TEXT', 'SMOOTH'), 'SMOOTH');
-const after = await r.shot('live-smooth');
+const before = await r.shot('live-smooth');
+check(await r.set('TEXT', 'SHARP'), 'SHARP');
+const after = await r.shot('live-sharp');
 check(before !== after && lines(before).filter((l, i) => l !== lines(after)[i]).length > 50, 'the open page changes at once, all of it');
 await r.key('EXIT');
-const smooth = await r.pages('smooth');
+const sharp = await r.pages('sharp');
 for (const n of ['main', 'menu', 'settings']) check(gray(sharp[n]) < gray(smooth[n]) * 0.85, `${n}: ${gray(sharp[n])} half-lit pixels, ${gray(smooth[n])} smoothed`);
 if (process.env.TEXT_OLD) {
   const o = new Emu(process.env.TEXT_OLD);
@@ -67,8 +68,8 @@ await r.wait(200);
 r.end();
 const again = new Emu(process.env.TEXT_DIR, file);
 await again.wait(2500);
-check((await again.row('TEXT')).value === 'SMOOTH', 'switched off and on: SMOOTH');
-check(await again.set('TEXT', 'SHARP') && below((await again.pages('again')).main) === below(sharp.main), 'and SHARP again is what it was');
+check((await again.row('TEXT')).value === 'SHARP', 'switched off and on: SHARP is kept');
+check(await again.set('TEXT', 'SMOOTH') && below((await again.pages('again')).main) === below(smooth.main), 'and SMOOTH again is what it was');
 again.end();
 rmSync(file, { force: true });
 console.log(bad ? `${bad} FAILED` : 'textedge_emu: all ok');

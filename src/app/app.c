@@ -1658,7 +1658,7 @@ static uint8_t s_key_act[K_COUNT] = { [K_EQ] = KA_FCOPY, [K_EQ2] = KA_SCAN, [K_E
 static uint8_t s_key_sub[K_COUNT];       /* a key set to an app: 0 opens it, 1-4 its shortcut (APP_SHORTCUTS) */
 static KEY_Code_t s_mon_held = KEY_INVALID;   /* the key MONITOR is open for while held (not =) */
 static const char *const L_BATT[] = { "ICON", "PERCENT", "VOLTS" };
-static const char *const L_TEXT[] = { "SHARP", "SMOOTH" };   /* TEXT (gTextSmooth, ui/island.h) */
+static const char *const L_TEXT[] = { "SMOOTH", "SHARP" };   /* TEXT (gTextSharp, ui/island.h) */
 /* Sleep, after F4HWN's (SetOff; Sean, 2026-11-24): after this long with no key, signal or transmit (sleep_tick). */
 static const char *const L_SLEEP[] = { "OFF", "1 MIN", "5 MIN", "10 MIN", "15 MIN", "30 MIN", "1 HOUR",
                                        "2 HOURS" };
@@ -1730,7 +1730,7 @@ static const SetItem_t SET_ITEMS[] = {
 	BUTTON("LAMP HOLD", K_LAMPHOLD),                                 /* row 42 */
 	CHOICES("DUAL WATCH", RAW(SET_DUAL_WATCH), 2, L_ONOFF),          /* row 43: both sides listened to, in any VIEW (RADIO) */
 	CHOICES("SWAP PTT",   &s_swap_ptt,        2, L_ONOFF),           /* row 44: for a radio whose hardware the record does not name (SYSTEM) */
-	CHOICES("TEXT",       &gTextSmooth,       2, L_TEXT),            /* row 45: the letters' edges (DISPLAY/SOUND) */
+	CHOICES("TEXT",       &gTextSharp,        2, L_TEXT),            /* row 45: the letters' edges (DISPLAY/SOUND) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1963,7 +1963,7 @@ static void mode_save(void)
 		(void)STORE_Put(MODE_REC, r);
 	{
 		uint8_t h[CHANNEL_SIZE] = { 'L', (uint8_t)(s_key_act[K_LAMPHOLD] + 1u), s_key_sub[K_LAMPHOLD], 0,
-		                            'V', s_view_now, (uint8_t)~s_view_now, 'B', gTextSmooth, 'X' };
+		                            'V', s_view_now, (uint8_t)~s_view_now, 'b', gTextSharp, 'X' };
 
 		h[3] = (uint8_t)~(h[1] + h[2]);
 		EXTFLASH_Read(OWN_REC, was, sizeof was);
@@ -1987,8 +1987,8 @@ static void keys_load(const uint8_t c[])
 
 	if (!gAppsFlashOk)
 		return;
-	EXTFLASH_Read(OWN_REC + 8u, k, 2);
-	gTextSmooth = k[1] == 'X' && k[0] == 1u;   /* no such mark before 1.19: SHARP */
+	EXTFLASH_Read(OWN_REC + 7u, k, 3);
+	gTextSharp = k[0] == 'b' && k[2] == 'X' && k[1] == 1u;   /* 'B' (1.19 to 1.22, 0 SHARP) or none: SMOOTH */
 	EXTFLASH_Read(OWN_REC, k, 7);
 	s_view_kept = k[4] == 'V' && k[5] < VIEW_COUNT && k[6] == (uint8_t)~k[5];
 	if (s_view_kept)
@@ -2157,7 +2157,7 @@ static void set_changed(const SetItem_t *it)
 		VOX_Reset();
 	if (it->var == &s_bt_on)
 		bt_switch();
-	if (it->var == &gTextSmooth)
+	if (it->var == &gTextSharp)
 		s_redraw = true;                 /* every letter on the screen */
 	if (it->style == SET_KEYS)
 		RADIO_Monitor(false);            /* a monitor left on by the old action ends */
