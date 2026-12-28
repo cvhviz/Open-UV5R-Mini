@@ -65,6 +65,14 @@ void MORSE_SendStart(MorseSend_t *s, const char *text, uint8_t wpm, uint16_t lea
 	s->done = false;
 }
 
+/* text moves along, so a message can be longer than ch counts. Apps hold MorseSend_t and read ch (CW BEACON shows it):
+ * the struct stays as it is. */
+static void next_char(MorseSend_t *s)
+{
+	s->text++;
+	s->ch++;
+}
+
 MorseEvent_t MORSE_SendTick(MorseSend_t *s, uint16_t ms)
 {
 	uint8_t c, n;
@@ -79,22 +87,22 @@ MorseEvent_t MORSE_SendTick(MorseSend_t *s, uint16_t ms)
 	s->left = 0;
 	if (s->on) {                         /* an element ends: one dot of gap, three after a character */
 		s->on = false;
-		c = MORSE_Code(s->text[s->ch]);
+		c = MORSE_Code(*s->text);
 		if (++s->el >= MORSE_Len(c)) {
 			s->el = 0;
-			s->ch++;
+			next_char(s);
 			s->left = (uint16_t)(3u * s->dot);
 		} else
 			s->left = s->dot;
 		return MORSE_OFF;
 	}
-	if (!s->text[s->ch]) {
+	if (!*s->text) {
 		s->done = true;
 		return MORSE_DONE;
 	}
-	c = MORSE_Code(s->text[s->ch]);
+	c = MORSE_Code(*s->text);
 	if (!c) {                            /* a space (or no code): seven dots in all, three already */
-		s->ch++;
+		next_char(s);
 		s->left = (uint16_t)(4u * s->dot);
 		return MORSE_NONE;
 	}

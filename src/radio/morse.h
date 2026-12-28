@@ -21,9 +21,9 @@ static inline uint16_t MORSE_DotMs(uint8_t wpm) { return (uint16_t)(1200u / (wpm
 typedef enum { MORSE_NONE = 0, MORSE_ON, MORSE_OFF, MORSE_DONE } MorseEvent_t;
 
 typedef struct {
-	const char *text;
+	const char *text;                       /* the character being sent */
 	uint16_t    dot, left;                  /* ms: one dot; left of this element or gap */
-	uint8_t     ch, el;                     /* the character being sent, its element */
+	uint8_t     ch, el;                     /* its place in the message (mod 256), its element */
 	bool        on, done;
 } MorseSend_t;
 

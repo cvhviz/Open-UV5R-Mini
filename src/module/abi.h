@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "app/appdata.h"
 #include "app/apps.h"
+#include "app/audiolink.h"
 #include "app/input.h"
 #include "app/io.h"
 #include "app/launch.h"
@@ -70,6 +71,12 @@ _Static_assert(sizeof(void *) != 4 || (sizeof(MenuFeature_t) == 48 && offsetof(M
                "MenuFeature_t changed: an app built against the old one reads it wrong");
 _Static_assert(sizeof(void *) != 4 || (sizeof(ThemeFeature_t) == 48 && offsetof(ThemeFeature_t, size) == 0 && offsetof(ThemeFeature_t, rev) == 2 && offsetof(ThemeFeature_t, get) == 4 && offsetof(ThemeFeature_t, set) == 8 && offsetof(ThemeFeature_t, reset) == 12 && offsetof(ThemeFeature_t, font_get) == 16 && offsetof(ThemeFeature_t, font_set) == 20 && offsetof(ThemeFeature_t, font_info) == 24 && offsetof(ThemeFeature_t, sysfont_get) == 28 && offsetof(ThemeFeature_t, sysfont_set) == 32 && offsetof(ThemeFeature_t, tag) == 36 && offsetof(ThemeFeature_t, tag_w) == 40 && offsetof(ThemeFeature_t, keys) == 44),
                "ThemeFeature_t changed: an app built against the old one reads it wrong");
+_Static_assert(sizeof(void *) != 4 || (sizeof(HearFeature_t) == 20 && offsetof(HearFeature_t, size) == 0 && offsetof(HearFeature_t, rev) == 2 && offsetof(HearFeature_t, start) == 4 && offsetof(HearFeature_t, stop) == 8 && offsetof(HearFeature_t, source) == 12 && offsetof(HearFeature_t, count) == 16),
+               "HearFeature_t changed: an app built against the old one reads it wrong");
+_Static_assert(sizeof(void *) != 4 || (sizeof(ClockFeature_t) == 12 && offsetof(ClockFeature_t, size) == 0 && offsetof(ClockFeature_t, rev) == 2 && offsetof(ClockFeature_t, now) == 4 && offsetof(ClockFeature_t, set) == 8),
+               "ClockFeature_t changed: an app built against the old one reads it wrong");
+_Static_assert(sizeof(void *) != 4 || (sizeof(AwakeFeature_t) == 8 && offsetof(AwakeFeature_t, size) == 0 && offsetof(AwakeFeature_t, rev) == 2 && offsetof(AwakeFeature_t, hold) == 4),
+               "AwakeFeature_t changed: an app built against the old one reads it wrong");
 _Static_assert(sizeof(void *) != 4 || (sizeof(ModRow_t) == 16 && offsetof(ModRow_t, def) == 0 && offsetof(ModRow_t, name) == 4 && offsetof(ModRow_t, ver) == 8 && offsetof(ModRow_t, size) == 10 && offsetof(ModRow_t, id) == 12 && offsetof(ModRow_t, flags) == 13 && offsetof(ModRow_t, shelf) == 14),
                "ModRow_t changed: an app built against the old one reads it wrong");
 _Static_assert(sizeof(void *) != 4 || (sizeof(TextEntry_t) == 16 && offsetof(TextEntry_t, buf) == 0 && offsetof(TextEntry_t, max) == 4 && offsetof(TextEntry_t, len) == 5 && offsetof(TextEntry_t, kind) == 6 && offsetof(TextEntry_t, numbers) == 7 && offsetof(TextEntry_t, tap_key) == 8 && offsetof(TextEntry_t, tap_i) == 9 && offsetof(TextEntry_t, tap_ms) == 12),

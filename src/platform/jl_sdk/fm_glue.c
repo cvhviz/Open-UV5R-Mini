@@ -110,6 +110,10 @@ static void *heap_alloc(const Heap_t *h, size_t n, uint32_t *used, uint32_t *pea
 {
 	uint8_t *p = h->base;
 
+	if (n > h->size) {                   /* rounding up a huge n would wrap to a small one */
+		(*fails)++;
+		return 0;
+	}
 	n = (n + 7u) & ~(size_t)7u;
 	if (!n)
 		n = 8;
@@ -233,7 +237,7 @@ void *zalloc(size_t n)
 	return p;
 }
 
-void *calloc(size_t a, size_t b) { return zalloc(a * b); }
+void *calloc(size_t a, size_t b) { return zalloc(b && a > (size_t)-1 / b ? (size_t)-1 : a * b); }
 
 #ifndef FMGLUE_HEAP_ONLY                 /* tests/heap_host.c takes only the heap */
 /* ------------------------------------------------------------------------------------------- interrupts */

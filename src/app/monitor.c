@@ -1,6 +1,7 @@
 /* Open-UV5R-Mini: the remote-control monitor on the cable. See app/monitor.h. */
 #include "app/program.h"
 #include "app/monitor.h"
+#include "app/apps.h"
 #include "app/audiolink.h"
 #include "app/live.h"
 #if MON_ENABLE
@@ -263,10 +264,29 @@ static bool run(const char *s)
 	if (is(s, "caps")) {                 /* what this build offers beyond the commands: picx, the rich picture; picx2, its
 		                                  * frames; picx3, its moves */
 #if SCREEN_PICTURE
-		MON_Line("@caps picx picx2 picx3 live bank scope appsound");
+		MON_Line("@caps picx picx2 picx3 live bank scope appsound clock");
 #else
-		MON_Line("@caps live bank scope appsound");
+		MON_Line("@caps live bank scope appsound clock");
 #endif
+		return true;
+	}
+	if (is(s, "time")) {                 /* the time of day, UTC (Bandit 1.25, app/apps.h CLOCK_Now): "time N" sets it to
+		                                  * unix seconds N, as Bandit Control does when it connects; both answer it, 0 not known */
+		const char *p = after(s);
+		uint32_t t;
+		char d[12], *q = d + sizeof d;
+
+		if (*p && (!dec(&p, &t) || *skip(p) || !CLOCK_Set(t))) {
+			s_why = "time: unix seconds, 2020 to 2099";
+			return false;
+		}
+		t = CLOCK_Now();
+		*--q = 0;
+		do
+			*--q = (char)('0' + t % 10u);
+		while ((t /= 10u) != 0u);
+		put(put(b, "@time "), q);
+		MON_Line(b);
 		return true;
 	}
 	if (is(s, "crash")) {                /* how the last run ended, as ~LTR of app/live.h */

@@ -202,6 +202,29 @@ typedef struct {
 	uint16_t size, rev;
 	bool     (*stay)(bool on);
 } StayFeature_t;
+/* The time of day (Bandit 1.25): UTC as unix seconds, kept from when it was set until the radio is switched off (it has
+ * no clock of its own that keeps time). Bandit Control sets it whenever it connects (!time N); an app can set it from
+ * what the person typed. now(): 0 while it is not known. set(): false for a time outside 2020-2099. Shared by every app,
+ * and in RAM of its own: no app or update that takes the scratch RAM loses it. */
+#define CLOCK_FEATURE_REV 1u
+#define CLOCK_FEATURE_MEMBERS 2u             /* now, set */
+typedef struct {
+	uint16_t size, rev;
+	uint32_t (*now)(void);
+	bool     (*set)(uint32_t unix);
+} ClockFeature_t;
+uint32_t CLOCK_Now(void);
+bool     CLOCK_Set(uint32_t unix);
+/* Awake (Bandit 1.25): hold(true) from the open app's own code keeps the radio from sleeping (SLEEP), and its screen lit,
+ * for as long as that app is open on the screen. It ends with hold(false), or by itself when the app is left in any way
+ * (EXIT, a call, the power switch, another app); opened again, the app holds it again if it wants it. */
+#define AWAKE_FEATURE_REV 1u
+#define AWAKE_FEATURE_MEMBERS 1u             /* hold */
+typedef struct {
+	uint16_t size, rev;
+	void     (*hold)(bool on);
+} AwakeFeature_t;
+void     AWAKE_Hold(bool on);
 void APP_BackgroundEnd(void);            /* the system: the scratch RAM or the app itself goes */
 const AppDef_t *APP_BackgroundDef(void); /* the system: the app going on in the background, or 0 */
 void APP_Evicted(const AppDef_t *a);     /* the system: the run slot (module/shelf.h) is about to be written, and it is in there */

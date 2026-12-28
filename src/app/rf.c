@@ -192,6 +192,9 @@ void RF_Tick(void)
 {
 	AppTxRefusal_t r;
 
+	/* a passed gap is forgotten here: kept, its signed compare would turn again after 24.8 days */
+	if (s_rf.gap_until && (int32_t)(gAppsUptimeMs - s_rf.gap_until) >= 0)
+		s_rf.gap_until = 0;
 	if (!(s_rf.flags & (S_PREP | S_KEYED)))
 		return;
 	if ((s_rf.flags & S_KEYED) && RADIO_State() != RADIO_TX) {

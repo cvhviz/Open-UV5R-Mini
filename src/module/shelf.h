@@ -86,6 +86,7 @@ enum {
 	MOD_SPECTRUM = 3, MOD_METER = 4, MOD_CHANNELS = 5, MOD_APRS = 6, MOD_SUBGHZ = 7, MOD_MORSE = 8, MOD_FCOPY = 11, MOD_SNAKE = 12,
 	MOD_BTSCAN = 13, MOD_BTBEACON = 14, MOD_BTSERIAL = 15, MOD_BTCHIRP = 16, MOD_BTINFO = 17, MOD_WATERFALL = 19, MOD_FREQLIST = 20,
 	MOD_MARINE = 21, MOD_TIMER = 23, MOD_HAMREF = 24, MOD_FINDHUB = 27, MOD_TEXT = 28,
+	MOD_WEATHER = 1,                     /* Bandit 1.25: WX ALERT of Bandit's catalog, in WEATHER's place (app/updater.c shelf_id) */
 };
 
 #endif

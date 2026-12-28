@@ -201,6 +201,11 @@ int STORE_Put(uint32_t a, const uint8_t rec[CHANNEL_SIZE])
 			sec[a - base + i] = rec[i];
 		sum = sector_sum(sec);
 		bad = EXTFLASH_Erase4K(base) || EXTFLASH_Program(base, sec, STORE_SECTOR_LEN) || sector_sum(sec) != sum;
+		/* From the erase to the end of the program the only copy of these records is sec in RAM: a power cut here
+		 * loses them. A failed erase or program (which reads back) is tried once more from it, while it is still
+		 * whole (Sean's fb6621b, Bandit 1.24). */
+		if (bad && sector_sum(sec) == sum)
+			bad = EXTFLASH_Erase4K(base) || EXTFLASH_Program(base, sec, STORE_SECTOR_LEN) || sector_sum(sec) != sum;
 		STORE_SectorDone();
 		if (bad)
 			return -1;

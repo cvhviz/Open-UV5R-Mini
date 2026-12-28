@@ -121,8 +121,23 @@ void ST7735S_KeepDark(bool on)
 
 /* Panel sleep for the radio's sleep mode: DISPOFF + SLPIN (the panel keeps its picture memory); waking is SLPOUT,
  * which needs 120 ms before the next command (ST7735S datasheet), then DISPON. */
+#if !CORE_BUILD
+static bool s_shown;
+#define SHOWN(v) (s_shown = (v))
+bool ST7735S_Shown(void) { return s_shown; }
+void ST7735S_Show(bool on)
+{
+	if (on != s_shown)
+		LCD_Command(on ? 0x29 : 0x28);              /* DISPON, DISPOFF */
+	s_shown = on;
+}
+#else
+#define SHOWN(v) ((void)0)
+#endif
+
 void ST7735S_Sleep(bool on)
 {
+	SHOWN(!on);
 	if (on) {
 		LCD_Command(0x28);                              /* DISPOFF */
 		LCD_Command(0x10);                              /* SLPIN */
@@ -137,6 +152,7 @@ void ST7735S_Sleep(bool on)
 void ST7735S_Wake(bool shown)
 {
 	LCD_Command(shown ? 0x29 : 0x11);                   /* DISPON, SLPOUT */
+	SHOWN(shown);
 }
 
 void ST7735S_Init(void)
@@ -182,6 +198,7 @@ void ST7735S_Init(void)
 
 	ST7735S_FillRect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0x0000);
 	LCD_Command(0x29);                                  /* DISPON */
+	SHOWN(true);
 	if (!s_keep_dark)
 		ST7735S_SetBacklight(true);
 }

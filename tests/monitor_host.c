@@ -26,7 +26,7 @@
  *    Bluetooth line, and after the 5 s timeout (PIC_ScratchLost, no keep-alive) the rest of that line still goes
  *    first, then the next answer on a line of its own (before 2026-12-23 the rest was dropped and the answer ran
  *    into the half line);
- *  - "!caps" says "picx picx2 picx3 live bank scope appsound"; "!pic s [1] x2" turns the ends of frames on ("@stream 1 x2", "@stream x2"), a
+ *  - "!caps" says "picx picx2 picx3 live bank scope appsound clock"; "!pic s [1] x2" turns the ends of frames on ("@stream 1 x2", "@stream x2"), a
  *    plain "!pic s [1] x" (the Mac app of 2026-12-22) turns them off again and gets exactly the answers of before;
  *    "!pic s [1] x3" turns the moves on too ("@stream 1 x3", "@stream x3"), and x2 after it turns them off, fresh;
  *  - by cable without the sound the rich lines are packed: one UART_SendStart takes 384 bytes, a line and a shorter
@@ -125,6 +125,10 @@ bool UPD_Command(const char *a) { (void)a; return false; }
 const char *VERSION_Build(void) { return "test"; }
 
 uint32_t gAppsUptimeMs;
+/* app/app.c's time of day (Bandit 1.25): the same rules, on a clock the test moves */
+static uint32_t s_utc;
+uint32_t CLOCK_Now(void) { return s_utc; }
+bool CLOCK_Set(uint32_t t) { if (t < 1577836800u || t > 4102444799u) return false; s_utc = t; return true; }
 static uint8_t s_level = 15;             /* before the knob: back to 15 when the program's link is gone */
 uint8_t RADIO_Level(void) { return s_level; }
 void RADIO_SetLevel(uint8_t level) { s_level = level; }
@@ -286,7 +290,7 @@ static void picture_tests(void)
 	char want[400], rich[300];
 
 	sound_off();
-	ok(!strcmp(cable("!caps\r"), "@caps picx picx2 picx3 live bank scope appsound\r\n@ok\r\n"), "!caps: @caps picx picx2 picx3");
+	ok(!strcmp(cable("!caps\r"), "@caps picx picx2 picx3 live bank scope appsound clock\r\n@ok\r\n"), "!caps: @caps picx picx2 picx3");
 	ok(strstr(cable("!what\r"), " caps ") != 0, "the list of commands has caps");
 
 	/* the old picture: the answers and lines as before */
@@ -412,7 +416,7 @@ static void picture_tests(void)
 	cable("");
 	clear();
 	air("!caps\r");
-	snprintf(want, sizeof want, "%.62s\r\n@caps picx picx2 picx3 live bank scope appsound\r\n@ok\r\n", rich + 38);
+	snprintf(want, sizeof want, "%.62s\r\n@caps picx picx2 picx3 live bank scope appsound clock\r\n@ok\r\n", rich + 38);
 	ok(!strcmp(s_air, want), "5 s after PIC_ScratchLost without !pic: the stream ends, the rest of its line first, then the answer");
 
 	/* the ends of frames: asked for with x2 only; a plain x client gets them off and the answers of before */
@@ -521,7 +525,7 @@ static void picture_tests(void)
 		s_uart_busy = false;
 		gAppsUptimeMs += 6000u;
 		cable("");
-		ok(!strcmp(cable("!caps\r"), "@caps picx picx2 picx3 live bank scope appsound\r\n@ok\r\n") && !strlen(pump()), "  the 5 s timeout drops them, the answer is clean");
+		ok(!strcmp(cable("!caps\r"), "@caps picx picx2 picx3 live bank scope appsound clock\r\n@ok\r\n") && !strlen(pump()), "  the 5 s timeout drops them, the answer is clean");
 		cable("!pic s 1 x\r");
 		/* with the sound on, the lines are short and go behind the sound's, one start as long as the UART is busy with it */
 		s_rich_lines = 2;
@@ -613,6 +617,12 @@ int main(void)
 	memset(s_long, 'x', 300);
 
 	ok(!strcmp(cable("!font get\r"), "@ok\r\n"), "a command that works: @ok");
+	ok(!strcmp(cable("!time\r"), "@time 0\r\n@ok\r\n"), "!time before it is set: @time 0");
+	ok(!strcmp(cable("!time 1798470000\r"), "@time 1798470000\r\n@ok\r\n") && s_utc == 1798470000u, "!time N sets it and says it");
+	ok(!strcmp(cable("!time\r"), "@time 1798470000\r\n@ok\r\n"), "  and !time says it again");
+	ok(!strcmp(cable("!time 99\r"), "@err time: unix seconds, 2020 to 2099\r\n") && s_utc == 1798470000u, "a time before 2020: refused, kept");
+	ok(!strcmp(cable("!time 1798470000 5\r"), "@err time: unix seconds, 2020 to 2099\r\n"), "something after it: refused");
+	ok(!strcmp(cable("!time x\r"), "@err time: unix seconds, 2020 to 2099\r\n"), "not a number: refused");
 	ok(!strcmp(cable("!font short\r"), "@err no\r\n"), "a refused one: @err and the reason");
 	ok(!strcmp(cable("!boot\n"), "@err boot r OFF\r\n"), "the same for !boot");
 	snprintf(want, sizeof want, "@err %s\r\n", USAGE);

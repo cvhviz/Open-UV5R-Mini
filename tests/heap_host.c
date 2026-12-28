@@ -54,6 +54,9 @@ int main(void)
 	FMGLUE_AppBlocks(2, 0);
 	FMGLUE_AppBlocks(3, 0);                  /* the background ends */
 	CHECK(gFmHeapUsed == 0 && malloc(HEAP_SIZE - 64u) != 0, "all of it in one piece after both");
+	FMGLUE_HeapReset();
+	CHECK(APP_Malloc((size_t)-1) == 0 && APP_Malloc((size_t)-7) == 0, "a huge size: refused, not rounded round to nothing");
+	CHECK(calloc((size_t)-1 / 2u, 4) == 0, "calloc whose product wraps: refused");
 	printf(fails ? "heap_host: %d FAILED\n" : "heap_host: all passed\n", fails);
 	return fails != 0;
 }

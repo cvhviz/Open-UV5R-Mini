@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <stddef.h>
 #include "app/appdata.h"
+#include "app/apps.h"
+#include "app/audiolink.h"
 #include "app/input.h"
 #include "app/io.h"
 #include "app/launch.h"
@@ -64,6 +66,20 @@ bool LAUNCH_To(const char *n, const void *m, uint8_t l) { (void)n; (void)m; (voi
 int LAUNCH_Read(void *b, uint8_t m, char *f) { (void)b; (void)m; (void)f; return -1; }
 
 /* app/app.c's: the memory channels */
+/* app/app.c APP_Stay (SYS_FEATURE_STAY, Bandit 1.22) and app/audiolink.c HEAR (SYS_FEATURE_HEAR, Bandit 1.25) */
+bool APP_Stay(bool on) { (void)on; return false; }
+/* app/app.c's time of day and awake hold (SYS_FEATURE_CLOCK, SYS_FEATURE_AWAKE, Bandit 1.25) */
+static uint32_t s_clock;
+static bool s_awake;
+uint32_t CLOCK_Now(void) { return s_clock; }
+bool CLOCK_Set(uint32_t t) { s_clock = t; return true; }
+void AWAKE_Hold(bool on) { s_awake = on; }
+static HearTap_t s_hear_tap;
+static void hear_tap(const int16_t *x, uint32_t n) { (void)x; (void)n; }
+uint8_t HEAR_Start(HearTap_t t) { s_hear_tap = t; return HEAR_OUT; }
+void HEAR_Stop(void) { s_hear_tap = 0; }
+uint8_t HEAR_Source(void) { return s_hear_tap ? HEAR_OUT : 0u; }
+uint32_t HEAR_Count(void) { return 7u; }
 bool APP_MemorySave(uint16_t n, const Channel_t *c) { (void)n; (void)c; return false; }
 bool APP_MemoryRemove(uint16_t n) { (void)n; return false; }
 
@@ -168,6 +184,38 @@ int main(void)
 		static const uint8_t sec[4] = { 0 };
 		ok(zn && zn->rev >= 2u && zn->size >= 16u && zn->write(sec) == false && s_zone_wrote == sec,
 		   "revision 2: its write is the system's APP_ZoneWrite");
+	}
+
+	/* the received sound (Bandit 1.25): the table, at its revision, with its four members in their places */
+	{
+		const HearFeature_t *h = SYS_Feature(SYS_FEATURE_HEAR, HEAR_FEATURE_REV);
+		ok(SYS_FEATURE_HEAR == 14u && h && h->size == sizeof(HearFeature_t) && h->rev == HEAR_FEATURE_REV,
+		   "the hear feature, id 14, at its revision and size");
+		ok(SYS_Feature(SYS_FEATURE_HEAR, HEAR_FEATURE_REV + 1) == 0, "a newer hear revision: NULL");
+		ok(h && h->size >= offsetof(HearFeature_t, count) + sizeof h->count && HEAR_FEATURE_MEMBERS == 4u,
+		   "its size covers its four members");
+		ok(h && h->start(hear_tap) == HEAR_OUT && h->source() == HEAR_OUT && h->count() == 7u,
+		   "its start, source and count are the system's HEAR_Start, HEAR_Source and HEAR_Count");
+		if (h)
+			h->stop();
+		ok(h && h->source() == 0, "and its stop is HEAR_Stop");
+		ok(SYS_Feature(SYS_FEATURE_STAY, 1) != 0, "the stay table is there too");
+	}
+
+	/* the time of day and the awake hold (Bandit 1.25) */
+	{
+		const ClockFeature_t *c = SYS_Feature(SYS_FEATURE_CLOCK, CLOCK_FEATURE_REV);
+		const AwakeFeature_t *w = SYS_Feature(SYS_FEATURE_AWAKE, AWAKE_FEATURE_REV);
+		ok(SYS_FEATURE_CLOCK == 15u && c && c->size == sizeof(ClockFeature_t) && c->rev == CLOCK_FEATURE_REV && CLOCK_FEATURE_MEMBERS == 2u,
+		   "the clock feature, id 15, at its revision and size");
+		ok(c && c->set(1798470000u) && c->now() == 1798470000u, "its set and now are the system's CLOCK_Set and CLOCK_Now");
+		ok(SYS_FEATURE_AWAKE == 16u && w && w->size == sizeof(AwakeFeature_t) && w->rev == AWAKE_FEATURE_REV && AWAKE_FEATURE_MEMBERS == 1u,
+		   "the awake feature, id 16, at its revision and size");
+		if (w)
+			w->hold(true);
+		ok(s_awake, "its hold is the system's AWAKE_Hold");
+		ok(SYS_Feature(SYS_FEATURE_CLOCK, CLOCK_FEATURE_REV + 1) == 0 && SYS_Feature(SYS_FEATURE_AWAKE, AWAKE_FEATURE_REV + 1) == 0,
+		   "newer revisions of either: NULL");
 	}
 
 	/* the screen's colors: the table, at its revision, with its three calls */

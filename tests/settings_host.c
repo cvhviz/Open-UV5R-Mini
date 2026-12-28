@@ -403,6 +403,14 @@ int main(int argc, char **argv)
 			kinds += strcmp(other, gRadioName) != 0;
 		}
 		CHECK(kinds >= 62, "different ones: %u", kinds);
+		/* a rewrite of the sector whose program fails once: tried again from RAM, nothing lost */
+		lo_ok = 0;
+		memset(flash, 0, 0x1000);
+		memset(rec, 7, sizeof rec);
+		fail_next = 1;
+		erases = 0;
+		CHECK(!STORE_Put(64, rec) && erases == 2 && !memcmp(flash + 64, rec, 32) && !flash[0] && !flash[0xFFF],
+		      "a failed sector program is tried again");
 		memset(rec, 7, sizeof rec);
 		CHECK(STORE_Put(0xA800 - 32, rec) && STORE_Put(0xB000, rec) && STORE_Put(0x8000, rec) && STORE_Put(0x9000, rec) && STORE_Put(0xA801, rec)
 		      && STORE_Put(0xF000, rec) && STORE_Put(0xFFFFFFE0u, rec) && !STORE_Put(0xAFE0, rec), "a record: only in our part");

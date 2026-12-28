@@ -30,6 +30,9 @@
 #define SYS_FEATURE_THEME 11u         /* ui/theme.h: ThemeFeature_t, revision THEME_FEATURE_REV */
 #define SYS_FEATURE_MENU 12u         /* app/menu.h: MenuFeature_t, revision MENU_FEATURE_REV */
 #define SYS_FEATURE_STAY 13u         /* app/apps.h: StayFeature_t, revision STAY_FEATURE_REV (Bandit 1.22) */
+#define SYS_FEATURE_HEAR 14u         /* app/audiolink.h: HearFeature_t, revision HEAR_FEATURE_REV (Bandit 1.25) */
+#define SYS_FEATURE_CLOCK 15u        /* app/apps.h: ClockFeature_t, revision CLOCK_FEATURE_REV (Bandit 1.25) */
+#define SYS_FEATURE_AWAKE 16u        /* app/apps.h: AwakeFeature_t, revision AWAKE_FEATURE_REV (Bandit 1.25) */
 
 #define SYS_FEATURE_LIVE 201u        /* app/live.h: LiveFeature_t, revision 3: the firmware's own apps' */
 #define SYS_FEATURE_FM 200u          /* ui/screen_fm.h: FmFeature_t, revision FM_FEATURE_REV: the firmware's own FM RADIO's, no other app's */

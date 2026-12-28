@@ -4,7 +4,7 @@
  * What is there: two sectors after the app's image. Each holds a head (a magic, a sequence number, the app's key, a
  * CRC of the bytes and their length) and then the bytes. A save writes the sector that does not hold the newest
  * valid record, so a power cut in the middle leaves the other one as it was; the newest valid record is the one an
- * app gets. The sectors are erased with the app (module/shelf.c). Each app's 5 s is a place in .ram2 keyed by its id,
+ * app gets. The sectors are erased with the app, and an update of it keeps them (module/shelf.c). Each app's 5 s is a place in .ram2 keyed by its id,
  * cleared when the power goes: one app's save cannot spend another's, and leaving and opening it again does not reset
  * its own. */
 #include "app/appdata.h"

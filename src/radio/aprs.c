@@ -165,6 +165,8 @@ static const char *parse_pos(const char *p, AprsHeard_t *h)
 {
 	uint32_t y, x;
 
+	if (!p[0])                           /* a packet that ends here: what follows is not part of it */
+		return 0;
 	if (digit(p[0]) || p[0] == ' ') {     /* plain: DDMM.mmN T DDDMM.mmW C */
 		if (!parse_angle(p, 2, 'N', 'S', &h->lat) || !p[8] || !parse_angle(p + 9, 3, 'E', 'W', &h->lon) || !p[18])
 			return 0;
@@ -258,7 +260,10 @@ static void message(AprsHeard_t *h, const char *from)
 	if ((unsigned)(s - from) < sizeof h->text)
 		t[s - from] = 0;
 	s++;
-	while (n < 5u && *s && *s != '}')
+	/* Keep the whole 1-5 character message number, including the reply-ack form
+	 * "MM}AA" (or "MM}"), so the acknowledgement copies it exactly (APRS 1.2
+	 * chapter 14, "New Message Number Format (December 1999)", steps 4-5). */
+	while (n < 5u && *s)
 		h->seq[n++] = *s++;
 	h->seq[n] = 0;
 }
@@ -297,7 +302,13 @@ bool APRS_Describe(const char *t, const char *me, AprsHeard_t *h)
 		break;
 	case '/': case '@':                   /* with a time stamp first (7 characters) */
 		copy(h->kind, "POS", sizeof h->kind);
-		k = info[1] && info[7] ? parse_pos(info + 8, h) : 0;
+		{
+			unsigned i = 1;
+
+			while (i < 8u && info[i])
+				i++;
+			k = i == 8u ? parse_pos(info + 8, h) : 0;
+		}
 		copy(h->text, k ? k : info + 1, sizeof h->text);
 		break;
 	case '`': case '\'': case 0x1C: case 0x1D:

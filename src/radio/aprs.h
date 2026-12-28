@@ -53,7 +53,7 @@ typedef struct {
 	char    from[10];                    /* "N0CALL-9" */
 	char    kind[7];                     /* "POS", "MIC-E", "MSG", "MSG ME", "ACK", "REJ" (to us), "STATUS", "OBJECT", "WX", ... */
 	char    text[68];                    /* the comment, message or status (cut; a message is at most 67) */
-	char    seq[6];                      /* a message's number, "" = none wanted back; of an ACK or REJ, the message's it answers */
+	char    seq[6];                      /* a message's number (1-5 chars; reply-ack MM}AA kept whole), "" = none wanted back; of an ACK or REJ, the message's it answers */
 	bool    has_pos;
 	int32_t lat, lon;                    /* 1/100 minute */
 	char    sym_table, sym;

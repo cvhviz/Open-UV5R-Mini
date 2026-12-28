@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, putSetting } from '../web/lib/settings.js';
 import { PYTHON, ISA } from './python.mjs';
+import { buildWxAlert, extImage } from './userbuild.mjs';
 
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
@@ -86,18 +87,18 @@ async function list(r) {
   await r.see('list_none', 'MENU', 'SCAN, RANGE, COPY');   // no ninth row
   // the apps: in their order, with versions, without HEARD
   await r.key('4');
-  await r.see('util', 'UTILITIES', 'FM RADIO', 'WEATHER', 'V1.8', 'BANKS', 'THEME', 'OPEN', 'EXIT');
+  await r.see('util', 'UTILITIES', 'FM RADIO', 'WX ALERT', 'V1.8', 'BANKS', 'THEME', 'OPEN', 'EXIT');
   await no(/HEARD|SETTINGS/, 'HEARD is in the menu only');
   await r.key('9');
   await r.see('util_none', 'UTILITIES', 'FM RADIO');
   await r.key('DOWN');
   await r.key('MENU');
-  await opens('app WEATHER', 'DOWN, MENU: the second app');
+  await opens('app WX_ALERT', 'DOWN, MENU: the second app');
   await r.shot('app');
   await r.key('EXIT');
-  await r.see('after_app', 'UTILITIES', 'WEATHER');
+  await r.see('after_app', 'UTILITIES', 'WX ALERT');
   await r.key('2');
-  await opens('app WEATHER', '2 opens it too');
+  await opens('app WX_ALERT', '2 opens it too');
   await r.key('EXIT');
   await r.key('EXIT');
   await r.see('util_back', 'MENU', 'UTILITIES', "APPS, VERSIONS");
@@ -346,7 +347,8 @@ async function names(r) {
 
 const PARTS = { list, page, main, over, style, names, set1, set2, set3, set4 };
 if (PART) {
-  const r = new Emu();
+  // the menu's apps: WX ALERT on the external flash, WEATHER's place since Bandit 1.25 (Bandit's catalog, id 1)
+  const r = new Emu(PART === 'list' ? extImage([await buildWxAlert()], 'build/tmp/island_wx_ext.bin', null, true) : undefined);
   await r.cmd('ping');
   ((await PARTS[PART](r)) ?? r).end();
 } else

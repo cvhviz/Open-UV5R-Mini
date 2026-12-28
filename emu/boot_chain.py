@@ -63,6 +63,8 @@ def main():
     ap.add_argument('--draws', action='store_true', help='with --slow: that time is a draw: gLcdAfter is called every 2 ms of it, as after each block for the display')
     ap.add_argument('--baud', type=int, default=0, help='with --serve: the cable takes this long: UART_SendStart says no while the last bytes are on their way (0: no time at all)')
     ap.add_argument('--listen', choices=('out', 'wire'), help='with --serve: the received sound for !audio, a 600 Hz tone of 150 counts, on the DAC\'s right output once it is let go of (out) or on PC6 (wire); #pin lines when the output, its switch or the sampling changes')
+    ap.add_argument('--same', action='store_true', help='with --listen: the received sound is quiet until a line "SAME FILE [LEVEL]" plays FILE (a WAV, mono, 16 bits, 24 kHz) once, full scale LEVEL counts (150 if not given), on the output or the wire as --listen says; "#same MS" when it ends (tests of WX ALERT, SYS_FEATURE_HEAR)')
+    ap.add_argument('--shown', action='store_true', help='with --serve: "#shown X Y TEXT" for each string drawn, and drawn as ever (with --lcd the screen keeps it; --texts does not draw)')
     ap.add_argument('--fmplay', action='store_true', help='with --serve: the FM receiver (bcast.c) starts and plays, its sound rising and falling (BCAST_AudioPeak), as the emulator has no FM block')
     ap.add_argument('--bcast', action='store_true', help='with --fmplay: broadcast FM on the main screen by bcast.c itself (it parks the BK4819), on a made-up FMRX_*')
     ap.add_argument('--rds', help='with --fmplay: a file of what the station sends, lines "MS PS TEXT", "MS RT TEXT" and "MS AT OFFSET:HEX", bytes of RdsInfo_t (ms since FM RADIO opened)')
@@ -215,6 +217,7 @@ def main():
         m.observe[sysm['RADIO_Beep']] = cw_sidetone
     p.read_hooks[0x1E3100] = lambda base: p.regs[base] | 0x80
     station_on = [0]                             # --fmplay: the FM receiver plays
+    same_air = {'x': None, 'i': 0, 'level': 150}      # --same: the file playing, where, and its full scale in counts
     if a.listen:
         # The DAC's right output rests at 402 and, with its two enables off (DAA_CON1 bits 21, 25), carries the radio chip's sound; driven
         # it holds still (measured, tests/soundpin_app.c). Timer 1's interrupt is not modelled: at each AUDIO_Tick the samples it
@@ -225,12 +228,22 @@ def main():
         at = lambda name: [int(x[0], 16) for x in nm_ if x[-1] == name]
         beep_at = at('s_beep')[0]
         open_at = max(x for x in at('s_open') if x < beep_at)          # fmrx.c's, beside it
-        taps, tap_fns = at('s_tap'), at('tap')
+        taps, tap_fns = at('s_tap'), at('tap') + at('hear_tap')   # hear_tap: an app's HEAR (app/audiolink.c)
         lis = at('s_lis')                    # a station's sound for Listen (FMRX_Listen): with --fmplay, 1000 Hz, while FMRX_Open has the receiver
 
-        def heard():
+        def heard(feed=True):
             c = p.regs.get(0x1E3100, 0) >> 8 & 15
-            v = 150 * math.sin(2 * math.pi * 600 * t_[0] / 24000)
+            if a.same:                   # --same: a file's sound, else quiet; only the samples the interrupt takes move it on
+                x, i = same_air['x'], same_air['i']
+                v = 0.0
+                if x is not None and i < len(x):
+                    v = same_air['level'] * x[i] / 32768.0
+                    if feed:
+                        same_air['i'] = i + 1
+                        if i + 1 == len(x):
+                            print('#same %d' % clock[0], flush=True)
+            else:
+                v = 150 * math.sin(2 * math.pi * 600 * t_[0] / 24000)
             t_[0] += 1
             if c == 11:
                 return int(round(470 + v)) if a.listen == 'wire' else 967
@@ -239,7 +252,7 @@ def main():
                     return 0
                 return int(round(402 + (0 if p.regs.get(0x1E19C4, 0) & (1 << 21 | 1 << 25) else v)))
             return 700
-        p.read_hooks[0x1E3104] = lambda base: heard()
+        p.read_hooks[0x1E3104] = lambda base: heard(False)
 
         def audio_tick(c):
             if not up[0]:                # the DAC open for the beeps, as at power-on; its registers as read on a radio
@@ -509,6 +522,16 @@ def main():
                 px = b''.join(struct.pack('>128H', *lcd.ram[y][32:160]) for y in range(128))
                 print('#lcd %d %s' % (clock[0], 'same' if px == lcd_last[0] else px.hex()), flush=True)
                 lcd_last[0] = px
+                line = ''
+            if line.startswith('SAME '):     # SAME FILE [LEVEL]: with --listen --same, FILE is the received sound from the next sample on
+                w = line[5:].split()
+                import wave
+                with wave.open(w[0], 'rb') as f:
+                    assert f.getnchannels() == 1 and f.getsampwidth() == 2 and f.getframerate() == 24000, 'SAME: mono, 16 bits, 24 kHz'
+                    raw = f.readframes(f.getnframes())
+                same_air['x'] = struct.unpack('<%dh' % (len(raw) // 2), raw)
+                same_air['i'] = 0
+                same_air['level'] = float(w[1]) if len(w) > 1 else 150.0
                 line = ''
             if line.startswith('FSK '):      # FSK hex: a packet at the BK4819's modem, as a transmitter's FIFO had it
                 fsk[:] = [bytes.fromhex(line[4:]), -2]
@@ -912,6 +935,10 @@ def main():
                 draws[0] += 1
             for n in ('ST7735S_FillRect', 'ST7735S_SetWindow'):
                 m.observe[sysm[n]] = drawn
+        if a.shown and not a.texts:              # what is written, and written as ever
+            def shown(c):
+                print('#shown %d %d %s' % (c.R[1] & 255, c.R[2] & 255, bus.read(c.R[0], 24).split(b'\0')[0].decode('latin1')), flush=True)
+            m.observe[sysm['UI_PrintString']] = m.observe[sysm['UI_PrintPadded']] = shown
         if a.texts:
             def text(c):
                 if sw[0] < 0 and bus.read(c.R[0], 7) == b'OFF NOW':
@@ -948,9 +975,19 @@ def main():
         p.write_hooks[0x1E4308] = lambda base, v: ak.append(v.to_bytes(4, 'little'))
         p.write_hooks[0x1E4304] = lambda base, v: ad.append(v.to_bytes(4, 'little'))
         if a.pins:                               # the panel put to sleep and woken; how often the main loop came round
+            shown = [1]                          # DISPON/DISPOFF (Bandit 1.24): #panel ms show 0/1 when it changes
+
+            def show(on):
+                if on != shown[0]:
+                    shown[0] = on
+                    print('#panel %d show %d' % (clock[0], on), flush=True)
             for n in ('ST7735S_Sleep', 'ST7735S_Wake'):
                 if n in sysm:
-                    m.observe[sysm[n]] = lambda c, n=n: (print('#panel %d %s %d' % (clock[0], n[8:].lower(), c.R[0] & 1), flush=True), ret())
+                    m.observe[sysm[n]] = lambda c, n=n: (print('#panel %d %s %d' % (clock[0], n[8:].lower(), c.R[0] & 1), flush=True),
+                                                         show(int(not c.R[0] & 1) if n == 'ST7735S_Sleep' else shown[0] | (c.R[0] & 1)), ret())
+            if 'ST7735S_Show' in sysm:
+                m.observe[sysm['ST7735S_Show']] = lambda c: (show(c.R[0] & 1), ret())
+                m.observe[sysm['ST7735S_Shown']] = lambda c: ret(shown[0])
             for n in ('FMRX_BeepOff', 'FMRX_BeepPrepare'):
                 if n in sysm:
                     m.observe[sysm[n]] = lambda c, n=n: (print('#dac %d %s' % (clock[0], n[9:].lower()), flush=True), ret(1))

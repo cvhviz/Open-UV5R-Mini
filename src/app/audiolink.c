@@ -224,16 +224,118 @@ static bool has_wire(void)
 	return v >= 200u && v <= 800u;
 }
 
+/* ---- HEAR: the same sound for an app (app/audiolink.h, SYS_FEATURE_HEAR) */
+static const void *s_hcur, *s_hby;       /* whose code runs now; the app that hears (0: none) */
+static HearTap_t volatile s_htap;
+static volatile uint32_t s_hcount;
+static uint8_t s_hsrc;                   /* HEAR_WIRE or HEAR_OUT */
+static volatile bool s_share;            /* Listen takes the same sound while an app hears (AUDIO_Tick) */
+
+static void hear_tap(const int16_t *x, uint32_t n)   /* in the wire's interrupt */
+{
+	HearTap_t t = s_htap;
+
+	s_hcount += n;
+	if (t)
+		t(x, n);
+	if (s_share)
+		tap(x, n);                       /* and to the PC, as WEATHER's sound went (Bandit 1.25) */
+}
+
+static void hear_end(void)
+{
+	if (!s_hby)
+		return;
+	s_share = false;
+	WIRE_Stop();
+	s_htap = 0;
+	if (s_hsrc == HEAR_OUT)
+		FMRX_OutFree(false);             /* the DAC's again: the beeps as before */
+	s_hby = 0;
+	s_hsrc = 0;
+}
+
+uint8_t HEAR_Start(HearTap_t t)
+{
+	uint8_t src;
+
+	if (!t || !s_hcur || s_hby)
+		return 0;                        /* no app's code runs, or one hears already */
+	AUDIO_Release();                     /* Listen yields, as to an app that takes the wire */
+	if (WIRE_On())
+		return 0;                        /* an app's WIRE_Start, or the pins' stream (app/io.c) */
+	src = has_wire() ? HEAR_WIRE : APP_FM_ENABLE ? HEAR_OUT : 0;
+	if (!src || (src == HEAR_OUT && !FMRX_OutFree(true)))
+		return 0;                        /* no DAC code, or the DAC is the FM radio's or an app's sound's */
+	s_htap = t;
+	s_hcount = 0;
+	s_hby = s_hcur;
+	s_hsrc = src;
+	if (!(src == HEAR_WIRE ? WIRE_Start(hear_tap) : WIRE_StartOut(hear_tap))) {
+		hear_end();
+		return 0;
+	}
+	return src;
+}
+
+void HEAR_Stop(void)
+{
+	if (s_hby && s_hby == s_hcur)
+		hear_end();
+}
+
+uint8_t HEAR_Source(void) { return s_hby && s_hby == s_hcur ? s_hsrc : 0u; }
+uint32_t HEAR_Count(void) { return s_hby && s_hby == s_hcur ? s_hcount : 0u; }
+void HEAR_Running(const void *app) { s_hcur = app; }
+const void *HEAR_Whose(void) { return s_hcur; }
+bool HEAR_On(void) { return s_hby != 0; }
+
+void HEAR_Reset(const void *app)
+{
+	if (app && s_hby == app)
+		hear_end();
+}
+
+/* every tick: true while an app hears. The output let go of again after a beep took it; the wire stopped under it (an
+ * app's own WIRE_Stop) ends it */
+static bool hear_tick(void)
+{
+	if (!s_hby)
+		return false;
+	if (!WIRE_On()) {
+		s_share = false;
+		s_htap = 0;
+		if (s_hsrc == HEAR_OUT)
+			FMRX_OutFree(false);
+		s_hby = 0;
+		s_hsrc = 0;
+		return false;
+	}
+	if (s_hsrc == HEAR_OUT)
+		(void)FMRX_OutFree(true);
+	return true;
+}
+
 void AUDIO_Release(void)
 {
 	wire(false);
 	station(false);
-	if (s_free)
+	if (s_free && !s_hby)                /* an app that hears from the output keeps it */
 		FMRX_OutFree(false);
 }
 
 void AUDIO_Tick(bool may_wire)
 {
+	if (hear_tick()) {
+		/* an app hears (HEAR): Listen's own wire and station were let go at HEAR_Start, and it takes the app's sound
+		 * instead, while it would have listened itself (Bandit 1.25: the sound of WX ALERT, as of WEATHER before) */
+		bool share = s_on && may_wire && (RADIO_State() == RADIO_RX_OPEN || RADIO_ProbeListening());
+
+		if (share && !s_share)
+			from_rest(s_hsrc == HEAR_OUT ? (OUT_REST - 512) * 16 : 0);
+		s_share = share;
+		return;
+	}
 	bool fm = s_on && may_wire && FMRX_Playing(), open = RADIO_State() == RADIO_RX_OPEN || RADIO_ProbeListening();
 
 	if (fm) {                            /* the DAC and the converter are the station's */
@@ -266,7 +368,7 @@ void AUDIO_StartAt(bool fast)
 	s_half = s_at = s_slot = 0;
 	s_pred = 0;
 	s_index = 0;
-	s_free = APP_FM_ENABLE && !WIRE_On() && !has_wire();
+	s_free = APP_FM_ENABLE && (s_hby ? s_hsrc == HEAR_OUT : !WIRE_On() && !has_wire());   /* an app's HEAR has the converter */
 	s_on = true;
 	RADIO_TailTrace(true);
 }

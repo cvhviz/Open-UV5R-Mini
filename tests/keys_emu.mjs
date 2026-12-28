@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting } from '../web/lib/settings.js';
-import { buildExtra, extImage } from './userbuild.mjs';
+import { buildExtra, buildWxAlert, extImage } from './userbuild.mjs';
 import { PYTHON, ISA } from './python.mjs';
 
 let bad = 0;
@@ -46,7 +46,8 @@ class Emu extends LineLink {
 const at = async (r, what, why) => { const s = await r.state(); check(s.includes(what), `${why}: ${s}`); };
 const values = rows => rows.map(x => x.value).join(', ');
 
-let r = new Emu();
+// WX ALERT, WEATHER's place since Bandit 1.25 (Bandit's catalog, id 1), on the external flash: an app for the keys
+let r = new Emu(extImage([await buildWxAlert()], 'build/tmp/keys_wx_ext.bin', null, true));
 await r.cmd('ping');
 let rows = await r.rows();
 check(rows.map(x => x.name).join(', ') === '= PRESS, = DOUBLE, = HOLD, LAMP PRESS, LAMP HOLD, A/B HOLD, V/M HOLD, MENU HOLD', 'the page: ' + rows.map(x => x.name).join(', '));
@@ -59,21 +60,21 @@ await at(r, 'screen MAIN', 'the flashlight');
 await r.key('MENU', 900);
 await at(r, 'screen MENU', 'MENU held with nothing set: the menu');
 await r.home();
-await r.set('LAMP PRESS', 'WEATHER');
+await r.set('LAMP PRESS', 'WX ALERT');
 await r.set('A/B HOLD', 'HEARD');
 await r.set('V/M HOLD', 'KEY LOCK');
-await r.set('MENU HOLD', 'WEATHER');
+await r.set('MENU HOLD', 'WX ALERT');
 await r.set('= HOLD', 'HEARD');
 await r.key('LAMP');
-await at(r, 'app WEATHER', 'the flashlight key opens it');
+await at(r, 'app WX_ALERT', 'the flashlight key opens it');
 await r.key('LAMP');
-await at(r, 'app WEATHER', 'in an app it is the flashlight');
+await at(r, 'app WX_ALERT', 'in an app it is the flashlight');
 await r.home();
 await r.key('AB', 900);
 await at(r, 'app HEARD', 'A/B held');
 await r.home();
 await r.key('MENU', 900);
-await at(r, 'app WEATHER', 'MENU held');
+await at(r, 'app WX_ALERT', 'MENU held');
 await r.home();
 await r.key('MENU');
 await at(r, 'screen MENU', 'MENU tapped');
@@ -92,7 +93,7 @@ r.end();
 r = new Emu(FILE);
 await r.cmd('ping');
 rows = await r.rows();
-check(values(rows) === 'NONE, NONE, HEARD, WEATHER, LAMP, HEARD, KEY LOCK, WEATHER', 'kept over power-off: ' + values(rows));
+check(values(rows) === 'NONE, NONE, HEARD, WX ALERT, LAMP, HEARD, KEY LOCK, WX ALERT', 'kept over power-off: ' + values(rows));
 await r.key('VM', 900);                  // KEY LOCK
 await r.key('LAMP');
 await at(r, 'screen MAIN', 'V/M held locked the keys: the flashlight key opens nothing');
@@ -128,7 +129,7 @@ await r.key('DOWN'); await r.key('DOWN');
 check(Number(await val('SQUELCH')) === sq + 1, '# tapped is still for one key');
 r.end();
 
-// what an older build saved: = keys with numbers of their own (10 SPECTRUM, 17 WEATHER, 1 MONITOR), a debug byte, B on AM (SPECTRUM is not installed here since 1.0.18: NO SUCH APP)
+// what an older build saved: = keys with numbers of their own (10 SPECTRUM, 17 WEATHER, now WX ALERT, 1 MONITOR), a debug byte, B on AM (SPECTRUM is not installed here since 1.0.18: NO SUCH APP)
 const ext = readFileSync(FILE);
 const crc = b => { let c = 0; for (const x of b) { c ^= x << 8; for (let i = 0; i < 8; i++) c = (c & 0x8000 ? c << 1 ^ 0x1021 : c << 1) & 0xFFFF; } return c; };
 let slot = 0;
@@ -144,7 +145,7 @@ writeFileSync(FILE, ext);
 r = new Emu(FILE);
 await r.cmd('ping');
 rows = await r.rows();
-check(values(rows) === 'NO SUCH APP, WEATHER, MONITOR, LAMP, LAMP, VIEW, BANKS, HEARD', 'an older build\'s settings (the keys it had not: the defaults): ' + values(rows));
+check(values(rows) === 'NO SUCH APP, WX ALERT, MONITOR, LAMP, LAMP, VIEW, BANKS, HEARD', 'an older build\'s settings (the keys it had not: the defaults): ' + values(rows));
 
 // the page: MENU, SYSTEM, BUTTON MAP; EXIT goes back to its row
 await r.key('MENU');

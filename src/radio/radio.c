@@ -1819,8 +1819,13 @@ char RADIO_DtmfPoll(void)
 	static const char MAP[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', '*', '#' };
 	int c;
 
-	if (s_state != RADIO_RX_OPEN)
+	if (s_state != RADIO_RX_OPEN) {
+		/* What the chip latched from noise is dropped while there is no carrier, so it does not come out when the squelch
+		 * opens. With a carrier it is kept: a first digit heard while the squelch is still opening. */
+		if (s_state == RADIO_RX && !RADIO_Carrier())
+			(void)BK4819_DtmfTake();
 		return 0;
+	}
 	c = BK4819_DtmfTake();
 	return c < 0 ? 0 : MAP[c & 15];
 }

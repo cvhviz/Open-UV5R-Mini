@@ -1175,6 +1175,7 @@ int main(int argc, char **argv)
 		CHECK(RADIO_DtmfPoll() == 0, "no DTMF while shut");
 		rssi = 200;
 		ticks(5);
+		CHECK(RADIO_DtmfPoll() == 0, "a code from before the squelch opened is dropped");
 		dtmf_code = 14;
 		CHECK(RADIO_DtmfPoll() == '*', "code 14 = *");
 		dtmf_code = 15;

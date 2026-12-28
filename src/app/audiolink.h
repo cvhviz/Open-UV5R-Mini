@@ -43,4 +43,42 @@ void AUDIO_Release(void);                /* an app or a mode is about to take th
 bool AUDIO_Line(char *out);              /* the next line (AUDIO_LINE characters and a 0), or false */
 unsigned AUDIO_Waits(void);              /* how many lines wait; from 12 on the oldest is lost */
 
+/* HEAR (Bandit 1.25, SYS_FEATURE_HEAR): the received sound for an app, as Listen has it. 24 000 samples a second, 32 at a
+ * time, to the app's tap in Timer 1's interrupt (driver/wire.h): from the wire on a radio that has one (WIRE_Start, the
+ * wire's rest a little below 0), else from the DAC's right output, let go of while the app hears (FMRX_OutFree, as Listen
+ * does it; WIRE_StartOut, the rest near (402 - 512) * 16 and a quarter of the wire's swing). A key beep takes the output back
+ * while it plays and the output is let go of again at the next tick, so a beep is heard by the tap too.
+ *   start   tap: HEAR_WIRE or HEAR_OUT, where it comes from; 0 refused: no app is running, another app hears, the converter
+ *           is somebody else's (an app's WIRE_Start, the pins' stream), the DAC is the FM radio's or an app's sound's, or this
+ *           build has no DAC code and the radio no wire. Listen (AUDIO LINK) yields to it as it does to an app that takes the
+ *           wire, and goes on at the tick after stop.
+ *   stop    ends it: the output is the DAC's again
+ *   source  HEAR_WIRE or HEAR_OUT while this app hears, 0 not
+ *   count   samples given to the tap since start
+ * The tap is called in the interrupt: copy the samples and return, as io.c's tap does. It is the app's that called start: when
+ * that app goes (EXIT, eviction, the power switch, a call, the sleep, the background ending) the system stops it, so a tap is
+ * never called once its code may be gone. An app that stays as its side's mode (APP_Stay) keeps it: its RAM and code stay. */
+#define HEAR_FEATURE_REV 1u
+#define HEAR_FEATURE_MEMBERS 4u              /* start, stop, source, count */
+#define HEAR_WIRE 1u
+#define HEAR_OUT  2u
+typedef void (*HearTap_t)(const int16_t *x, uint32_t n);
+typedef struct {
+	uint16_t size, rev;                  /* HEAR_FEATURE_REV */
+	uint8_t  (*start)(HearTap_t tap);
+	void     (*stop)(void);
+	uint8_t  (*source)(void);
+	uint32_t (*count)(void);
+} HearFeature_t;
+uint8_t  HEAR_Start(HearTap_t tap);
+void     HEAR_Stop(void);
+uint8_t  HEAR_Source(void);
+uint32_t HEAR_Count(void);
+/* the system's (app/app.c): whose code runs now (the open app, a mode being entered, the background's tick), so start and
+ * stop are that app's; HEAR_Reset: that app is gone, so is its tap; HEAR_On: an app hears (Listen waits) */
+void     HEAR_Running(const void *app);
+const void *HEAR_Whose(void);            /* the app whose code runs now (HEAR_Running), or 0: AWAKE_Hold's too */
+void     HEAR_Reset(const void *app);
+bool     HEAR_On(void);
+
 #endif

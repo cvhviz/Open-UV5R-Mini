@@ -151,7 +151,9 @@ bool BATTERY_Charging(void) { return s_charging; }
  * the same place in every build. */
 #define KEPT 0x43484721u
 static volatile struct { uint32_t magic; int32_t mv; uint32_t check; } s_kept __attribute__((section(".keepram"), used));
-static bool s_started;
+static uint8_t s_started;                /* 0: no reading yet; STARTED; TRENDED: the trend test has run since */
+#define STARTED 1u
+#define TRENDED 2u
 
 static void keep(int16_t mv)
 {
@@ -163,7 +165,7 @@ static void keep(int16_t mv)
 /* the first reading after power-on: still about as high, it still charges. Without the charger it is 50 to 65 lower, with the light on 20 */
 static void start(int16_t mv)
 {
-	s_started = true;
+	s_started = STARTED;
 	if (s_kept.magic == KEPT && s_kept.check == ~(KEPT ^ (uint32_t)s_kept.mv) && mv > s_kept.mv - 30 && mv < s_kept.mv + 60)
 		s_charging = true;
 }
@@ -196,7 +198,9 @@ void BATTERY_Watch(uint32_t sum32, uint32_t load)
 		s_still++;
 	if (s_still < 4)                     /* it has only just changed */
 		return;
-	if (s_rest || s_charging)            /* the charger holds the voltage up: learn the battery's own */
+	/* The charger holds the voltage up: learn the battery's own. Just after power-on the charger is not known yet, so
+	 * nothing is learned until the three minute trend test has run once. */
+	if (s_rest || s_charging || s_started < TRENDED)
 		s_full_candidate = 0;
 	else
 		full_watch(sum32);
@@ -229,6 +233,7 @@ void BATTERY_Watch(uint32_t sum32, uint32_t load)
 	}
 	push(s_long, &s_longs, 7, mv);
 	if (s_longs == 7) {
+		s_started = TRENDED;
 		if (s_long[0] - s_long[6] >= TREND && s_long[3] > s_long[6] && s_long[0] > s_long[3])
 			s_charging = true;
 		else if (s_long[6] - s_long[0] >= FALL)

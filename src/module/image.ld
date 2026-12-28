@@ -2,7 +2,6 @@
 SECTIONS {
   .core 0x01E00100 : { *core*.bin(.data) }
   .system 0x01E06000 : { *system*.bin(.data) }
-  .m_weather 0x01E52000 : { *mod/weather.bin(.data) }
   .m_heard 0x01E52800 : { *mod/heard.bin(.data) }
   .m_sysinfo 0x01E53000 : { *mod/sysinfo.bin(.data) }
   .m_channels 0x01E54000 : { *mod/channels.bin(.data) }

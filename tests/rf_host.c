@@ -296,6 +296,20 @@ int main(void)
 	s_prog = false;
 	ok(RF_Why() != 0, "every refusal has a reason");
 
+	/* the gap is forgotten once it has passed: weeks later its signed compare would read as still running */
+	open_a();
+	gAppsUptimeMs += 200u;
+	h = RF_Request(14500000u, 0, 0, 5000u);
+	ok(h && RF_Prepare(h) && RF_Key(h, true) && RF_Key(h, false), "a mark before a long wait");
+	RF_Release(h);
+	gAppsUptimeMs += 100u;
+	RF_Tick();
+	gAppsUptimeMs += 0x90000000u;            /* past 2^31 ms */
+	open_a();
+	h = RF_Request(14500000u, 0, 0, 5000u);
+	ok(h && RF_Prepare(h) && RF_Key(h, true), "after 24.8 days the old gap does not hold the radio");
+	RF_Release(h);
+
 	/* CW: RF_MODE_CW keys the radio's own CW path (radio.h), with no second gap on top of its 4 + 1 + 5 ms. */
 	open_a();
 	ok(!RF_Request(14500000u, 0, 2, 1000u) && !strcmp(RF_Why(), "MODE UNDECIDED"), "another mode: refused");

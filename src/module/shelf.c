@@ -92,22 +92,23 @@ void SHELF_Init(void)
 			continue;
 		for (unsigned i = 0; i < s_n; i++)   /* the power went while it was being replaced */
 			twice = twice || (*app(i)).id == h->id;
-		if (!twice)
-			note(h, s);
+		if (twice)                           /* its other sectors may be another app's by now */
+			continue;
+		note(h, s);
 		s += h->sectors - 1u;
 	}
 }
 
 const ShelfApp_t *SHELF_App(int i) { return i >= 0 && i < s_n ? &(*app(i)) : 0; }
 
-/* the first place of so many free sectors; 0: none */
-static uint32_t room(uint32_t n)
+/* the first place of so many free sectors; 0: none. The sectors of the app skip count as free (-1: none). */
+static uint32_t room(uint32_t n, int skip)
 {
 	uint32_t from = 1;
 
 	for (uint32_t s = 1; s <= SHELF_ROOM; s++) {
 		for (unsigned i = 0; i < s_n; i++)
-			if (s >= (*app(i)).sector && s < (uint32_t)(*app(i)).sector + (*app(i)).sectors) {
+			if ((*app(i)).id != skip && s >= (*app(i)).sector && s < (uint32_t)(*app(i)).sector + (*app(i)).sectors) {
 				s = (*app(i)).sector + (*app(i)).sectors - 1u;
 				from = s + 1u;
 				break;
@@ -262,12 +263,68 @@ static const char *take_out(uint8_t id)
 	return "no app there";
 }
 
+/* Other heads of an app, left by a power cut while it was being replaced: only the head goes, the sectors behind it
+ * are free. Else one comes back once the app is removed, or hides the new one at the next start. */
+static void drop_heads(uint8_t id)
+{
+	/* SHELF_ROOM, not SHELF_SECTORS: the two sectors after it are the built-in SDR's own record, never an app's
+	 * (Bandit; Sean's 65be7f5 goes to the end) */
+	for (uint32_t s = 1; s <= SHELF_ROOM; s++) {
+		const ShelfHead_t *h = (const ShelfHead_t *)(const void *)s_page;
+		bool listed = false;
+
+		for (unsigned i = 0; i < s_n; i++)
+			listed = listed || (s >= (*app(i)).sector && s < (uint32_t)(*app(i)).sector + (*app(i)).sectors);
+		if (listed)
+			continue;
+		SYSTEM_WatchdogClear();
+		EXTFLASH_Read(at(s), s_page, sizeof *h);
+		if (head_good(h) && h->id == id)
+			(void)EXTFLASH_Erase4K(at(s));
+	}
+}
+
+/* The entry an update of h keeps the data of: the same number and name, with data sectors. 0: none. */
+static const ShelfApp_t *data_of(const ShelfHead_t *h)
+{
+	for (unsigned i = 0; i < s_n; i++) {
+		const ShelfApp_t *a = app(i);
+		if (a->id == h->id && same(a->text, h->name, sizeof a->text)
+		    && a->sectors >= (a->size + PAGE + MAP_SECTOR - 1u) / MAP_SECTOR + SHELF_DATA)
+			return a;
+	}
+	return 0;
+}
+
+/* The app's data sectors, from sector from to sector to. They may overlap (the new image on the old one's place): the
+ * order is memmove's. */
+static const char *data_move(uint32_t from, uint32_t to)
+{
+	if (from == to)
+		return 0;
+	for (uint32_t k = 0; k < SHELF_DATA; k++) {
+		uint32_t j = to > from ? SHELF_DATA - 1u - k : k;
+
+		if (EXTFLASH_Erase4K(at(to + j)))
+			return "memory erase";
+		for (uint32_t o = 0; o < MAP_SECTOR; o += PAGE) {
+			SYSTEM_WatchdogClear();
+			EXTFLASH_Read(at(from + j) + o, s_page, PAGE);
+			if (EXTFLASH_Program(at(to + j) + o, s_page, PAGE))
+				return "memory write";
+		}
+	}
+	return 0;
+}
+
 const char *SHELF_Remove(uint8_t id)
 {
 	const char *why;
 
 	MODULES_Evict();
 	why = take_out(id);
+	if (!why)
+		drop_heads(id);
 	MODULES_Reshelve();
 	return why;
 }
@@ -330,7 +387,9 @@ static const char *put(const uint8_t *image, uint32_t size, uint32_t crc)
 	uint32_t n = (size + PAGE + MAP_SECTOR - 1u) / MAP_SECTOR + SHELF_DATA, s;
 	ShelfHead_t h;
 	const char *why;
-	bool there = false;
+	const ShelfApp_t *old;
+	uint32_t data = 0;                   /* where the old data is; 0: none to keep */
+	bool there = false, reuse = false;
 
 	if (EXTFLASH_ReadId() != EXTFLASH_ID)
 		return "no memory";
@@ -342,16 +401,31 @@ static const char *put(const uint8_t *image, uint32_t size, uint32_t crc)
 		there = there || (*app(i)).id == h.id;
 	if (!there && s_n >= SHELF_MAX)
 		return "too many apps";
-	s = s_n < SHELF_MAX ? room(n) : 0;
-	if (!s && there) {                   /* only once the old one is out */
-		if ((why = take_out(h.id)) != 0)
-			return why;
-		there = false;
-		s = room(n);
+	s = s_n < SHELF_MAX ? room(n, -1) : 0;
+	if (!s && there) {                   /* over the old one, if there is a place then: asked before anything goes */
+		s = room(n, h.id);
+		reuse = true;
 	}
 	if (!s)
 		return "no room";
-	for (uint32_t i = 0; i < n; i++) {
+	if ((old = data_of(&h)) != 0)
+		data = (uint32_t)old->sector + (old->size + PAGE + MAP_SECTOR - 1u) / MAP_SECTOR;
+	if (reuse) {                         /* the old head goes first: its image is about to be written over */
+		for (unsigned i = 0; i < s_n; i++)
+			if ((*app(i)).id == h.id) {
+				if (EXTFLASH_Erase4K(at((*app(i)).sector)))
+					return "memory erase";
+				for (s_n--; i < s_n; i++) {
+					(*app(i)) = (*app(i + 1u));
+					(*app(i)).name = (*app(i)).text;
+				}
+				break;
+			}
+		there = false;
+	}
+	if (data && (why = data_move(data, s + n - SHELF_DATA)) != 0)   /* before the image can cover it */
+		return why;
+	for (uint32_t i = 0; i < (data ? n - SHELF_DATA : n); i++) {
 		SYSTEM_WatchdogClear();
 		if (EXTFLASH_Erase4K(at(s + i)))
 			return "memory erase";
@@ -366,6 +440,7 @@ static const char *put(const uint8_t *image, uint32_t size, uint32_t crc)
 	if (there && (why = take_out(h.id)) != 0)
 		return why;
 	note(&h, s);
+	drop_heads(h.id);
 	return 0;
 }
 
@@ -394,7 +469,7 @@ const char *SHELF_Begin(uint32_t size)
 		return "no memory";
 	if ((why = claim()) != 0)
 		return why;
-	if ((s_from = room(n)) == 0)         /* beside the one it replaces, if any: that goes only once this is whole */
+	if ((s_from = room(n, -1)) == 0)         /* beside the one it replaces, if any: that goes only once this is whole */
 		return "no room";
 	for (uint32_t i = 0; i < n; i++) {
 		SYSTEM_WatchdogClear();
@@ -421,6 +496,7 @@ static const char *end(uint32_t crc, bool (*ok)(const ModHead_t *h))
 	ShelfHead_t h;
 	uint32_t size = s_big, c = 0;
 	const char *why;
+	const ShelfApp_t *old;
 	bool there = false;
 
 	for (uint32_t o = 0; o < size; o += PAGE) {   /* as it is there, not as it came */
@@ -440,11 +516,16 @@ static const char *end(uint32_t crc, bool (*ok)(const ModHead_t *h))
 		there = there || (*app(i)).id == h.id;
 	if (!there && s_n >= SHELF_MAX)
 		return "too many apps";
+	if ((old = data_of(&h)) != 0
+	    && (why = data_move((uint32_t)old->sector + (old->size + PAGE + MAP_SECTOR - 1u) / MAP_SECTOR,
+	                        s_from + h.sectors - SHELF_DATA)) != 0)
+		return why;
 	if (EXTFLASH_Program(at(s_from), (const uint8_t *)&h, sizeof h))
 		return "memory write";
 	if (there && (why = take_out(h.id)) != 0)
 		return why;
 	note(&h, s_from);
+	drop_heads(h.id);
 	return 0;
 }
 

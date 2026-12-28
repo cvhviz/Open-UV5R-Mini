@@ -5,12 +5,13 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { LineLink, Picture } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting, readBoot, writeBoot } from '../web/lib/settings.js';
-import { buildExtra, extImage } from './userbuild.mjs';
+import { buildExtra, buildWxAlert, extImage } from './userbuild.mjs';
 import { PYTHON, ISA } from './python.mjs';
 
 const p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve',
-  // APRS is an app of the apps repo since 1.0.18: installed on the external flash here, or not with --no-aprs
-  ...(process.argv.includes('--no-aprs') ? [] : ['--ext', extImage([await buildExtra('aprs')], 'build/tmp/set_ext.bin')])], { stdio: ['pipe', 'pipe', 'inherit'] });
+  // APRS is an app of the apps repo since 1.0.18: installed on the external flash here, or not with --no-aprs; and WX ALERT, WEATHER's
+  // place since Bandit 1.25, for = PRESS
+  '--ext', extImage([...(process.argv.includes('--no-aprs') ? [] : [await buildExtra('aprs')]), await buildWxAlert()], 'build/tmp/set_ext.bin')], { stdio: ['pipe', 'pipe', 'inherit'] });
 let outside = 0, bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
 
@@ -66,7 +67,7 @@ await put('BEEP', 0, 'OFF');
 await put('SLEEP', 2, '5 MIN');
 const keys = await readOptions(link, row('= PRESS'));
 check(keys[0] === 'NONE' && keys.includes('FM RADIO') && keys.includes('HEARD') && !keys.includes('SYSTEM INFO'), 'BUTTON MAP has the apps: ' + keys.join(', '));
-await put('= PRESS', keys.indexOf('WEATHER'), 'WEATHER');
+await put('= PRESS', keys.indexOf('WX ALERT'), 'WX ALERT');
 await put('LOCK PTT', 1, 'ON');
 await put('SQUELCH', 7, '7');
 await put('RX TONE', 261, 'D754I');
@@ -92,7 +93,7 @@ await put('FM RADIO STATION', '101.1', '101.1 MHZ');
 await put('FM RADIO VOLUME', 3, '3');
 try { await link.cmd('set put 250 1'); check(false, 'an unknown id is refused'); } catch (e) { check(/not in this radio/.test(e.message), 'an unknown id is refused'); }
 for (const s of conf.sections) s.rows = await readSection(link, s.id);
-check(row('FREQUENCY').value === '146.94 MHZ' && row('RX TONE').value === 'D754I' && row('= PRESS').value === 'WEATHER' && row('APRS SSID').value === '7',
+check(row('FREQUENCY').value === '146.94 MHZ' && row('RX TONE').value === 'D754I' && row('= PRESS').value === 'WX ALERT' && row('APRS SSID').value === '7',
   'read again: the changes are there');
 
 // the picture of the screen is not in this build (features.mk ENABLE_SCREEN_PICTURE): refused like any word it does not know, and the
@@ -103,7 +104,7 @@ check(row('FREQUENCY').value === '146.94 MHZ' && row('RX TONE').value === 'D754I
   check(said === 'refused', 'the picture is refused: ' + said);
   for (let i = 0; i < 20; i++) await link.cmd('ping');
   check(!lines.length, 'and none of it is sent');
-  check((await link.cmd('caps')).join().trim() === 'caps live bank scope appsound', 'nor offered');
+  check((await link.cmd('caps')).join().trim() === 'caps live bank scope appsound clock', 'nor offered');
   link.onPic = null;
 }
 for (let i = 0; i < 6; i++) await link.cmd('key EXIT 70');

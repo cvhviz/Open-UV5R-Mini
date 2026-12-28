@@ -1,6 +1,7 @@
 /* Open-UV5R-Mini: updates while the radio runs. See app/updater.h. */
 #include "app/updater.h"
 #include "app/app.h"
+#include "app/apps.h"
 #include "app/battery.h"
 #include "app/keys.h"
 #include "app/monitor.h"
@@ -202,7 +203,7 @@ static void info(void)
 {
 	const SysHead_t *sys = (const SysHead_t *)(uintptr_t)MAP_SYSTEM;
 	const ModHead_t *h;
-	char b[132], *o;
+	char b[160], *o;                     /* the @sys line: up to 98 characters and a build name of up to 39 */
 
 	o = phex(put(b, "@sys kind="), sys->kind, 2);
 	o = phex(put(o, " layout="), MAP_LAYOUT, 2);
@@ -223,7 +224,10 @@ static void info(void)
 		*o++ = ' ';
 		o = phex(o, PATCH_Crc32(0, (const uint8_t *)h, h->size), 8);
 		*o++ = ' ';
-		put(o, MODULES_Name(h));
+		const char *name = MODULES_Name(h);
+		for (unsigned k = 0; k < 16u && name[k]; k++)   /* a damaged module's name may not end */
+			*o++ = name[k];
+		*o = 0;
 		MON_Line(b);
 		o = phex(put(b, "@ver "), h->id, 2);    /* a line of its own: older pages take all of @mod's end as the name */
 		*o++ = ' ';
@@ -482,7 +486,9 @@ static void look(void)
 /* The numbers of apps that the system has nothing of its own with: people's and ours, and some that were part of it once */
 static bool shelf_id(uint32_t id)
 {
-	return id >= 3u && id != 18u;     /* 1 WEATHER, 2 HEARD and 18 SYSTEM INFO are its own; the rest moved out by 1.0.18 (9, 10, 22, 25, 26 before) */
+	/* 1 WEATHER, 2 HEARD and 18 SYSTEM INFO are its own; the rest moved out by 1.0.18 (9, 10, 22, 25, 26 before). Without
+	 * WEATHER (Bandit 1.25) its 1 is the WX ALERT app's, which took its place: the keys and the Live page set to it find it */
+	return (id >= 3u && id != 18u) || (!APP_WEATHER_ENABLE && id == 1u);
 }
 
 static const char *mod_fits(const ModHead_t *h)      /* why it can't go in; 0 */
@@ -641,7 +647,7 @@ static bool stage_erase(uint32_t len)
 	(void)len;                           /* this build writes nothing to the external flash */
 	return false;
 #else
-	static const uint8_t MARK[16] = "UV5R-MINI PATCH1";
+	static const uint8_t MARK[16] = { 'U', 'V', '5', 'R', '-', 'M', 'I', 'N', 'I', ' ', 'P', 'A', 'T', 'C', 'H', '1' };   /* no NUL: 16 bytes exactly */
 	uint8_t b[16];
 	bool mine = true, blank = true;
 

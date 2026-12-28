@@ -53,7 +53,7 @@ static void feed(unsigned raw, unsigned seconds, uint32_t load)
 static void fresh(void)
 {
 	s_charging = false;
-	s_started = true;
+	s_started = TRENDED;
 	s_load = s_peak_load = 0;
 	s_still = s_rest = 0;
 	s_mvs = s_longs = 0;
@@ -129,6 +129,23 @@ int main(void)
 	plugged = false;
 	feed(190, 61, 1);
 	assert(BATTERY_Full() == 190);
+
+	/* Switched on with the charger in: nothing is known about it yet, so nothing is learned before the three minute
+	 * trend test has run. A rising voltage is then seen as charging and never becomes the full one. */
+	for (unsigned rising = 0; rising < 2; rising++) {
+		fresh();
+		s_started = 0;
+		s_load = s_still = 0;
+		for (unsigned t = 0; t < 600; t++) {
+			BATTERY_Watch(190u * 128u + (rising ? t : 0), 1);
+			if (t < 200)
+				assert(BATTERY_Full() == 177);
+		}
+		if (rising)
+			assert(BATTERY_Charging() && BATTERY_Full() == 177);
+		else
+			assert(!BATTERY_Charging() && BATTERY_Full() == 190);
+	}
 
 	/* An invalid or old cleared record uses the low-end default. Valid PR #94 records carry forward. */
 	fresh();

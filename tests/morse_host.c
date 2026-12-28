@@ -139,8 +139,27 @@ static void sender(void)
 	printf("ok   sender timing (PARIS: %d ms on, %d ms in all)\n", on, total);
 }
 
+/* a text longer than ch counts still ends, after each character once */
+static void long_text(void)
+{
+	static char text[601];
+	MorseSend_t s;
+	int on = 0, done = 0;
+
+	memset(text, 'E', sizeof text - 1);
+	MORSE_SendStart(&s, text, 40, 0);
+	for (int i = 0; i < 100000 && !done; i++) {
+		MorseEvent_t e = MORSE_SendTick(&s, 30);
+		on += e == MORSE_ON;
+		done = e == MORSE_DONE;
+	}
+	CHECK(done && on == 600, "600 characters: done %d, %d elements", done, on);
+	CHECK(sizeof(void *) != 4 || sizeof s == 12, "MorseSend_t: apps hold it");
+}
+
 int main(void)
 {
+	long_text();
 	srand(1);
 	table();
 	sender();

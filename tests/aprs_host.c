@@ -62,6 +62,23 @@ static int afsk_round(const uint8_t *frame, unsigned len, unsigned fs, double sn
 	return good;
 }
 
+/* A packet that ends early gives no position, whatever an earlier one left behind it in the buffer. */
+static void short_packets(void)
+{
+	static const char *const S[] = { "A>B:!", "A>B:=", "A>B:/", "A>B:@12", "A>B:/123456", "A>B:!/" };
+	static const char left[] = "4903.50N/07201.75W-abcdefgh";
+	AprsHeard_t h;
+
+	for (unsigned i = 0; i < sizeof S / sizeof S[0]; i++) {
+		char buf[64];
+		size_t n = strlen(S[i]) + 1;
+
+		memcpy(buf, S[i], n);
+		memcpy(buf + n, left, sizeof left);
+		CHECK(APRS_Describe(buf, "", &h) && !h.has_pos, "%s: a position out of what follows it", S[i]);
+	}
+}
+
 int main(void)
 {
 	uint8_t f[AX25_MAX_FRAME], packed[APRS_PACK_LEN];
@@ -70,6 +87,7 @@ int main(void)
 	AprsConf_t c, u;
 	AprsHeard_t h;
 
+	short_packets();
 	/* CRC-16/X-25 check value */
 	CHECK(AX25_Fcs((const uint8_t *)"123456789", 9) == 0x906E, "fcs %04X", AX25_Fcs((const uint8_t *)"123456789", 9));
 
@@ -143,8 +161,10 @@ int main(void)
 	CHECK(APRS_Describe("W1AW>APRS:>on the air", "", &h) && !strcmp(h.kind, "STATUS") && !strcmp(h.text, "on the air"),
 	      "status");
 	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :ack07", "KJ7ABC-7", &h) && !strcmp(h.kind, "ACK") && !strcmp(h.seq, "07"), "ack");
+	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :ackAB}07", "KJ7ABC-7", &h) && !strcmp(h.kind, "ACK") && !strcmp(h.seq, "AB"), "reply-ack ack keeps the MM prefix");
 	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :acknowledged, thanks", "KJ7ABC-7", &h) && !strcmp(h.kind, "MSG ME"), "a text that starts with ack");
-	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :hi{AB}07", "KJ7ABC-7", &h) && !strcmp(h.seq, "AB"), "reply-ack");
+	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :hi{AB}07", "KJ7ABC-7", &h) && !strcmp(h.text, "hi") && !strcmp(h.seq, "AB}07"), "reply-ack message keeps the whole number");
+	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :hi{AB}", "KJ7ABC-7", &h) && !strcmp(h.seq, "AB}"), "reply-ack capable number");
 	CHECK(APRS_Describe("W1AW>APRS::OTHER    :hi{01", "KJ7ABC-7", &h) && !strcmp(h.kind, "MSG"), "to someone else");
 	CHECK(APRS_Describe("W1AW>APRS::KJ7ABC-7 :no number", "KJ7ABC-7", &h) && !h.seq[0] && !strcmp(h.text, "no number"), "no number");
 	{

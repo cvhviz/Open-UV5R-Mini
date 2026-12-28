@@ -4,6 +4,7 @@
 #include "app/input.h"
 #endif
 #include "app/appdata.h"
+#include "app/audiolink.h"
 #include "app/io.h"
 #include "app/launch.h"
 #include "app/light.h"
@@ -118,6 +119,31 @@ static const StayFeature_t STAY_FEATURE = {
 	.stay = APP_Stay,
 };
 
+/* The received sound for an app, from the wire or the DAC's output, as Listen has it (app/audiolink.c) */
+static const HearFeature_t HEAR_FEATURE = {
+	.size = sizeof(HearFeature_t),
+	.rev = HEAR_FEATURE_REV,
+	.start = HEAR_Start,
+	.stop = HEAR_Stop,
+	.source = HEAR_Source,
+	.count = HEAR_Count,
+};
+
+/* The time of day, UTC, set by Bandit Control or an app (app/app.c) */
+static const ClockFeature_t CLOCK_FEATURE = {
+	.size = sizeof(ClockFeature_t),
+	.rev = CLOCK_FEATURE_REV,
+	.now = CLOCK_Now,
+	.set = CLOCK_Set,
+};
+
+/* The open app keeps the radio awake and lit (app/app.c) */
+static const AwakeFeature_t AWAKE_FEATURE = {
+	.size = sizeof(AwakeFeature_t),
+	.rev = AWAKE_FEATURE_REV,
+	.hold = AWAKE_Hold,
+};
+
 static const LaunchFeature_t LAUNCH_FEATURE = {
 	.size = sizeof(LaunchFeature_t),
 	.rev = LAUNCH_FEATURE_REV,
@@ -221,6 +247,9 @@ static const struct {
 	{ SYS_FEATURE_LIGHT, &LIGHT_FEATURE },
 	{ SYS_FEATURE_LAUNCH, &LAUNCH_FEATURE },
 	{ SYS_FEATURE_STAY, &STAY_FEATURE },
+	{ SYS_FEATURE_HEAR, &HEAR_FEATURE },
+	{ SYS_FEATURE_CLOCK, &CLOCK_FEATURE },
+	{ SYS_FEATURE_AWAKE, &AWAKE_FEATURE },
 	{ SYS_FEATURE_MEMORY, &MEMORY_FEATURE },
 	{ SYS_FEATURE_ZONE, &ZONE_FEATURE },
 	{ SYS_FEATURE_THEME, &THEME_FEATURE },

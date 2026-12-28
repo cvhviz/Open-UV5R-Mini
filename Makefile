@@ -314,6 +314,7 @@ check:
 	$(PYTHON) tests/fontpack_c_host.py
 	$(PYTHON) tests/pin_host.py
 	$(PYTHON) tests/analog_host.py
+	$(PYTHON) tests/hear_host.py
 	$(PYTHON) tests/adc_host.py
 	$(PYTHON) tests/version_host.py
 	$(PYTHON) tests/scan_view_host.py

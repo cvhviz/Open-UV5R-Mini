@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include "module/feature.h"
 #include "app/appdata.h"
+#include "app/apps.h"
+#include "app/audiolink.h"
 #include "app/input.h"
 #include "app/io.h"
 #include "app/launch.h"
@@ -57,6 +59,19 @@ bool LAUNCH_To(const char *n, const void *m, uint8_t l) { (void)n; (void)m; (voi
 int LAUNCH_Read(void *b, uint8_t m, char *f) { (void)b; (void)m; (void)f; return -1; }
 
 /* app/app.c's: the memory channels */
+/* app/app.c APP_Stay (SYS_FEATURE_STAY, Bandit 1.22) and app/audiolink.c HEAR (SYS_FEATURE_HEAR, Bandit 1.25) */
+bool APP_Stay(bool on) { (void)on; return false; }
+/* app/app.c's time of day and awake hold (SYS_FEATURE_CLOCK, SYS_FEATURE_AWAKE, Bandit 1.25) */
+static uint32_t s_clock;
+static bool s_awake;
+uint32_t CLOCK_Now(void) { return s_clock; }
+bool CLOCK_Set(uint32_t t) { s_clock = t; return true; }
+void AWAKE_Hold(bool on) { s_awake = on; }
+static HearTap_t s_hear_tap;
+uint8_t HEAR_Start(HearTap_t t) { s_hear_tap = t; return HEAR_OUT; }
+void HEAR_Stop(void) { s_hear_tap = 0; }
+uint8_t HEAR_Source(void) { return s_hear_tap ? HEAR_OUT : 0u; }
+uint32_t HEAR_Count(void) { return 7u; }
 bool APP_MemorySave(uint16_t n, const Channel_t *c) { (void)n; (void)c; return false; }
 bool APP_MemoryRemove(uint16_t n) { (void)n; return false; }
 
@@ -111,6 +126,7 @@ int main(void)
 	ok(SYS_Feature(SYS_FEATURE_LIGHT, LIGHT_FEATURE_REV) != 0, "so are the lights, so the core can always clear them");
 	ok(SYS_Feature(SYS_FEATURE_ZONE, ZONE_FEATURE_REV) != 0, "so is the zone table");
 	ok(SYS_Feature(SYS_FEATURE_THEME, THEME_FEATURE_REV) != 0, "and the theme's");
+	ok(SYS_Feature(SYS_FEATURE_HEAR, HEAR_FEATURE_REV) != 0, "and the received sound's (Bandit 1.25)");
 
 	printf(fails ? "FAIL: %d\n" : "all ok\n", fails);
 	return fails ? 1 : 0;

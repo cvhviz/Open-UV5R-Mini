@@ -1,17 +1,20 @@
 // "!live" (src/app/live.c), the main screen as data, in the built image: every kind of line comes after "!live 1", then
 // only what changed; what the lines say is what the radio does; tuning by the settings commands shows; another screen
 // leaves only ~LM; it ends by itself without "!live"; the picture streamed beside it loses no line. HEARD's list, and what
-// WEATHER, SDR and FM RADIO say of themselves while they are open.
+// WEATHER, SDR and FM RADIO say of themselves while they are open. WEATHER is WX ALERT since Bandit 1.25 (Bandit's catalog, id 1,
+// installed here on the external flash): the same lines and letters.
 //   node tests/live_emu.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting } from '../web/lib/settings.js';
-import { extImage } from './userbuild.mjs';
+import { extImage, buildWxAlert } from './userbuild.mjs';
 import { PYTHON, ISA } from './python.mjs';
 
 let bad = 0;
+mkdirSync('build/tmp', { recursive: true });
+const EXT = extImage([await buildWxAlert()], 'build/tmp/live_ext.bin', null, true);   // WX ALERT, WEATHER's place since Bandit 1.25
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
 const NAMES = {
   M: 'screen app side view dual watching scan monitor locked fkey battery volume light typed name bottom',
@@ -23,7 +26,7 @@ class Emu extends LineLink {
   constructor() {
     super();
     this.live = {}; this.n = {}; this.bytes = 0; this.pic = []; this.odd = [];
-    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--calib', '--lcd', '--fmplay', '--rds', 'build/tmp/live_rds.txt', '--ext', extImage([], 'build/tmp/live_ext.bin')], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--calib', '--lcd', '--fmplay', '--rds', 'build/tmp/live_rds.txt', '--ext', EXT], { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (l.startsWith('~L')) {
         const k = l[2], v = l.slice(3).split('|'), keys = NAMES[k]?.split(' ');
@@ -124,7 +127,7 @@ await r.key('1'); { const no = await go('f 14650000'); check(/typing/.test(no), 
 // the apps
 await r.cmd('live 1');
 await go('x 1'); await r.wait(2500);
-check(r.live.M.app === 'WEATHER' && r.live.A?.length === 3 && /^162/.test(r.live.A[0]) && r.live.A[2] >= 1, 'WEATHER: ' + r.live.A);
+check(r.live.M.app === 'WX ALERT' && r.live.A?.length === 3 && /^162/.test(r.live.A[0]) && r.live.A[2] >= 1, 'WEATHER: ' + r.live.A);
 await go('c 3'); check(r.live.A[0] === '16247500' && r.live.A[2] === '3', 'WEATHER, go c 3: ' + r.live.A);
 check(r.live.B?.length === 8 && r.live.B[0] === '1' && r.live.B.slice(1).every(v => Number(v) < -60 && Number(v) >= -160), 'WEATHER, all seven levels: ' + r.live.B);
 r.say('RX 16255000'); await go('s 0'); await r.wait(1500);

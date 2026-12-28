@@ -41,7 +41,8 @@ bool MODULES_Good(const ModHead_t *h)
 		                                   || (at >= MAP_BIG && at + foot(h) <= MAP_BIG + MAP_BIG_LEN))
 		       && h->def > at && h->def < at + h->size
 		       && h->data_start >= MOD_RAM && h->data_end >= h->data_start && h->bss_end >= h->data_end
-		       && h->bss_end <= MOD_RAM_END && h->data_load >= at && h->data_load + (h->data_end - h->data_start) <= at + h->size;
+		       && h->bss_end <= MOD_RAM_END && h->data_load >= at && h->data_load <= at + h->size
+		       && h->data_end - h->data_start <= at + h->size - h->data_load;
 	return h->magic == MOD_MAGIC && h->layout == MAP_LAYOUT && h->api_major == API_MAJOR && h->api_count <= API_COUNT
 	       && (h->units == 1u || (h->units && !(h->units & 1u) && !(at & (MAP_SECTOR - 1u))))
 	       && h->size >= sizeof *h && h->size <= h->units * MAP_UNIT
@@ -49,7 +50,8 @@ bool MODULES_Good(const ModHead_t *h)
 	           || (at == MAP_BIG && (h->flags & MOD_F_RUN) && h->units * MAP_UNIT <= MAP_BIG_LEN))
 	       && h->def > at && h->def < at + h->size
 	       && h->data_start >= MOD_RAM && h->data_end >= h->data_start && h->bss_end >= h->data_end
-	       && h->bss_end <= MOD_RAM_END && h->data_load >= at && h->data_load + (h->data_end - h->data_start) <= at + h->size;
+	       && h->bss_end <= MOD_RAM_END && h->data_load >= at && h->data_load <= at + h->size
+	       && h->data_end - h->data_start <= at + h->size - h->data_load;
 }
 
 static void ram_init(const ModHead_t *h)

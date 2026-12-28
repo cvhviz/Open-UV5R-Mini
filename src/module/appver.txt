@@ -1,5 +1,4 @@
 # made by tools/mkapi.py: each app's version and the CRC32 of its source
-weather 1.10 09BBD4E8
 heard 1.4 8DD23E75
 fmradio 2.18 51CB7080
 sysinfo 1.3 27F391CF

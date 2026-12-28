@@ -31,6 +31,15 @@ export const buildCode = async (code, site = 'build/site') => {
 };
 export const buildExtra = (name, site = 'build/site') => buildCode(appCode(name), site);
 
+// WX ALERT, of Bandit's app catalog: WEATHER's place and id (1) since Bandit 1.25, which builds WEATHER in no more. From its folder:
+// WX_ALERT if set, else APPS_DIR/same
+export const WX_ALERT_DIR = process.env.WX_ALERT || `${APPS_DIR}/same`;
+export function wxAlertCode(dir = WX_ALERT_DIR) {
+  const t = f => readFileSync(`${dir}/${f}`, 'utf8').replace(/\r/g, ''), manifest = JSON.parse(t('manifest.json'));
+  return codeOf(manifest.sources ? { manifest, files: manifest.sources.map(n => ({ name: n, text: t(n) })) } : { manifest, code: t(manifest.source) });
+}
+export const buildWxAlert = (site = 'build/site') => buildCode(wxAlertCode(), site);
+
 // a file with these apps on the shelf (src/module/shelf.h); ids 30, 31... unless an app has one of its own
 // (base: the rest of it; data: each with the two sectors of its own bytes after it, as the Apps page puts it there, app/appdata.h)
 export function extImage(mods, file = 'build/tmp/ext.bin', base = null, data = false) {

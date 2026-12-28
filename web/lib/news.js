@@ -2,6 +2,9 @@
 // the radio, at most 60 characters (the radio shows 21 a row). Newest first. at: UTC, when it was written; it counts as
 // new for a radio whose build is older than that and a version that is newer. The apps' own are in appinfo.js (news).
 export const SYSTEM_NEWS = [
+  { at: '2026-12-28T20:00:00Z', text: 'WEATHER is now the WX ALERT app of Bandit Apps: the station, and its alerts decoded' },
+  { at: '2026-12-28T19:00:00Z', text: 'The radio keeps the time of day once Bandit Control has connected, until it is switched off' },
+  { at: '2026-12-28T12:00:00Z', text: 'Apps can hear the received sound, with or without the wire' },
   { at: '2026-12-22T23:00:00Z', text: 'Remote shows the screen in its true colors' },
   { at: '2026-12-22T08:00:00Z', text: 'ISLAND screens: cards, one menu list, new badges' },
   { at: '2026-12-19T06:00:00Z', text: 'SCAN FROM and SCAN TO are back: a VFO scan can be held between two frequencies, ALL is the whole range' },

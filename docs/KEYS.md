@@ -71,8 +71,8 @@ A and PTT-B on B.
 | MENU | Open, or set |
 | EXIT | One step back |
 
-Channel has what belongs to the frequency or channel: tones, shift, power, saving it. Utilities has the apps: FM Radio, Weather,
-Banks, SDR, Theme and Channels. Settings has the rest: Transmit, Display/Sound, Power, Battery, System and About.
+Channel has what belongs to the frequency or channel: tones, shift, power, saving it. Utilities has the apps: FM Radio,
+Banks, SDR, Theme and Channels, and the Bandit Apps installed. Settings has the rest: Transmit, Display/Sound, Power, Battery, System and About.
 
 ## Apps
 
@@ -85,12 +85,14 @@ Banks, SDR, Theme and Channels. Settings has the rest: Transmit, Display/Sound, 
 | MENU | The menu |
 | EXIT | Back, or leave |
 
-| Weather | |
+| WX ALERT (a Bandit App since 1.25, in Weather's place) | |
 | --- | --- |
 | 1 to 7 | The channel |
 | UP, DOWN | The next one |
 | `*` | The strongest |
-| EXIT | Leave |
+| MENU | The alerts heard; `0` there clears them |
+| 0 | Listen after EXIT, on or off |
+| EXIT | Back, or leave |
 
 | SDR | It only receives |
 | --- | --- |

@@ -2,7 +2,8 @@
  *
  * An app may keep settings or a compact dataset in its existing two 4 KB sectors after its image, a record in each with a
  * sequence number and a CRC, the newest valid one winning, at most one save every 5 s for each app, and no write from a
- * background tick. The sectors go when the app is taken off the shelf.
+ * background tick. The sectors go when the app is taken off the shelf; an update of the app (the same number and name)
+ * keeps them, so an app that changes its layout changes its key.
  *
  * It is a feature table behind SYS_Feature(SYS_FEATURE_STORE, APPDATA_FEATURE_REV), so an app reaches it without a
  * new entry in the 209-function table: an app that calls SYS_Feature is stamped 209 either way, and a system without

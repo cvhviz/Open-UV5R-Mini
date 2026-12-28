@@ -9,7 +9,8 @@ export const HEADER = 'src/app/userapp.h';
 export const ID_MIN = 30, ID_MAX = 39;              // the ids of apps that aren't in a build: the site's are below
 const ID_MORE = [64, 127];                          // and these, when the radio has a shelf (95 until 1.0.18; BUTTON MAP takes up to 127 since)
 const MOVED = [9, 10, 22, 25, 26,                     // apps that were in a build once and kept their ids
-  3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 23, 24, 27, 28];   // and those moved for 1.0.18 (Sean, 2026-12-03)
+  3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 23, 24, 27, 28,   // and those moved for 1.0.18 (Sean, 2026-12-03)
+  1];                                                 // WEATHER's, WX ALERT's since Bandit 1.25 (a system before refuses it: updater.c shelf_id)
 const F_BT = 1, F_SHARED = 4, F_RUN = 8, F_QUIET = 16, F_MODE = 64;   // src/module/map.h
 export const MAX_SIZE = 0x4000;                     // what a radio takes in one go (SCRATCH_LEN)
 const RAM = 0x2A900, RAM_LEN = 1536;                // the RAM apps share, cleared when one opens
@@ -84,12 +85,18 @@ export const authorOf = code => { const a = word(code, 'AUTHOR'); return AUTHOR.
 // #define APP_TITLE "..." and the like, or ''
 export const word = (code, what, most = 60) => new RegExp(`^[ \\t]*#[ \\t]*define[ \\t]+APP_${what}[ \\t]+"([^"\\n]{1,${most}})"`, 'm').exec(code)?.[1] || '';
 
-// What to run: the WEATHER app's own compile and link, with other files and another place. Several files are optimised as one by the
-// linker (-flto): the app would be bigger otherwise
+// What to run: a built-in app's own compile and link, with other files and another place: WEATHER's, or from Bandit 1.25, which has
+// none (WX ALERT of the catalog took its place), the first other one made of one file. All of them are made by the same rules.
+// Several files are optimised as one by the linker (-flto): the app would be bigger otherwise
+const modLinks = plan => plan.after.filter(s => s.tool === 'ld.lld' && s.args.some(a => a.startsWith('--defsym=APP_DEF=')));
 export function planUser(files, code = '') {
   const plan = makePlan(files, {}, 'user');
-  const one = plan.compile.find(j => j.src === 'src/app/weather.c');
-  const ld = plan.after.find(s => s.tool === 'ld.lld' && s.args.includes('--defsym=APP_DEF=APP_WEATHER'));
+  let one = plan.compile.find(j => j.src === 'src/app/weather.c');
+  let ld = one && plan.after.find(s => s.tool === 'ld.lld' && s.args.includes('--defsym=APP_DEF=APP_WEATHER'));
+  if (!one || !ld) {
+    ld = modLinks(plan).find(s => s.args.filter(a => a.endsWith('.o')).length === 1 && plan.compile.some(j => s.args.includes(j.obj) && /^src\/app\/[^/]+\.c$/.test(j.src)));
+    one = ld && plan.compile.find(j => ld.args.includes(j.obj));
+  }
   if (!one || !ld) throw new Error('this version can\'t build single apps');
   const own = splitFiles(code).filter(f => isCode(f.name));
   const jobs = own.map(f => {

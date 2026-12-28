@@ -191,14 +191,15 @@ check(after.includes('BANKS') && after.includes('THEME') && !after.includes('ZON
 r.end();
 
 // 4. an app of the main flash that this build has not (AES TEXT, 29, was built in once): EXIT held deletes it. Here
-// WEATHER of the flash of 1. with 29 for its number (byte 32 of its header)
-const weather = mods.find(m => m.id === 1), main = readFileSync('build/tmp/builtins_main.bin');
-main[weather.at - 0x1E00100 + 32] = 29;
+// CHANNELS of the flash of 1. with 29 for its number (byte 32 of its header); WEATHER was this one until Bandit 1.25, which
+// builds it in no more
+const gone = mods.find(m => m.id === 44), main = readFileSync('build/tmp/builtins_main.bin');
+main[gone.at - 0x1E00100 + 32] = 29;
 writeFileSync('build/tmp/builtins_old29.bin', main);
 r = new Emu(['--add', '0x1E00100=build/tmp/builtins_old29.bin']);
 await r.cmd('ping'); await r.wait(3000);
-check((await radioInfo(r)).mods.some(m => m.id === 29 && m.name === 'WEATHER'), 'an app of number 29, which this build has not');
-check(await onApp(r, 'WEATHER'), 'the cursor on it');
+check((await radioInfo(r)).mods.some(m => m.id === 29 && m.name === 'CHANNELS'), 'an app of number 29, which this build has not');
+check(await onApp(r, 'CHANNELS'), 'the cursor on it');
 await r.key('EXIT', 900);
 check(/DELETE\?/.test(await r.text()), 'EXIT held on it: DELETE?');
 r.say('KEY 5'); await r.wait(1200);

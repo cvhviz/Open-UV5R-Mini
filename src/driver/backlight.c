@@ -20,6 +20,7 @@
 #include "bsp/ac695n.h"
 #include "driver/crash.h"
 #include "driver/gpio.h"
+#include "driver/st7735s.h"
 
 #define T0_CON REG32(0x001E0400u)
 #define T0_CNT REG32(0x001E0404u)
@@ -76,8 +77,14 @@ static void pwm_stop(void)
 	IOMAP_CON1 &= ~CH0_SEL_MASK;     /* output channel 0 no longer selects TMR0_PWM_OUT */
 }
 
+/* Light and picture (Bandit 1.24): with its light out the panel still shows its picture, faintly, in a lit room (the
+ * user, 2026-12-28: the last screen ghosts once the light has faded). So the picture is switched off once the light is
+ * out (BACKLIGHT_Refresh, every tick, also after a wake that left the light off) and on again before the light comes
+ * on, never the other way round: a panel that shows nothing is white when lit. DISPON and DISPOFF take no wait. */
 static void drive(uint32_t ticks)
 {
+	if (ticks && !ST7735S_Shown())
+		ST7735S_Show(true);
 	if (ticks == 0u || ticks >= PERIOD) {
 		pwm_stop();
 		GPIO_ConfigOutput(PIN_LCD_BACKLIGHT, ticks != 0u);
@@ -133,6 +140,8 @@ void BACKLIGHT_Refresh(uint16_t ms)
 		drive(s_fade_from * s_fade / FADE_MS);
 	} else if (pwm_configured() || lit())
 		BACKLIGHT_Set(true);
+	else if (ST7735S_Shown())
+		ST7735S_Show(false);
 }
 
 void BACKLIGHT_App(uint8_t p)

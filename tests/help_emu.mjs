@@ -7,6 +7,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting } from '../web/lib/settings.js';
 import { PYTHON, ISA } from './python.mjs';
+import { buildWxAlert, extImage } from './userbuild.mjs';
+
+// WX ALERT, WEATHER's place since Bandit 1.25 (Bandit's catalog, id 1), on the external flash: an app for = PRESS
+mkdirSync('build/tmp', { recursive: true });
+const EXT = extImage([await buildWxAlert()], 'build/tmp/help_ext.bin', null, true);
 
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
@@ -15,7 +20,7 @@ mkdirSync('build/ui', { recursive: true });
 class Emu extends LineLink {
   constructor() {
     super();
-    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--lcd'], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--lcd', '--ext', EXT], { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (l.startsWith('#lcd ')) { const x = l.split(' ')[2]; if (x !== 'same') this.lcd = x; }
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
@@ -79,12 +84,12 @@ for (const n of ['= PRESS', '= DOUBLE', '= HOLD', 'LAMP PRESS', 'LAMP HOLD', 'A/
   last = now;
 }
 await map('MENU HOLD', 'SCAN');
-await map('= PRESS', 'WEATHER');
+await map('= PRESS', 'WX ALERT');
 await r.key('EXIT', 900);
 check(await r.shot('buttons') !== first, "the main screen's help lists the buttons that are set");
 await r.key('EXIT');
 await r.key('EQ'); await r.wait(800);
-check((await r.state()).includes('app WEATHER'), '= opens WEATHER');
+check((await r.state()).includes('app WX_ALERT'), '= opens WX ALERT');
 await r.key('EXIT', 900);
 await r.shot('app');
 r.end();

@@ -236,6 +236,9 @@ void APP_ModeSay(const char *text, uint16_t color)
 }
 static uint16_t s_tail_ms;     /* transmit still on after PTT was let go */
 static bool     s_eot;         /* the down code is being sent after PTT was let go */
+/* s_vox: 1 while the transmission is one VOX started, 2 while VOX waits for quiet before it may start again (APP_Tick;
+ * PTT takes a VOX transmission over) */
+static uint8_t s_vox;
 
 /* PTT-ID: the up (bit 0) or down (bit 1) code if the channel (in VFO mode setting 0x0B) and the ANI block both ask
  * for it (stock 0x01E507B0 / 0x01E508C2: channel byte 13 bit, then the ANI byte 6 bit). Stock does something else when the channel asks and
@@ -1639,13 +1642,14 @@ enum { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA_BW, KA_POWER, KA_LAMP, KA_
        KA_REVERSE = 15, KA_TOVFO, KA_TEMP_SKIP = 18, KA_FCOPY,
        KA_ZONE_GONE /* ZONE + (personal build, 2026-12-18): the ZONES+ app does it; a key saved with it is NONE */,
        KA_DUAL /* DUAL WATCH on and off; KA_DW is VIEW */,
+       KA_TSCAN /* TONE SCAN, as the menu's link (Bandit 1.24, as Sean's 534eac1) */,
        KA_APP0 = 23, KA_MAX = 63 };
 static const char *const L_KEYACT[] = { "NONE", "MONITOR", "SCAN", "A/B", "VFO/MR", "W/N", "POWER",
                                         "LAMP", "VIEW", "KEY LOCK",
                                         "SQUELCH +", "SQUELCH -", "REVERSE", "CH TO VFO", "TEMP SKIP", "FREQ COPY",
-                                        "DUAL WATCH" };
+                                        "DUAL WATCH", "TONE SCAN" };
 static const uint8_t KA_IDS[] = { KA_NONE, KA_MONITOR, KA_SCAN, KA_AB, KA_VM, KA_BW, KA_POWER, KA_LAMP, KA_DW, KA_LOCK,
-                                  KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO, KA_TEMP_SKIP, KA_FCOPY, KA_DUAL };   /* as L_KEYACT */
+                                  KA_SQL_UP, KA_SQL_DOWN, KA_REVERSE, KA_TOVFO, KA_TEMP_SKIP, KA_FCOPY, KA_DUAL, KA_TSCAN };   /* as L_KEYACT */
 #define KA_N ((int)sizeof KA_IDS)
 enum { K_EQ, K_EQ2, K_EQHOLD, K_LAMP, K_AB, K_VM, K_MENU, K_LAMPHOLD, K_COUNT };
 #define K_REC K_LAMPHOLD                 /* the first seven are in the settings and MODE_REC; LAMP HOLD has OWN_REC */
@@ -2830,7 +2834,7 @@ static GridItem_t grid_item(unsigned i)
  * other apps come after them, with four squares. */
 static const struct { const char *words; uint8_t icon, color; } UTIL[] = {
 	{ "FM RADIO", ISL_S_FM, 7 },
-	{ "WEATHER", ISL_S_WEATHER, 4 },
+	{ "WEATHER|WX ", ISL_S_WEATHER, 4 },  /* WX ALERT took WEATHER's place in Bandit 1.25 */
 	{ "BANK|ZONE", ISL_S_ZONES, 1 },         /* BANKS was ZONES until 1.8, and the store's is ZONES+ */
 	{ "SDR|SPECTRU|WATERFALL", ISL_S_SCOPE, 8 },
 	{ "THEME", ISL_S_THEME, 3 },
@@ -3374,6 +3378,24 @@ static void entry_finish(void)
 	vfo_retune(f);
 	RADIO_Apply();
 	changed();
+}
+
+/* A frequency with 3 decimals or more is taken after ENTRY_DONE_MS without a key. Any other part of an entry is dropped
+ * after ENTRY_DROP_MS, the shortest MENU time-out: while it stays, the radio does not sleep, save, lock or watch the
+ * other side (Sean's 86cb0fc, Bandit 1.24). */
+#define ENTRY_DONE_MS 1500u
+#define ENTRY_DROP_MS 5000u
+
+static void entry_tick(void)
+{
+	if (!s_entry_len)
+		return;
+	if (!s_mr && s_entry_len >= (s_entry_dot ? s_entry_dot : 3) + 3 && gAppsUptimeMs - s_entry_t >= ENTRY_DONE_MS)
+		entry_finish();                  /* "146520" and a pause, as before; more decimals keep it open */
+	else if (gAppsUptimeMs - s_entry_t >= ENTRY_DROP_MS) {
+		s_entry_len = 0;
+		changed();
+	}
 }
 
 /* ------------------------------------------------------------------------------------------- COPY
@@ -4524,6 +4546,7 @@ static void key_main(KEY_Code_t k)
 			changed();
 		} else if (k == KEY_STAR && !s_mr && !s_entry_dot && s_entry_len <= 4) {
 			s_entry_dot = s_entry_len;       /* the point: "1296*5", "70*1" */
+			s_entry_t = gAppsUptimeMs;
 			changed();
 		} else if (k == KEY_ACT_MENU)
 			entry_finish();
@@ -4919,6 +4942,7 @@ static void heard_tick(void)
  * the call with its picture kept (s_paused), and entered again after it. */
 #define CALL_MS 5000u                    /* the bar, and the pause, last this long after the call */
 static bool     s_paused, s_ptt_call;    /* s_ptt_call: PTT answers the call without leaving the app */
+static const AppDef_t *s_awake;          /* the open app that keeps the radio awake and lit (AWAKE_Hold) */
 static uint16_t s_call_ms, s_pause_ms;
 
 /* An app going on after it was left (apps.h APP_Background): its RAM is kept here and exchanged with the area the apps
@@ -4968,7 +4992,9 @@ static void bg_run(bool run)
 	IO_Foreground(false);                /* nor the pins, the wire or the clock (app/io.c) */
 	RF_Foreground(false);                /* nor the radio (app/rf.c) */
 	APPDATA_Foreground(false);           /* nor the open app's bytes (app/appdata.c) */
+	HEAR_Running(s_bg_mode ? s_bg : 0);  /* a mode's RAM stays in place: it may hear; another's is swapped out (app/audiolink.h) */
 	s_bg_tick(run);
+	HEAR_Running(s_app);
 #if INPUT_ENABLE
 	INPUT_Foreground(true);
 #endif
@@ -4987,6 +5013,7 @@ void APP_BackgroundEnd(void)
 		s_scratch_by = 0;
 	if (s_bg)
 		s_bg_again = MODULES_Id(s_bg);
+	HEAR_Reset(s_bg);                    /* the sound it heard goes with it (app/audiolink.h) */
 	s_bg = 0;
 	FMGLUE_AppBlocks(3, 0);              /* what it took and didn't give back */
 }
@@ -5005,6 +5032,7 @@ void APP_Evicted(const AppDef_t *a)
 #endif
 	SERIAL_Reset(a);                     /* and the cable is not its session any more (app/serial.c) */
 	IO_Reset(a);                       /* the pins, the wire and the clock are the radio's again (app/io.c) */
+	HEAR_Reset(a);                       /* and the sound it heard (app/audiolink.h) */
 	LIGHT_Reset(s_light_on);          /* the flashlight and LEDs off, the backlight as it was (app/light.c) */
 	s_lamp_mode = 0;                     /* or a strobe would start again by itself */
 	RF_Reset(a);
@@ -5084,7 +5112,9 @@ static void app_leave(const AppDef_t *a)
 	}
 	if (a && !s_paused) {
 		s_leaving = a;
+		HEAR_Running(a);                 /* its leave() may stop what it hears */
 		a->leave();
+		HEAR_Running(s_app);
 		s_leaving = 0;
 		if (s_bg == a)
 			bg_swap();
@@ -5099,6 +5129,8 @@ static void app_leave(const AppDef_t *a)
 #endif
 	SERIAL_Reset(a);
 	IO_Reset(a);                       /* the pins, the wire and the clock are the radio's again (app/io.c) */
+	if (!(a && s_bg == a && s_bg_mode))
+		HEAR_Reset(a);                   /* and the sound it heard, but for a mode, whose code and RAM stay (app/audiolink.h) */
 	LIGHT_Reset(s_light_on);          /* the flashlight and LEDs off, the backlight as it was (app/light.c) */
 	s_lamp_mode = 0;                     /* or a strobe would start again by itself */
 	RF_Reset(a);
@@ -5244,8 +5276,10 @@ static void mode_tick(void)
 	s_bg_mode = true;
 	s_mode_filters = BK4819_ReadRegister(0x2B) & 0x0700u;
 	MODULES_Open(a);
+	HEAR_Running(a);                     /* it may start hearing there (app/audiolink.h) */
 	a->enter();
 	app_leave(a);
+	HEAR_Running(s_app);
 	gAppMode = 0;
 	if (s_bg == a) {
 		s_mode_run = want;
@@ -5309,6 +5343,7 @@ static void app_open(const AppDef_t *a)
 	RADIO_Monitor(false);
 	s_app_from = s_screen;
 	s_app = a;
+	s_awake = 0;                         /* held again by its own enter(), if it wants it (AWAKE_Hold) */
 	s_call_app = 0;
 	if (s_news == a)
 		s_news = 0;
@@ -5330,6 +5365,7 @@ static void app_open(const AppDef_t *a)
 	RF_Open(a);                          /* and the radio, if it declares APP_RF (app/rf.c) */
 	APPDATA_Open(a);                     /* and its own bytes in the flash, if it is on the shelf (app/appdata.c) */
 	LAUNCH_Opening(a);                   /* a message another app left for it (app/launch.c) */
+	HEAR_Running(a);                     /* and the received sound, if it asks (app/audiolink.h) */
 	a->enter();
 	go(SCREEN_APP);
 }
@@ -5460,8 +5496,10 @@ static void bg_tick(void)
 		s_bg_again = 0;
 		if (a && (a = app_ready(a)) != 0) {
 			MODULES_Open(a);
+			HEAR_Running(a);
 			a->enter();
 			app_leave(a);
+			HEAR_Running(s_app);
 		}
 	}
 	if (s_call_app && s_app && (s_call_app = s_call_app > APP_TICK_MS ? (uint16_t)(s_call_app - APP_TICK_MS) : 0) == 0)
@@ -7268,6 +7306,10 @@ static void key_action(uint8_t a)
 	case KA_FCOPY:                       /* its own screen; EXIT comes back */
 		copy_start(true);
 		return;
+	case KA_TSCAN:                       /* the tone on the VFO, its own screen, as the menu's link; EXIT comes back */
+		over_end();
+		copy_start(false);
+		return;
 	case KA_SCAN:
 		if (SCAN_Active())
 			SCAN_Stop();
@@ -7700,6 +7742,7 @@ static void sleep_enter(void)
 #endif
 		SERIAL_Reset(s_app);             /* nor is the cable its session (app/serial.c) */
 	IO_Reset(s_app);                       /* the pins, the wire and the clock are the radio's again (app/io.c) */
+	HEAR_Reset(s_app);                   /* and the sound it heard (app/audiolink.h) */
 	LIGHT_Reset(s_light_on);          /* the lights, and the backlight as it was (app/light.c) */
 		RF_Reset(s_app);
 		APPDATA_Reset(s_app);
@@ -7740,6 +7783,45 @@ static void sleep_wake(void)
 	s_light_on = false;
 	light_wake();
 }
+
+/* ---- The time of day and the awake hold (Bandit 1.25; app/apps.h, SYS_FEATURE_CLOCK and SYS_FEATURE_AWAKE) */
+#define CLOCK_FIRST 1577836800u          /* 2020-01-01 00:00:00 UTC */
+#define CLOCK_LAST  4102444799u          /* 2099-12-31 23:59:59 UTC */
+static uint32_t s_utc, s_utc_ms;         /* unix seconds UTC when SYSTEM_Ms() was s_utc_ms; 0: not known */
+
+uint32_t CLOCK_Now(void)
+{
+	uint32_t s;
+
+	if (!s_utc)
+		return 0;
+	s = (SYSTEM_Ms() - s_utc_ms) / 1000u;
+	if (s >= 3600u) {                    /* moved on, so the 49.7-day wrap of the milliseconds never matters */
+		s_utc += s;
+		s_utc_ms += s * 1000u;
+		s = 0;
+	}
+	return s_utc + s;
+}
+
+bool CLOCK_Set(uint32_t unix)
+{
+	if (unix < CLOCK_FIRST || unix > CLOCK_LAST)
+		return false;
+	s_utc = unix;
+	s_utc_ms = SYSTEM_Ms();
+	return true;
+}
+
+/* From the open app's own code: not from another's, a mode's or the background's */
+void AWAKE_Hold(bool on)
+{
+	if (s_app && HEAR_Whose() == (const void *)s_app)
+		s_awake = on ? s_app : 0;
+}
+
+/* the hold counts while its app is open on the screen and not left for a call or the sleep */
+static bool awake_held(void) { return s_awake && s_awake == s_app && s_screen == SCREEN_APP && !s_paused; }
 
 static uint16_t s_news_ms;
 
@@ -8300,6 +8382,7 @@ static void call_tick(bool ptt)
 	IO_Open(s_app);                      /* and the pins, the wire and the clock (app/io.c) */
 	RF_Open(s_app);                      /* and the radio, if it declares APP_RF (app/rf.c) */
 	APPDATA_Open(s_app);                 /* and its own bytes again (app/appdata.c) */
+	HEAR_Running(s_app);                 /* and it may hear again (app/audiolink.h) */
 	s_app->enter();
 	s_redraw = true;
 }
@@ -8889,13 +8972,16 @@ void APP_Tick(void)
 			BCAST_Stop();
 		light_wake();
 		gTotTx.tot_hit = false;
-		gTotTx.tx_why = UPD_Busy() ? "NO TX: UPDATING" : tx_busy_locked() ? "NO TX: BUSY" : tx_batt_locked() ? "NO TX: BATTERY LOW" : RADIO_TxRefusal();
-		gTotTx.tx_refused = gTotTx.tx_why || !RADIO_StartTx();
+		/* PTT takes a VOX transmission over (Sean's 8663bde, 3b9fa07): the radio is already sending, so nothing is
+		 * refused or started again, and the PTT-ID up code goes out as for any PTT */
+		bool by_vox = s_vox == 1u && RADIO_State() == RADIO_TX;
+		gTotTx.tx_why = by_vox ? 0 : UPD_Busy() ? "NO TX: UPDATING" : tx_busy_locked() ? "NO TX: BUSY" : tx_batt_locked() ? "NO TX: BATTERY LOW" : RADIO_TxRefusal();
+		gTotTx.tx_refused = gTotTx.tx_why || (!by_vox && !RADIO_StartTx());
 		if (gTotTx.tx_refused)
 			RADIO_Beep(400, 150);
 		else {
-			ptt_id_start(1);
-			if (DEBUG_ON)                    /* what keyed it (Sean, 2026-11-27: TX on EXIT and on blowing into the mic) */
+			ptt_id_start(1);                 /* the up code also when PTT takes over a VOX transmission */
+			if (DEBUG_ON && !by_vox)        /* what keyed it (Sean, 2026-11-27: TX on EXIT and on blowing into the mic) */
 				note(ptt_a && ptt_b ? "TX BY PTT-A+B" : ptt_a ? "TX BY PTT-A" : "TX BY PTT-B", COLOR_WARN);
 		}
 	} else if (!ptt && s_ptt_down) {
@@ -8982,8 +9068,6 @@ void APP_Tick(void)
 			s_trx_ms += APP_TICK_MS;
 		last = st;
 	}
-	/* s_vox: 1 while the transmission is one VOX started, 2 while VOX waits for quiet before it may start again */
-	static uint8_t s_vox;
 	if (TOT_AppTick(&s_tx_ms, &s_tot_left_s, RADIO_State() == RADIO_TX, gStock.raw[SET_TOT], APP_TICK_MS) && s_vox == 1u)
 		s_vox = 2;                       /* timed out: the sound that held it on must end before VOX keys again */
 	/* What is keyed because an app asked for it: not while PTT is held (voice, even under a ptt_stays app) and not
@@ -9000,8 +9084,7 @@ void APP_Tick(void)
 	APPTX_Guard();                       /* the PA off behind a transmission that ended without RADIO_EndTx */
 	RF_Tick();                           /* the app RF deadline, and the core taking the radio (app/rf.c) */
 	tscan_tick();
-	if (s_entry_len && !s_mr && s_entry_len >= (s_entry_dot ? s_entry_dot : 3) + 3 && gAppsUptimeMs - s_entry_t >= 1500u)
-		entry_finish();                  /* "146520" and a pause, as before; more decimals keep it open */
+	entry_tick();
 	heard_tick();
 	dtmf_tick();
 	cw_tick();
@@ -9393,8 +9476,13 @@ void APP_Tick(void)
 		saving = s_save_due || s_keep_n >= 0;   /* a change still to be written: stay awake until it is */
 #endif
 		/* every screen sleeps the same way (Sean, 2026-11-27); an app keeps running with its screen off */
+		bool held = awake_held();        /* an app keeps the radio awake and lit (AWAKE_Hold) */
 		bool other = RF_SessionActive() || UPD_KeepsLight() || ptt || s_key_held != KEY_INVALID || RADIO_State() == RADIO_TX
-		             || SCAN_Active() || s_tscan || s_entry_len || s_eot || s_tail_ms || saving;
+		             || SCAN_Active() || s_tscan || s_entry_len || s_eot || s_tail_ms || saving || held;
+
+		(void)CLOCK_Now();               /* moved on at least hourly (CLOCK_Now) */
+		if (held)
+			light_wake();
 		sleep_tick(other || RADIO_State() != RADIO_RX, !other && RADIO_State() == RADIO_RX_OPEN);
 	}
 	if (s_news_ms) {
@@ -9420,6 +9508,7 @@ void APP_Tick(void)
 #endif
 		SERIAL_Reset(s_app);             /* and the cable is not its session (app/serial.c) */
 	IO_Reset(s_app);                       /* the pins, the wire and the clock are the radio's again (app/io.c) */
+	HEAR_Reset(s_app);                   /* and the sound it heard (app/audiolink.h) */
 	LIGHT_Reset(s_light_on);          /* the lights, and the backlight as it was (app/light.c) */
 		RF_Reset(s_app);
 		APPDATA_Reset(s_app);

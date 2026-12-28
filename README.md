@@ -28,7 +28,7 @@ The pictures are drawn on a PC by the firmware's own screen code, with made-up n
 | --- | --- |
 | <img src="docs/keys/help-buttons.png" width="180" alt="The help page on the radio: your buttons"> | <img src="docs/keys/help-hold.png" width="180" alt="The help page on the radio: what a held digit does"> |
 
-All of it on one page, with the menu, FM Radio, Weather, SDR and the update mode: **[Using Bandit](docs/KEYS.md)**.
+All of it on one page, with the menu, FM Radio, SDR and the update mode: **[Using Bandit](docs/KEYS.md)**.
 
 ## What is different
 
@@ -36,7 +36,7 @@ All of it on one page, with the menu, FM Radio, Weather, SDR and the update mode
 - The spectrum, the voice as a wave or bars, or a signal meter on the main screen
 - Signal colors from red, weak, to green, strong
 - Banks for channels, a priority channel, and a list of what was heard
-- FM Radio with a dial and a full RDS page, Weather, SDR and Frequency Copy built in
+- FM Radio with a dial and a full RDS page, SDR and Frequency Copy built in. The weather radio is the WX ALERT app since Bandit 1.25: the seven NOAA channels and their alerts, from [Bandit Apps](https://github.com/cvhviz/UV-5R-Mini-Apps/tree/bandit-catalog)
 - A reworked squelch and battery saver
 - Receive sound over the cable or Bluetooth for a program on a computer
 
@@ -52,7 +52,7 @@ finished app under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases)
 
 | Kind | State |
 | --- | --- |
-| NRFB, hardware V1.7 | Bandit 1.18 runs on one radio, updated over the cable by the [web installer](https://www.cvhvisuals.com/bandit-install.html). Bandit 1.23, this source, has been tested on the PC only |
+| NRFB, hardware V1.7 | Bandit 1.25, this source, runs on one radio, updated over the cable by the [web installer](https://www.cvhvisuals.com/bandit-install.html) |
 | NRF, hardware V1.7 | Tested on the PC only. No Bandit has ever run on one |
 | NRF, hardware V1.0 | The same file since Bandit 1.18. Tested on the PC only. No Bandit has ever run on one |
 

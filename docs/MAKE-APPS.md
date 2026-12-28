@@ -281,6 +281,9 @@ const MemoryFeature_t  *mem   = (const MemoryFeature_t *)SYS_Feature(SYS_FEATURE
 const ZoneFeature_t    *zone  = (const ZoneFeature_t *)SYS_Feature(SYS_FEATURE_ZONE, ZONE_FEATURE_REV);
 const ThemeFeature_t   *theme = (const ThemeFeature_t *)SYS_Feature(SYS_FEATURE_THEME, THEME_FEATURE_REV);
 const MenuFeature_t    *menu  = (const MenuFeature_t *)SYS_Feature(SYS_FEATURE_MENU, MENU_FEATURE_REV);
+const HearFeature_t    *hear  = (const HearFeature_t *)SYS_Feature(SYS_FEATURE_HEAR, HEAR_FEATURE_REV);
+const ClockFeature_t   *clock = (const ClockFeature_t *)SYS_Feature(SYS_FEATURE_CLOCK, CLOCK_FEATURE_REV);
+const AwakeFeature_t   *awake = (const AwakeFeature_t *)SYS_Feature(SYS_FEATURE_AWAKE, AWAKE_FEATURE_REV);
 ```
 
 The full behaviour of a table is under [Features an app can do without](#features-an-app-can-do-without).
@@ -622,6 +625,45 @@ and writes them.
 The colors and the two font slots are kept in the radio's external flash and survive a restart. An app that was built into the system, or
 installed from the page, keeps the colors it was written with: its own `COLOR_*` are the defaults, not the radio's.
 Holding EXIT at power-on starts with the defaults and leaves the record alone.
+
+### The sound received
+
+`SYS_FEATURE_HEAR` (`HearFeature_t`, `app/audiolink.h`, Bandit 1.25). It gives an open app what the radio receives as
+sound, 24,000 samples a second, the same sound Listen sends: from the receive-audio wire on a radio that has one, else
+from the DAC's right output, read inside the processor. WX ALERT, in the apps repository, is the example
+(`same/same.c`, NOAA weather alerts).
+
+- `start(tap)` starts it: `tap(x, n)` is then called with each block of samples, in an interrupt (keep it short: copy
+  them to a ring and read the ring in `tick`). It returns `HEAR_WIRE` or `HEAR_OUT`, where the sound comes from, or 0
+  when it can't: no app is open, another app hears, the wire is taken (P25 or Listen to the PC on it), or the DAC is
+  not there (a system built without FM RADIO). Listen's own reading gives way to it: while the squelch is open, or the
+  app listens through `RADIO_Probe*`, Listen sends the app's sound to the PC instead. The key beeps still sound, and the
+  reading goes on after each one.
+- `stop()` ends it. The system stops it too when the app goes, however it goes. An app that stays as the main screen's
+  mode after EXIT (`SYS_FEATURE_STAY`) may go on hearing there: call `start` again from the mode.
+- `source()` is `HEAR_WIRE`, `HEAR_OUT`, or 0 when it stopped (try `start` again a second later). `count()` is the
+  samples given so far.
+- Ask for revision `HEAR_FEATURE_REV` (1) and check that `size` covers `count`. An older system answers 0: say what it
+  needs.
+
+### The time of day
+
+`SYS_FEATURE_CLOCK` (`ClockFeature_t`, `app/apps.h`, Bandit 1.25). The radio has no clock that keeps time when it is
+off, so the system keeps one from when it is told the time until it is switched off: UTC, as unix seconds, in RAM of its
+own (no app or update that takes the scratch RAM loses it). Bandit Control tells it whenever it connects (`!time N`;
+`!caps` says `clock`). LOGBOOK, in Bandit's catalog, is the example.
+
+- `now()` is the time, or 0 while it is not known: then ask the person, or show none.
+- `set(unix)` sets it, from what the person typed; false for a time outside 2020-2099. Every app sees the new time.
+- Ask for revision `CLOCK_FEATURE_REV` (1). An older system answers 0: keep a clock of the app's own, from `gAppsUptimeMs`.
+
+### Staying awake
+
+`SYS_FEATURE_AWAKE` (`AwakeFeature_t`, `app/apps.h`, Bandit 1.25). `hold(true)` from the open app's own code (its
+`enter`, `key` or `tick`) keeps the radio from sleeping (SLEEP) and its screen lit, for as long as that app is open on the
+screen. `hold(false)` lets it sleep again; leaving the app in any way ends it too, so `enter` holds it again each time.
+For apps that are read while nothing is pressed (LOGBOOK while a contact is written down): use it only where the person
+wants it, as the lit screen uses the battery.
 
 ### The home screen, and the settings
 

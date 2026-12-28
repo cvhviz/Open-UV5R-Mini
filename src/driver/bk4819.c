@@ -499,7 +499,11 @@ void BK4819_DtmfRxOff(void)
  */
 uint16_t BK4819_ToneWord(uint16_t hz)
 {
-	return (uint16_t)(((uint32_t)hz * 1032444u + 50000u) / 100000u);
+	/* Hz x 10.32444 rounded, split so that it fits 32 bits for every hz. The register is 16 bits: above 6347 Hz the
+	 * word stays at its highest. */
+	uint32_t w = (uint32_t)hz * 10u + ((uint32_t)hz * 32444u + 50000u) / 100000u;
+
+	return (uint16_t)(w > 0xFFFFu ? 0xFFFFu : w);
 }
 
 /* REG_70 with the gain of each generator it turns on (bit 15: tone 1, gain in bits 8-14; bit 7: tone 2, bits 0-6)

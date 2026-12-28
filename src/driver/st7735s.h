@@ -17,6 +17,10 @@ void ST7735S_SetBacklight(bool on);
 void ST7735S_KeepDark(bool on);
 void ST7735S_Wake(bool shown);      /* awake again without the wait: false, then 120 ms later true */
 void ST7735S_Sleep(bool on);       /* panel off and asleep / awake again (blocks 120 ms) */
+/* Whether the panel shows its picture (DISPON), and switching that alone, at once: its memory and drawing go on. The
+ * backlight's driver hides the picture while the light is off (driver/backlight.c, Bandit 1.24). The system's only */
+bool ST7735S_Shown(void);
+void ST7735S_Show(bool on);
 /* The last box filled, but for single pixels (a badge's corners): ISLAND centers a badge's text in it (ui/island_text.c) */
 typedef struct { uint8_t x, y, w, h; } LcdBox_t;
 extern LcdBox_t gLcdBox;

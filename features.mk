@@ -64,8 +64,9 @@ override ENABLE_APP_FINDHUB := 0
 # System info: battery, calibration, flash, channels, TX lock, uptime, build (src/app/sysinfo.c). In MENU -> ABOUT (key 1),
 # not the APPS list.
 ENABLE_APP_SYSINFO  ?= 1
-# WEATHER: the NOAA / Canadian weather radio channels, receive only (src/app/weather.c).
-ENABLE_APP_WEATHER  ?= 1
+# WEATHER: the NOAA / Canadian weather radio channels, receive only (src/app/weather.c). Off on this edition since
+# Bandit 1.25: the WX ALERT app of Bandit's catalog took its place and its number (1), with the alerts decoded.
+ENABLE_APP_WEATHER  ?= 0
 # HEARD: the last receptions, with how long and how long ago (src/app/heard.c).
 ENABLE_APP_HEARD    ?= 1
 # ZONES: the zones on the radio, added, renamed and deleted there (src/app/zones.c).
