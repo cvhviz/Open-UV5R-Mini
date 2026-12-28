@@ -986,7 +986,10 @@ bool RADIO_ProbeWatch(void)
 		BK4819_SetFrequency(gVfo.freq);
 		BK4819_SetFilterBandwidth(gVfo.narrow);
 		css_set(tone);
-		BK4819_RxOn();
+		if (s_watch_f && !s_rx_asleep)
+			BK4819_RxRetune();           /* FM RADIO is on the speaker: no pop at each turn of dual watch */
+		else
+			BK4819_RxOn();
 		s_rx_asleep = false;
 		squelch_levels(true);
 		s_watch_wait = s_watch_f ? WATCH_SETTLE : WATCH_START;

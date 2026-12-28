@@ -248,12 +248,14 @@ static void row_box(const Part_t *p, int y, uint16_t *l)
 	}
 }
 
-static void row_bits(const uint8_t *bits, unsigned w, unsigned row, int x, int from, int end, uint16_t c, uint16_t *l)
+static void row_bits(const uint8_t *bits, unsigned w, unsigned row, int x, int from, int end, uint16_t c, uint16_t *l, bool letter)
 {
 	unsigned at = row * w;
 
 	for (unsigned i = 0; i < w; i++, at++, x++) {
 		unsigned v = at & 1u ? bits[at / 2u] & 15u : bits[at / 2u] >> 4;
+		if (letter)
+			v = ISL_Edge(v);
 		if (v && x >= from && x < end)
 			l[x] = blend(l[x], c, v, 15u);
 	}
@@ -273,7 +275,7 @@ static void row_text(const Part_t *p, int y, uint16_t *l)
 		if (!from && x + dx + g->w > end)   /* no part of a letter */
 			return;
 		if (r >= 0 && r < g->h)
-			row_bits(p->f->bits + g->at, g->w, (unsigned)r, x + dx, from, end, p->c, l);
+			row_bits(p->f->bits + g->at, g->w, (unsigned)r, x + dx, from, end, p->c, l, true);
 		x += (int)adv;
 	}
 }
@@ -371,7 +373,7 @@ static void band(unsigned id, unsigned y, unsigned h, uint16_t bg, bool full)
 				else if (p->kind == P_RING)
 					row_ring(p, r, l);
 				else if (r >= p->y && r < p->y + p->h)
-					row_bits(p->p, p->w, (unsigned)(r - p->y), p->x, 0, LCD_WIDTH, p->c, l);
+					row_bits(p->p, p->w, (unsigned)(r - p->y), p->x, 0, LCD_WIDTH, p->c, l, false);
 			}
 			ST7735S_PushRow(l, LCD_WIDTH);
 		}

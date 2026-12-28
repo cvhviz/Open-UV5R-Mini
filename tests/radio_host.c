@@ -123,7 +123,9 @@ bool BK4819_CssIn(uint16_t r, BK4819_Tone_t k)
 	return k == BK4819_TONE_CTCSS ? (r & 0x0400u) != 0 : k == BK4819_TONE_DCS_N ? (r & 0x4000u) != 0
 	       : k == BK4819_TONE_DCS_I ? (r & 0x8000u) != 0 : true;
 }
-void BK4819_RxOn(void) { reg30 = 0xBFF1; cal_n++; }
+static int rx_on, rx_retune, rx_retune_off;
+void BK4819_RxOn(void) { reg30 = 0xBFF1; cal_n++; rx_on++; }
+void BK4819_RxRetune(void) { rx_retune++; rx_retune_off += reg30 != 0xBFF1; reg30 = 0xBFF1; cal_n++; }
 void BK4819_Sleep(void) { reg30 = 0; }
 void SYSTEM_DelayUs(uint32_t us) { (void)us; }
 /* the wake's wait (RADIO_Apply, RADIO_StartTx): how long, what REG_37 was then, and receive calibrations before it */
@@ -1600,6 +1602,22 @@ int main(int argc, char **argv)
 			k += RADIO_ProbeWatch();
 		}
 		CHECK(!k, "watch: clicks are no call (%d)", k);
+		noise = true;
+		rssi = 20;
+		rx_on = rx_retune = 0;
+		for (n = 0; n < 150; n++) {              /* dual watch: the other side every 150 ms (each was a pop, Open-UV5R-Mini issue 245) */
+			gVfo.freq = n / 15 & 1 ? 44600625u : 14610000u;
+			RADIO_ProbeWatch();
+		}
+		CHECK(!rx_on && rx_retune == 9 && !rx_retune_off, "watch: the sides by turns, the audio output never off (%d, %d, %d)", rx_on, rx_retune, rx_retune_off);
+		gVfo.freq = 14610000u;
+		for (n = 0; n < 200; n++)
+			RADIO_ProbeWatch();
+		noise = false;
+		rssi = 300;
+		for (n = 0; n < 50 && !RADIO_ProbeWatch(); n++)
+			;
+		CHECK(n < 12, "watch: and a signal is still a call after %d0 ms", n + 1);
 		noise = true;
 		gVfo.squelch = 0;
 		noise = false;

@@ -52,7 +52,7 @@ finished app under [Releases](https://github.com/cvhviz/Open-UV5R-Mini/releases)
 
 | Kind | State |
 | --- | --- |
-| NRFB, hardware V1.7 | Bandit 1.18, this source, runs on one radio. It was updated over the cable by the [web installer](https://www.cvhvisuals.com/bandit-install.html) |
+| NRFB, hardware V1.7 | Bandit 1.18 runs on one radio, updated over the cable by the [web installer](https://www.cvhvisuals.com/bandit-install.html). Bandit 1.22, this source, has been tested on the PC only |
 | NRF, hardware V1.7 | Tested on the PC only. No Bandit has ever run on one |
 | NRF, hardware V1.0 | The same file since Bandit 1.18. Tested on the PC only. No Bandit has ever run on one |
 

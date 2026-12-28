@@ -111,6 +111,13 @@ static const LightFeature_t LIGHT_FEATURE = {
 };
 
 /* One app opens another (app/launch.c). */
+/* An app that goes on as its side's mode when it is left (app/apps.h APP_Stay) */
+static const StayFeature_t STAY_FEATURE = {
+	.size = sizeof(StayFeature_t),
+	.rev = STAY_FEATURE_REV,
+	.stay = APP_Stay,
+};
+
 static const LaunchFeature_t LAUNCH_FEATURE = {
 	.size = sizeof(LaunchFeature_t),
 	.rev = LAUNCH_FEATURE_REV,
@@ -213,6 +220,7 @@ static const struct {
 	{ SYS_FEATURE_STORE, &STORE_FEATURE },
 	{ SYS_FEATURE_LIGHT, &LIGHT_FEATURE },
 	{ SYS_FEATURE_LAUNCH, &LAUNCH_FEATURE },
+	{ SYS_FEATURE_STAY, &STAY_FEATURE },
 	{ SYS_FEATURE_MEMORY, &MEMORY_FEATURE },
 	{ SYS_FEATURE_ZONE, &ZONE_FEATURE },
 	{ SYS_FEATURE_THEME, &THEME_FEATURE },

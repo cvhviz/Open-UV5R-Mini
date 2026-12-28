@@ -6,6 +6,14 @@
 #include "ui/island_gfx.h"
 #include "ui/theme.h"
 
+uint8_t gTextSmooth;
+unsigned ISL_Edge(unsigned cov)
+{
+	static const uint8_t SHARP[16] = { 0, 0, 0, 0, 0, 2, 5, 7, 10, 12, 15, 15, 15, 15, 15, 15 };
+
+	return gTextSmooth ? cov : SHARP[cov];
+}
+
 static const IslGlyph_t *cell_glyph(const IslFont_t *f, char c) { return &f->g[(uint8_t)c - f->first]; }   /* c: 32-95, as the fonts */
 
 static unsigned light(uint16_t c) { return (c >> 11) * 6u + (c >> 5 & 63u) * 6u + (c & 31u) * 2u; }   /* 0..626 */
@@ -93,8 +101,10 @@ uint8_t ISL_PrintString(const char *str, uint8_t x, uint8_t y, uint16_t fg, uint
 	/* the classic badges have dark letters on the accent color, which these thin ones are lost on: light, as ISLAND's */
 	if (light(fg) < 90u && light(bg) >= 90u && light(bg) <= 300u)
 		fg = RGB565(255, 255, 255);
-	for (unsigned i = 0; i < 16u; i++)
-		ink[i] = i == 15u ? fg : i ? THEME_Mix(bg, fg, i, 15u) : bg;
+	for (unsigned i = 0; i < 16u; i++) {
+		unsigned v = ISL_Edge(i);
+		ink[i] = v == 15u ? fg : v ? THEME_Mix(bg, fg, v, 15u) : bg;
+	}
 	ST7735S_SetWindow((uint8_t)(x - off), y, (uint8_t)end, (uint8_t)(8u * scale));
 	for (int r = 0; r < 8 * scale; r++) {
 		uint8_t l[LCD_WIDTH] = { 0 };

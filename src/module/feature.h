@@ -29,6 +29,7 @@
 #define SYS_FEATURE_ZONE 10u          /* app/zone.h: ZoneFeature_t, revision ZONE_FEATURE_REV */
 #define SYS_FEATURE_THEME 11u         /* ui/theme.h: ThemeFeature_t, revision THEME_FEATURE_REV */
 #define SYS_FEATURE_MENU 12u         /* app/menu.h: MenuFeature_t, revision MENU_FEATURE_REV */
+#define SYS_FEATURE_STAY 13u         /* app/apps.h: StayFeature_t, revision STAY_FEATURE_REV (Bandit 1.22) */
 
 #define SYS_FEATURE_LIVE 201u        /* app/live.h: LiveFeature_t, revision 3: the firmware's own apps' */
 #define SYS_FEATURE_FM 200u          /* ui/screen_fm.h: FmFeature_t, revision FM_FEATURE_REV: the firmware's own FM RADIO's, no other app's */

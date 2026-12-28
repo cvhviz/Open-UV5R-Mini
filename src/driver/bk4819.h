@@ -87,6 +87,7 @@ void     BK4819_FskRxOff(void);
 bool     BK4819_FskRxArmed(void);
 uint16_t BK4819_FskRead(void);
 void     BK4819_RxOn(void);
+void     BK4819_RxRetune(void);           /* the same for a new frequency while receiving, without a pop */
 void     BK4819_Sleep(void);
 void     BK4819_SetCtcss(uint16_t tenths, uint8_t level);
 void     BK4819_SetDcs(uint32_t word, bool inverted, uint8_t level);

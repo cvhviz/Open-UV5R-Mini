@@ -460,6 +460,10 @@ static uint16_t s_dw_said;               /* the mode "DW PAUSED" was said for */
 static uint16_t s_mode_run;              /* the mode running now (0: none) */
 static uint32_t s_mode_freq, s_mode_try; /* the frequency it runs on; when the last start was tried */
 static bool     s_bg_mode;               /* the background app is a mode: its RAM stays in place (no bg_swap) */
+/* An app left to stay on its side (apps.h APP_Stay): it runs as the side's mode while the side has none of its own.
+ * Not kept; ended when the side's frequency changes or another app opens. */
+static uint8_t  s_stay[2];               /* the app's id; 0: none */
+static uint32_t s_stay_freq[2];          /* the side's frequency when it was left */
 static const char *s_mode_why;           /* why the side's mode doesn't run, said last on the main screen (0: it runs) */
 
 /* a mode app's modes: how many (1 to 4), each name copied to names[i] (13 bytes each) if names */
@@ -532,6 +536,29 @@ static const char *mode_name(uint16_t m) /* 0: none; the name stays until the ne
 	int k = mode_index(m);
 
 	return k >= 0 && mode_at(k, name) ? name : 0;
+}
+
+/* The side's mode: its own (MODULATION), else an app that stays there (id | 0 << 8) */
+static uint16_t side_mode(int n) { return s_mode[n] ? s_mode[n] : s_stay[n]; }
+
+/* The name of a mode: MODULATION's, or the app's that stays; 0: none. It stays until the next call. */
+static const char *any_mode_name(uint16_t m)
+{
+	static char name[13];
+	const char *own = mode_name(m);
+	ModRow_t r;
+
+	if (own || !m || (m >> 8) || (m != s_stay[0] && m != s_stay[1]))
+		return own;
+	for (int i = 0; MODULES_Row(i, &r); i++)
+		if (r.id == (uint8_t)m) {
+			int k = 0;
+			for (; r.name[k] && k < 12; k++)
+				name[k] = r.name[k];
+			name[k] = 0;
+			return name;
+		}
+	return 0;
 }
 
 static void key_codes(uint8_t c[]);
@@ -981,7 +1008,7 @@ static void side_view(UiSide_t *u, uint8_t n, const Vfo_t *vf, bool mr, int ch, 
 	u->narrow = vf->narrow || u->am == 2;
 	u->wfm = bc_mode(vf);
 	{
-		const char *m = mode_name(s_mode[n]);
+		const char *m = any_mode_name(side_mode(n));
 		copy_text(u->mode, m && !u->wfm ? m : "", sizeof u->mode);
 	}
 	if (u->wfm && !(mr && ch >= 0)) {    /* the station's RDS name, once heard, where "VFO" would be */
@@ -1631,6 +1658,7 @@ static uint8_t s_key_act[K_COUNT] = { [K_EQ] = KA_FCOPY, [K_EQ2] = KA_SCAN, [K_E
 static uint8_t s_key_sub[K_COUNT];       /* a key set to an app: 0 opens it, 1-4 its shortcut (APP_SHORTCUTS) */
 static KEY_Code_t s_mon_held = KEY_INVALID;   /* the key MONITOR is open for while held (not =) */
 static const char *const L_BATT[] = { "ICON", "PERCENT", "VOLTS" };
+static const char *const L_TEXT[] = { "SHARP", "SMOOTH" };   /* TEXT (gTextSmooth, ui/island.h) */
 /* Sleep, after F4HWN's (SetOff; Sean, 2026-11-24): after this long with no key, signal or transmit (sleep_tick). */
 static const char *const L_SLEEP[] = { "OFF", "1 MIN", "5 MIN", "10 MIN", "15 MIN", "30 MIN", "1 HOUR",
                                        "2 HOURS" };
@@ -1702,6 +1730,7 @@ static const SetItem_t SET_ITEMS[] = {
 	BUTTON("LAMP HOLD", K_LAMPHOLD),                                 /* row 42 */
 	CHOICES("DUAL WATCH", RAW(SET_DUAL_WATCH), 2, L_ONOFF),          /* row 43: both sides listened to, in any VIEW (RADIO) */
 	CHOICES("SWAP PTT",   &s_swap_ptt,        2, L_ONOFF),           /* row 44: for a radio whose hardware the record does not name (SYSTEM) */
+	CHOICES("TEXT",       &gTextSmooth,       2, L_TEXT),            /* row 45: the letters' edges (DISPLAY/SOUND) */
 };
 #undef NUMBER
 #undef BUTTON
@@ -1758,7 +1787,7 @@ static const uint8_t SEC_SCAN[] = { M_SCAN, M_SCANMODE, M_SCANLO, M_SCANHI, SI(3
 static const uint8_t SEC_TX[] = { SI(2), SI(3), SI(31), SI(32), SI(9), SI(10), SI(11), SI(4), SI(7), SI(8), SI(12),
                                   SI(5), SI(6) };
 /* DISPLAY/SOUND: the screen's settings, the LED, then the beeps */
-static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(41), SI(15), SI(16), M_BATT, SI(39), SI(33), SI(1), SI(36) };
+static const uint8_t SEC_DISP[] = { SI(0), SI(38), SI(41), SI(45), SI(15), SI(16), M_BATT, SI(39), SI(33), SI(1), SI(36) };
 static const uint8_t SEC_POWER[] = { M_BSAVE, M_SLEEP, SI(30), M_SLEEPNOW };
 static const uint8_t SEC_SYS[] = { M_NAME, SI(13), M_LOCKPTT, SI(14), M_BTNMAP,
 #if KEYTEST_ENABLE
@@ -1934,7 +1963,7 @@ static void mode_save(void)
 		(void)STORE_Put(MODE_REC, r);
 	{
 		uint8_t h[CHANNEL_SIZE] = { 'L', (uint8_t)(s_key_act[K_LAMPHOLD] + 1u), s_key_sub[K_LAMPHOLD], 0,
-		                            'V', s_view_now, (uint8_t)~s_view_now, 'B' };
+		                            'V', s_view_now, (uint8_t)~s_view_now, 'B', gTextSmooth, 'X' };
 
 		h[3] = (uint8_t)~(h[1] + h[2]);
 		EXTFLASH_Read(OWN_REC, was, sizeof was);
@@ -1958,6 +1987,8 @@ static void keys_load(const uint8_t c[])
 
 	if (!gAppsFlashOk)
 		return;
+	EXTFLASH_Read(OWN_REC + 8u, k, 2);
+	gTextSmooth = k[1] == 'X' && k[0] == 1u;   /* no such mark before 1.19: SHARP */
 	EXTFLASH_Read(OWN_REC, k, 7);
 	s_view_kept = k[4] == 'V' && k[5] < VIEW_COUNT && k[6] == (uint8_t)~k[5];
 	if (s_view_kept)
@@ -2126,6 +2157,8 @@ static void set_changed(const SetItem_t *it)
 		VOX_Reset();
 	if (it->var == &s_bt_on)
 		bt_switch();
+	if (it->var == &gTextSmooth)
+		s_redraw = true;                 /* every letter on the screen */
 	if (it->style == SET_KEYS)
 		RADIO_Monitor(false);            /* a monitor left on by the old action ends */
 }
@@ -5006,6 +5039,26 @@ uint8_t *SCRATCH_ForPicture(void)
 	return s_scratch_by || UPD_Busy() || PROGRAM_SectorHeld() ? 0 : gScratch;
 }
 
+bool APP_Stay(bool on)
+{
+	uint8_t id = s_leaving && !s_bg_mode ? MODULES_Id(s_leaving) : 0;
+
+	if (!on) {
+		for (int i = 0; i < 2; i++)
+			if (id && s_stay[i] == id)
+				s_stay[i] = 0;
+		return true;
+	}
+	if (!id || s_mode[s_active])
+		return false;
+	if (s_stay[s_active ^ 1u] == id)     /* one side at a time */
+		s_stay[s_active ^ 1u] = 0;
+	s_stay[s_active] = id;
+	s_stay_freq[s_active] = gVfo.freq;
+	s_mode_try = 0;                      /* it starts at the next tick, not 3 s later */
+	return true;
+}
+
 bool APP_Background(void (*tick)(bool run))
 {
 	const ModHead_t *h = MODULES_HeadOf(s_leaving);
@@ -5112,12 +5165,25 @@ static void find_free(const AppDef_t *but)
 /* The active side's mode: its app entered as that mode (gAppMode) and left to go on in the background. Ended when another
  * app opens, the side, its mode or its frequency changes, or the radio does something else (sends, scans, dual watch, the
  * FM receiver); started again 3 s later at most. */
+/* The voice modes switch the receive filters off (REG_2B bits 8-10: high-pass, low-pass, de-emphasis) and leave them so, and
+ * RADIO_Apply does not write that register: FM sounded wrong after a mode until the radio was restarted (Open-UV5R-Mini 6ca161e).
+ * Kept here when a mode starts, and put back when it ends or does not start. */
+static uint16_t s_mode_filters;
+static void mode_filters_back(void)
+{
+	uint16_t r = BK4819_ReadRegister(0x2B);
+	if ((r & 0x0700u) != s_mode_filters)
+		BK4819_WriteRegister(0x2B, (uint16_t)((r & ~0x0700u) | s_mode_filters));
+}
+
 static void mode_stop(void)
 {
 	if (s_bg_mode && s_bg)
 		APP_BackgroundEnd();
-	if (s_bg_mode)
+	if (s_bg_mode) {
 		s_bg_again = 0;                  /* not started again as an app */
+		mode_filters_back();
+	}
 	s_bg_mode = false;
 	s_mode_run = 0;
 }
@@ -5132,7 +5198,11 @@ static void mode_why(const char *why)
 
 static void mode_tick(void)
 {
-	uint16_t want = s_mode[s_active];
+	uint16_t want;
+
+	if (s_stay[s_active] && gVfo.freq != s_stay_freq[s_active])
+		s_stay[s_active] = 0;            /* the side went somewhere else: the app that stayed goes */
+	want = side_mode(s_active);
 	bool ok = want && !s_app && !s_paused && !BCAST_On() && !gVfo.wfm && RADIO_State() != RADIO_TX && !SCAN_Active() && !s_tscan
 	          && !s_dw_runs && !s_peek;
 	const AppDef_t *a;
@@ -5140,11 +5210,11 @@ static void mode_tick(void)
 
 	if (s_mode_run && (!ok || want != s_mode_run || gVfo.freq != s_mode_freq || !s_bg))
 		mode_stop();
-	if (want && gStock.raw[SET_DUAL_WATCH] && s_dw_said != want && s_screen == SCREEN_MAIN && mode_name(want)) {
+	if (want && gStock.raw[SET_DUAL_WATCH] && s_dw_said != want && s_screen == SCREEN_MAIN && any_mode_name(want)) {
 		static char t[22];               /* a mode keeps its side: dual watch waits, and the bottom line says so */
 		char *o = t;
 		for (const char *q = "DW PAUSED: "; *q; ) *o++ = *q++;
-		for (const char *q = mode_name(want); *q && o < t + 21; ) *o++ = *q++;
+		for (const char *q = any_mode_name(want); *q && o < t + 21; ) *o++ = *q++;
 		*o = 0;
 		APP_ModeSay(t, COLOR_WARN);
 		s_dw_said = want;
@@ -5172,6 +5242,7 @@ static void mode_tick(void)
 	gAppMode = gVfo.freq;
 	gAppModeIdx = want >> 8;
 	s_bg_mode = true;
+	s_mode_filters = BK4819_ReadRegister(0x2B) & 0x0700u;
 	MODULES_Open(a);
 	a->enter();
 	app_leave(a);
@@ -5182,6 +5253,7 @@ static void mode_tick(void)
 		s_mode_why = 0;
 	} else {
 		s_bg_mode = false;
+		mode_filters_back();
 		mode_why("MODE DID NOT START");
 	}
 }
@@ -5209,6 +5281,9 @@ static void app_open(const AppDef_t *a)
 	ModRow_t r;
 
 	mode_stop();                         /* its RAM is the apps' */
+	for (int i = 0; i < 2; i++)          /* another app: the one that stayed goes; itself, opened again, stays */
+		if (s_stay[i] && (!a || MODULES_Id(a) != s_stay[i]))
+			s_stay[i] = 0;
 #if SETTINGS_ENABLE_SAVE
 	keep_write();
 #endif
@@ -6556,6 +6631,12 @@ static void sides_exchange(void)
 	t = s_side[0]; s_side[0] = s_side[1]; s_side[1] = t;
 	z = s_zone[0]; s_zone[0] = s_zone[1]; s_zone[1] = z;
 	m = s_mode[0]; s_mode[0] = s_mode[1]; s_mode[1] = m;
+	{
+		uint8_t st = s_stay[0];
+		uint32_t sf = s_stay_freq[0];
+		s_stay[0] = s_stay[1]; s_stay_freq[0] = s_stay_freq[1];
+		s_stay[1] = st; s_stay_freq[1] = sf;
+	}
 	m = s_vfo_mode[0]; s_vfo_mode[0] = s_vfo_mode[1]; s_vfo_mode[1] = m;
 	kv = s_vfo_keep[0]; s_vfo_keep[0] = s_vfo_keep[1]; s_vfo_keep[1] = kv;
 	kk = s_vfo_kept[0]; s_vfo_kept[0] = s_vfo_kept[1]; s_vfo_kept[1] = kk;
@@ -8463,7 +8544,7 @@ static void spec_tick(bool want)
 	}
 	s_spec_quiet = busy ? 0u : s_spec_quiet < SPEC_QUIET_MS ? (uint16_t)(s_spec_quiet + APP_TICK_MS) : s_spec_quiet;
 	if (!want || busy || !(s_light_on || MON_ScopeOn()) || RADIO_Beeping() || dac_beeping() || RADIO_RxAsleep() || RADIO_Probing()
-	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_prio_on || s_entry_len || s_mode[s_active]
+	    || RADIO_OverlayOn() || SCAN_Active() || s_tscan || s_prio_on || s_entry_len || side_mode(s_active)
 	    || s_duty_on || s_tail_ms || cw_shown() || bc_mode(&gVfo) || BCAST_On() || s_app) {
 		s_spec_ms = 0;                   /* the receiver was not listening there: the whole time again */
 		return;
@@ -9002,14 +9083,14 @@ void APP_Tick(void)
 	DW_SetHangMs(SCAN_Active() ? DW_SCAN_HANG_MS : DW_HANG_MS);   /* scanning: the scan goes on soon after */
 	/* shown on the main screen: paused by a key entry, a scan, a signal, the 2 s after one... (battery save looks at both
 	 * sides in turn by itself) */
-		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || s_mode[s_active]
+		s_dw_runs = gStock.raw[SET_DUAL_WATCH] && !RADIO_OverlayOn() && !(ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || side_mode(s_active)
 	            || RADIO_State() == RADIO_TX || s_tail_ms || s_peek_held || s_prio_on || (!scanning && (DW_Waiting() || (!s_peek && RADIO_Carrier())))
 	            || sq_open || cw_shown() || bc_mode(&gVfo) || bc_mode(&s_side[s_active ^ 1u].vfo));
 	{
 		/* what keeps both dual watch's and the priority channel's looks away; a mode keeps its side */
-		bool held = ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || s_mode[s_active]
+		bool held = ptt || RADIO_MonitorOn() || s_tscan || SCAN_Active() || s_entry_len || side_mode(s_active)
 		            || RADIO_State() == RADIO_TX;
-		bool dw_held = ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || s_mode[s_active]
+		bool dw_held = ptt || RADIO_MonitorOn() || s_tscan || scan_dw || s_entry_len || side_mode(s_active)
 		               || RADIO_State() == RADIO_TX;
 		const Vfo_t *own = s_prio_on ? &s_side[s_active].vfo : &gVfo;   /* the active side's own, while the priority is tuned */
 
@@ -9982,9 +10063,9 @@ void APP_MonState(char *out, unsigned max)
 		for (q = s_app->name; *q; q++)
 			*o++ = *q == ' ' ? '_' : *q;
 	}
-	if (s_mode_run && mode_name(s_mode_run)) {   /* an app running as the main screen's mode */
+	if (s_mode_run && any_mode_name(s_mode_run)) {   /* an app running as the main screen's mode, or one that stayed */
 		for (q = " mode "; *q; ) *o++ = *q++;
-		for (q = mode_name(s_mode_run); *q; q++)
+		for (q = any_mode_name(s_mode_run); *q; q++)
 			*o++ = *q == ' ' ? '_' : *q;
 	}
 	for (q = " freq "; *q; ) *o++ = *q++;

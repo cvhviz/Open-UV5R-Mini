@@ -133,6 +133,7 @@ bool BK4819_CssIn(uint16_t r, BK4819_Tone_t k)
 	       : k == BK4819_TONE_DCS_I ? (r & 0x8000u) != 0 : true;
 }
 void BK4819_RxOn(void) { reg30 = 0xBFF1; }
+void BK4819_RxRetune(void) { reg30 = 0xBFF1; }
 void BK4819_Sleep(void) { reg30 = 0; }
 void SYSTEM_DelayUs(uint32_t us) { (void)us; }
 void SYSTEM_WaitUs(uint32_t us) { (void)us; }

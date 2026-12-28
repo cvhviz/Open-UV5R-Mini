@@ -349,6 +349,14 @@ __attribute__((section(".ramfunc.fm"))) static void lis_put(int32_t y)
 	}
 }
 
+/* After a retune the demodulator settles for a moment, and what it gives then is a high whistle (heard on the UV-5R Mini when the
+ * station is changed; the UV-32's FM chip mutes itself). So the station's sound is silent for HUSH_MS after FMRX_Tune and comes
+ * back over FADE_MS; a beep is mixed in after it and is not held back. Counted in samples at the DAC's rate. */
+#define HUSH_MS 120u
+#define FADE_MS 30u
+static volatile uint16_t s_hush, s_fade;
+static void hush(void) { s_fade = 0; s_hush = (uint16_t)(HUSH_MS * DAC_RATE / 1000u); }
+
 /* Called by JieLi's FM interrupt with the demodulated audio: len bytes of interleaved 16-bit left/right at 41.7 kHz
  * (32 frames). Mono, volume, and 41.7 -> 48 kHz by straight-line interpolation; a beep mixed in (fm_mix), then one
  * clamp. */
@@ -443,6 +451,14 @@ __attribute__((section(".ramfunc.fm"))) void fm_sample_output_handler(int16_t *b
 			if (s_lis)
 				lis_put(y);
 			y = y * vol / 160;
+			if (s_hush) {
+				y = 0;
+				if (!--s_hush)
+					s_fade = (uint16_t)(FADE_MS * DAC_RATE / 1000u);
+			} else if (s_fade) {
+				y = y * (int32_t)(FADE_MS * DAC_RATE / 1000u - s_fade) / (int32_t)(FADE_MS * DAC_RATE / 1000u);
+				s_fade--;
+			}
 			if (s_fmix)
 				y = fm_mix(y);
 			if (y > 32767)
@@ -1843,7 +1859,9 @@ bool FMRX_Tune(uint32_t khz)
 {
 	if (!s_open || !(s_mode & FMRX_RX) || khz < FMRX_MIN_KHZ || khz > FMRX_MAX_KHZ)
 		return false;
+	hush();                              /* while it retunes, and after: the demodulator settles (above) */
 	bool found = fm_inside_freq_set(khz) != 0;
+	hush();
 
 	RDS_Reset(0);                        /* a new station: decode from scratch */
 	return found;

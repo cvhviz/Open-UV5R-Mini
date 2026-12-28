@@ -191,6 +191,17 @@ void APP_Notify(void);                   /* an app has news: the screen on, the 
  * others: let go of it. At most 256 bytes of RAM are kept; nothing that interrupts use may be there (gBtRaw.own). Opened again: enter(),
  * with the RAM as it was. false: it can't */
 bool APP_Background(void (*tick)(bool run));
+/* From an app's leave() (Bandit 1.22): it stays on the selected side when it is left, and goes on as that side's mode, as
+ * one MODULATION names, with no setting to choose: it is entered again with gAppMode, and the side shows its name. Not
+ * kept: it ends when the side's frequency changes, another app opens, or the radio is switched off. false: the side
+ * has a mode of its own (MODULATION), or this is not an app's leave(). on false: it no longer stays. An app gets it
+ * with SYS_Feature(SYS_FEATURE_STAY, STAY_FEATURE_REV); a system without it has none, and the app just closes. */
+bool APP_Stay(bool on);
+#define STAY_FEATURE_REV 1u
+typedef struct {
+	uint16_t size, rev;
+	bool     (*stay)(bool on);
+} StayFeature_t;
 void APP_BackgroundEnd(void);            /* the system: the scratch RAM or the app itself goes */
 const AppDef_t *APP_BackgroundDef(void); /* the system: the app going on in the background, or 0 */
 void APP_Evicted(const AppDef_t *a);     /* the system: the run slot (module/shelf.h) is about to be written, and it is in there */
